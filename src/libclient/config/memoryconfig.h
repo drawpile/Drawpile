@@ -227,6 +227,15 @@ public:
 	void setConnectionNotification(bool value) override;
 #endif
 
+	QColor getCropColor() const override;
+	void setCropColor(const QColor &value) override;
+
+	QString getCropDefaultAction() const override;
+	void setCropDefaultAction(const QString &value) override;
+
+	int getCropGuides() const override;
+	void setCropGuides(int value) override;
+
 	QVector<QVariantMap> getCurvesPresets() const override;
 	void setCurvesPresets(const QVector<QVariantMap> &value) override;
 
@@ -946,6 +955,9 @@ private:
 #if defined(Q_OS_ANDROID) && defined(DRAWPILE_USE_CONNECT_SERVICE)
 	bool m_connectionNotification = defaultConnectionNotification();
 #endif
+	QColor m_cropColor = defaultCropColor();
+	QString m_cropDefaultAction = defaultCropDefaultAction();
+	int m_cropGuides = defaultCropGuides();
 	QVector<QVariantMap> m_curvesPresets = defaultCurvesPresets();
 	int m_debounceDelayMs = defaultDebounceDelayMs();
 	QString m_defaultSaveFileNameTemplate =

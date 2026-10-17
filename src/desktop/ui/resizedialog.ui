@@ -6,8 +6,8 @@
    <rect>
     <x>0</x>
     <y>0</y>
-    <width>381</width>
-    <height>375</height>
+    <width>380</width>
+    <height>400</height>
    </rect>
   </property>
   <property name="windowTitle">
@@ -103,6 +103,22 @@
        </layout>
       </widget>
      </item>
+     <item row="0" column="0">
+      <widget class="QToolButton" name="clamp">
+       <property name="toolTip">
+        <string>Keep inside canvas</string>
+       </property>
+       <property name="checkable">
+        <bool>true</bool>
+       </property>
+       <property name="checked">
+        <bool>true</bool>
+       </property>
+       <property name="toolButtonStyle">
+        <enum>Qt::ToolButtonIconOnly</enum>
+       </property>
+      </widget>
+     </item>
     </layout>
    </item>
    <item>
@@ -146,6 +162,7 @@
   <tabstop>width</tabstop>
   <tabstop>height</tabstop>
   <tabstop>keepaspect</tabstop>
+  <tabstop>clamp</tabstop>
   <tabstop>expandUp</tabstop>
   <tabstop>expandLeft</tabstop>
   <tabstop>expandRight</tabstop>

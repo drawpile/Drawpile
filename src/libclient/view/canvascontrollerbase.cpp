@@ -519,6 +519,16 @@ QRectF CanvasControllerBase::screenRect() const
 	return mapRectToCanvasF(viewRectF()).boundingRect();
 }
 
+QPointF CanvasControllerBase::visiblePointFor(QRect rect) const
+{
+	QRectF vr = mapRectToCanvasF(viewRectF()).boundingRect();
+	QRectF rr = vr.intersected(QRectF(rect));
+	if(rr.isEmpty()) {
+		rr = vr;
+	}
+	return mapPointFromCanvasF(rr.center()) - viewToCanvasOffset();
+}
+
 void CanvasControllerBase::updateViewSize()
 {
 	resetCanvasTransform();

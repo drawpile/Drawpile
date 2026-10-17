@@ -36,6 +36,8 @@ public:
 		TitleType = QGraphicsItem::UserType + 27,
 		LiquifyType = QGraphicsItem::UserType + 28,
 		PivotType = QGraphicsItem::UserType + 29,
+		CropType = QGraphicsItem::UserType + 30,
+		CropDimType = QGraphicsItem::UserType + 31,
 	};
 
 	static constexpr qreal Z_USER_MARKER = 999.0;

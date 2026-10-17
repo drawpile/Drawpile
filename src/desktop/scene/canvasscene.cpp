@@ -4,6 +4,8 @@
 #include "desktop/scene/annotationitem.h"
 #include "desktop/scene/canvasitem.h"
 #include "desktop/scene/colorpickitem.h"
+#include "desktop/scene/cropdimitem.h"
+#include "desktop/scene/cropitem.h"
 #include "desktop/scene/lasertrailitem.h"
 #include "desktop/scene/liquifyitem.h"
 #include "desktop/scene/maskpreviewitem.h"
@@ -55,6 +57,7 @@ CanvasScene::CanvasScene(QObject *parent)
 	, m_showSelectionMask(false)
 	, m_userMarkerPersistence(1000)
 	, m_colorPickVisibility(view::ColorPickRenderer::defaultVisibility())
+	, m_cropGuides(CropItem::defaultGuides())
 {
 	setItemIndexMethod(NoIndex);
 	setSceneRect(QRectF{0.0, 0.0, 1.0, 1.0});
@@ -146,6 +149,9 @@ QTransform CanvasScene::canvasTransform() const
 void CanvasScene::setCanvasTransform(const QTransform &matrix)
 {
 	m_group->setTransform(matrix);
+	if(m_cropDim) {
+		m_cropDim->setCanvasTransform(m_group->transform());
+	}
 }
 
 void CanvasScene::setZoom(qreal zoom)
@@ -171,6 +177,9 @@ void CanvasScene::setZoom(qreal zoom)
 			m_transform->setZoom(zoom);
 			m_pivot->setZoom(zoom);
 		}
+		if(m_crop) {
+			m_crop->setZoom(zoom);
+		}
 	}
 }
 
@@ -190,6 +199,9 @@ void CanvasScene::setSceneBounds(const QRectF &sceneBounds)
 {
 	m_sceneBounds = sceneBounds;
 	m_hud->updateItemsPositions();
+	if(m_cropDim) {
+		m_cropDim->setSceneBounds(sceneBounds);
+	}
 }
 
 void CanvasScene::showCanvas()
@@ -285,12 +297,52 @@ void CanvasScene::setTransformToolState(
 	}
 }
 
+void CanvasScene::setCropArea(QRect cropArea)
+{
+	if(cropArea.isEmpty()) {
+		delete m_crop;
+		delete m_cropDim;
+		m_crop = nullptr;
+		m_cropDim = nullptr;
+	} else if(m_crop) {
+		m_cropDim->setRect(cropArea);
+		m_crop->setRect(cropArea);
+	} else {
+		m_cropDim = new CropDimItem(
+			m_sceneBounds, cropArea, m_group->transform(), m_cropColor);
+		addItem(m_cropDim);
+		m_crop = new CropItem(cropArea, m_cropGuides, m_zoom, m_group);
+	}
+}
+
+void CanvasScene::setCropGuides(int cropGuides)
+{
+	m_cropGuides = cropGuides;
+	if(m_crop) {
+		m_crop->setGuides(cropGuides);
+	}
+}
+
 void CanvasScene::setActiveAnnotation(int id)
 {
 	for(QGraphicsItem *i : m_group->childItems()) {
 		AnnotationItem *item = qgraphicsitem_cast<AnnotationItem *>(i);
 		if(item) {
 			item->setHighlight(item->id() == id);
+		}
+	}
+}
+
+void CanvasScene::setCropColor(QColor cropColor)
+{
+	if(cropColor.isValid() && cropColor.alpha() <= 0) {
+		cropColor = QColor();
+	}
+
+	if(cropColor != m_cropColor) {
+		m_cropColor = cropColor;
+		if(m_cropDim) {
+			m_cropDim->setColor(m_cropColor);
 		}
 	}
 }

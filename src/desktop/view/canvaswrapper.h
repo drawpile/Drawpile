@@ -100,6 +100,7 @@ public:
 	virtual QPointF viewTransformOffset() const = 0;
 	virtual bool isPointVisible(const QPointF &point) const = 0;
 	virtual QRectF screenRect() const = 0;
+	virtual QPoint cropMenuGlobalPos(QRect cropArea, bool onCursor) const = 0;
 
 	virtual canvas::CanvasModel *canvas() const = 0;
 	virtual void setCanvas(canvas::CanvasModel *canvas) = 0;

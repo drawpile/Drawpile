@@ -46,7 +46,11 @@ public:
 public slots:
 	void done(int r) override;
 
+protected:
+	void showEvent(QShowEvent *event) override;
+
 private slots:
+	void refreshIcons();
 	void widthChanged(int);
 	void heightChanged(int);
 	void toggleAspectRatio(bool keep);

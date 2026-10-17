@@ -97,6 +97,8 @@ public:
 	QPoint viewCenterPoint() const;
 	QPointF viewCenterPointF() const;
 
+	QPointF visiblePointFor(QRect rect) const;
+
 	void clearKeys();
 
 	//! Enable/disable tablet event handling

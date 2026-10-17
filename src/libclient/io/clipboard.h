@@ -29,6 +29,7 @@ QImage getImageFrom(const QMimeData *data);
 QImage getSourceImageFrom(const QMimeData *data);
 TransformState getTransformStateFrom(const QMimeData *data);
 QByteArray getLiquifyDataFrom(const QMimeData *data);
+QRect getCropAreaFrom(const QMimeData *data);
 
 // Edits the clipboard data and commits it on destruction.
 class EditableMimeData final {
@@ -42,6 +43,7 @@ public:
 	void setSourceImage(const QImage &img);
 	void setTransformState(const TransformState &state);
 	void setLiquifyData(const QByteArray &data);
+	void setCropArea(QRect cropArea);
 
 private:
 	void setPngData(const QString &mimeType, const QImage &img);

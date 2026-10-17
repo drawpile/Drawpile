@@ -2551,6 +2551,16 @@ QPointF CanvasView::viewCenterPointF() const
 	return mapToCanvas(viewport()->rect().center());
 }
 
+QPointF CanvasView::visiblePointFor(QRect rect) const
+{
+	QRectF vr = mapToCanvas(viewport()->rect()).boundingRect();
+	QRectF rr = vr.intersected(QRectF(rect));
+	if(rr.isEmpty()) {
+		rr = vr;
+	}
+	return mapFromScene(mapFromCanvas(rr.center()));
+}
+
 bool CanvasView::isPointVisible(const QPointF &point) const
 {
 	return mapToCanvas(viewport()->rect())

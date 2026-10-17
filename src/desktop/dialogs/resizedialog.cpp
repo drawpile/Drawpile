@@ -3,7 +3,9 @@ extern "C" {
 #include <dpengine/canvas_state.h>
 }
 #include "desktop/dialogs/resizedialog.h"
+#include "desktop/main.h"
 #include "desktop/utils/widgetutils.h"
+#include "libclient/utils/icons.h"
 #include "libclient/utils/images.h"
 #include "ui_resizedialog.h"
 #include <QAction>
@@ -69,6 +71,9 @@ ResizeDialog::ResizeDialog(
 		m_ui->keepaspect, &QCheckBox::toggled, this,
 		&ResizeDialog::toggleAspectRatio);
 	connect(
+		m_ui->clamp, &QToolButton::clicked, m_ui->resizer,
+		&widgets::ResizerWidget::setClamp);
+	connect(
 		m_ui->expandUp->defaultAction(), &QAction::triggered, this,
 		&ResizeDialog::expandUp);
 	connect(
@@ -86,6 +91,11 @@ ResizeDialog::ResizeDialog(
 	connect(
 		m_ui->buttons->button(QDialogButtonBox::Reset),
 		&QAbstractButton::clicked, this, &ResizeDialog::reset);
+
+	connect(
+		&dpApp(), &DrawpileApp::iconThemeChanged, this,
+		&ResizeDialog::refreshIcons);
+	refreshIcons();
 }
 
 ResizeDialog::~ResizeDialog()
@@ -105,9 +115,19 @@ void ResizeDialog::setPreviewImage(const QImage &image)
 
 void ResizeDialog::setBounds(const QRect &rect, bool clamp)
 {
-	QRect rectIn =
-		clamp ? rect.intersected({{0, 0}, m_ui->resizer->originalSize()})
-			  : rect;
+	QRect originalRect(QPoint(0, 0), m_ui->resizer->originalSize());
+	QRect rectIn;
+	bool clampIn;
+	if(clamp) {
+		rectIn = rect.intersected(originalRect);
+		clampIn = true;
+	} else {
+		rectIn = rect;
+		clampIn = originalRect.contains(rect);
+	}
+
+	m_ui->clamp->setChecked(clampIn);
+	m_ui->resizer->setClamp(clampIn);
 
 	m_ui->width->setValue(rectIn.width());
 	m_ui->height->setValue(rectIn.height());
@@ -163,6 +183,20 @@ void ResizeDialog::done(int r)
 	}
 
 	QDialog::done(r);
+}
+
+void ResizeDialog::showEvent(QShowEvent *event)
+{
+	QDialog::showEvent(event);
+	QPushButton *okButton = m_ui->buttons->button(QDialogButtonBox::Ok);
+	if(okButton) {
+		okButton->setFocus();
+	}
+}
+
+void ResizeDialog::refreshIcons()
+{
+	m_ui->clamp->setIcon(utils::Icons::lock());
 }
 
 void ResizeDialog::widthChanged(int newWidth)

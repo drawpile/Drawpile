@@ -154,14 +154,16 @@ int SelectionSettings::getSize() const
 }
 
 void SelectionSettings::setActions(
-	QAction *starttransform, QAction *startliquify)
+	QAction *starttransform, QAction *startliquify, QAction *cropUseSelection)
 {
 	Q_ASSERT(m_startTransformButton);
 	Q_ASSERT(m_startLiquifyButton);
+	Q_ASSERT(m_startCropButton);
 
 	QPair<QAction *, QPushButton *> pairs[] = {
 		{starttransform, m_startTransformButton},
 		{startliquify, m_startLiquifyButton},
+		{cropUseSelection, m_startCropButton},
 	};
 	for(QPair<QAction *, QPushButton *> p : pairs) {
 		QAction *action = p.first;
@@ -172,14 +174,18 @@ void SelectionSettings::setActions(
 		button->setToolTip(action->statusTip());
 		connect(button, &QPushButton::clicked, action, &QAction::trigger);
 	}
+	m_startCropButton->setIcon(
+		QIcon::fromTheme(QStringLiteral("drawpile_crop")));
 }
 
 void SelectionSettings::setActionsEnabled(bool enabled)
 {
 	Q_ASSERT(m_startTransformButton);
 	Q_ASSERT(m_startLiquifyButton);
+	Q_ASSERT(m_startCropButton);
 	m_startTransformButton->setEnabled(enabled);
 	m_startLiquifyButton->setEnabled(enabled);
+	m_startCropButton->setEnabled(enabled);
 }
 
 void SelectionSettings::pushSettings()
@@ -595,6 +601,10 @@ QWidget *SelectionSettings::createUiWidget(QWidget *parent)
 	m_startLiquifyButton->setEnabled(false);
 	layout->addWidget(m_startLiquifyButton);
 
+	m_startCropButton = new QPushButton;
+	m_startCropButton->setEnabled(false);
+	layout->addWidget(m_startCropButton);
+
 	layout->addStretch();
 
 	setActiveTool(tools::Tool::SELECTION);
@@ -602,8 +612,16 @@ QWidget *SelectionSettings::createUiWidget(QWidget *parent)
 	connect(
 		controller(), &ToolController::magicWandDragChanged, this,
 		&SelectionSettings::setDragState);
+	connect(
+		controller(), &ToolController::selectionDefaultOpChanged, this,
+		&SelectionSettings::updateOp);
 
 	return widget;
+}
+
+void SelectionSettings::updateOp(int op)
+{
+	utils::clickButtonGroupSignalsBlocked(m_headerGroup, op);
 }
 
 void SelectionSettings::updateSize(int size)

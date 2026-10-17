@@ -51,24 +51,42 @@ void ResizerWidget::setTargetSize(const QSize &size)
 
 void ResizerWidget::setOffset(const QPoint &offset)
 {
-	if(m_originalSize.width() < m_targetSize.width()) {
-		m_offset.rx() = qBound(
-			0, offset.x(), m_targetSize.width() - m_originalSize.width());
-	} else {
-		m_offset.rx() = qBound(
-			m_targetSize.width() - m_originalSize.width(), offset.x(), 0);
-	}
+	if(m_clamp) {
+		if(m_originalSize.width() < m_targetSize.width()) {
+			m_offset.setX(qBound(
+				0, offset.x(), m_targetSize.width() - m_originalSize.width()));
+		} else {
+			m_offset.setX(qBound(
+				m_targetSize.width() - m_originalSize.width(), offset.x(), 0));
+		}
 
-	if(m_originalSize.height() < m_targetSize.height()) {
-		m_offset.ry() = qBound(
-			0, offset.y(), m_targetSize.height() - m_originalSize.height());
+		if(m_originalSize.height() < m_targetSize.height()) {
+			m_offset.setY(qBound(
+				0, offset.y(),
+				m_targetSize.height() - m_originalSize.height()));
+		} else {
+			m_offset.setY(qBound(
+				m_targetSize.height() - m_originalSize.height(), offset.y(),
+				0));
+		}
 	} else {
-		m_offset.ry() = qBound(
-			m_targetSize.height() - m_originalSize.height(), offset.y(), 0);
+		m_offset.setX(qBound(
+			1 - m_originalSize.width(), offset.x(), m_targetSize.width() - 1));
+		m_offset.setY(qBound(
+			1 - m_originalSize.height(), offset.y(),
+			m_targetSize.height() - 1));
 	}
 
 	update();
 	emit offsetChanged(offset);
+}
+
+void ResizerWidget::setClamp(bool clamp)
+{
+	if(clamp != m_clamp) {
+		m_clamp = clamp;
+		setOffset(m_offset);
+	}
 }
 
 void ResizerWidget::updateScales()

@@ -24,6 +24,7 @@ class QFrame;
 class QHeaderView;
 class QKeySequence;
 class QLabel;
+class QPushButton;
 class QSpacerItem;
 class QSpinBox;
 class QWidget;
@@ -252,6 +253,8 @@ void setLabelLargeIconPixmap(
 
 QLabel *makeIconLabel(const QIcon &icon, QWidget *parent = nullptr);
 
+void setPushButtonAction(QPushButton *button, QAction *action);
+
 enum class Modality {
 	Window,
 	Application,
@@ -351,6 +354,8 @@ void setActionText(QAction *action, const QString &text);
 
 QString makeActionShortcutText(QString text, const QKeySequence &shortcut);
 QString scrubAccelerators(const QString &text);
+QString scrubEllipses(QString text);
+QString scrubActionText(const QString &text);
 QString toHtmlWithLink(
 	const QString &text, const QString &link,
 	const QString &extraAttrs = QString());

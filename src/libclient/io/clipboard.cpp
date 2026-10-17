@@ -4,6 +4,7 @@
 #include <QClipboard>
 #include <QDataStream>
 #include <QGuiApplication>
+#include <QRegularExpression>
 
 namespace io {
 namespace clip {
@@ -113,6 +114,49 @@ QByteArray getLiquifyDataFrom(const QMimeData *data)
 	return data->data(QStringLiteral("x-drawpile/liquify"));
 }
 
+QRect getCropAreaFrom(const QMimeData *data)
+{
+	static QRegularExpression cropRe(QStringLiteral(
+		"\\A\\s*(-?[0-9]+)\\s*,\\s*(-?[0-9]+)\\s+"
+		"([0-9]+)\\s*x\\s*([0-9]+)\\s*\\z"));
+
+	if(!data) {
+		return QRect();
+	}
+
+	if(!data->hasText()) {
+		return QRect();
+	}
+
+	QRegularExpressionMatch match = cropRe.match(data->text());
+	if(!match.hasMatch()) {
+		return QRect();
+	}
+
+	bool ok;
+	int x = match.captured(1).toInt(&ok);
+	if(!ok) {
+		return QRect();
+	}
+
+	int y = match.captured(2).toInt(&ok);
+	if(!ok) {
+		return QRect();
+	}
+
+	int w = match.captured(3).toInt(&ok);
+	if(!ok || w <= 0) {
+		return QRect();
+	}
+
+	int h = match.captured(4).toInt(&ok);
+	if(!ok || h <= 0) {
+		return QRect();
+	}
+
+	return QRect(x, y, w, h);
+}
+
 
 EditableMimeData::EditableMimeData()
 	: m_data(
@@ -194,6 +238,19 @@ void EditableMimeData::setLiquifyData(const QByteArray &data)
 		qWarning("Clipboard: liquify data is null");
 	} else {
 		m_data->setData(QStringLiteral("x-drawpile/liquify"), data);
+	}
+}
+
+void EditableMimeData::setCropArea(QRect cropArea)
+{
+	if(cropArea.isEmpty()) {
+		qWarning("Clipboard: crop area is null");
+	} else {
+		m_data->setText(QStringLiteral("%1,%2 %3x%4")
+							.arg(cropArea.x())
+							.arg(cropArea.y())
+							.arg(cropArea.width())
+							.arg(cropArea.height()));
 	}
 }
 

@@ -275,6 +275,8 @@ signals:
 	void catchupProgress(int percent);
 	void streamResetProgress(int percent);
 
+	void resizeCanvasRequested();
+
 	void canvasSaveStarted();
 	void canvasSaved(const QString &errorMessage, qint64 elapsedMs);
 	void canvasDownloadStarted();
@@ -324,10 +326,16 @@ public slots:
 	void selectLayerContents();
 	void selectMask(const QImage &img, int x, int y);
 
+	QRect selectedLayerBounds() const;
+
 	void copyVisible();
 	void copyMerged();
 	void copyLayer();
 	void cutLayer();
+
+	void cropSelect();
+	void cropCanvas();
+	void cropLayers();
 
 	void deleteAnnotation(int annotationId);
 	void removeEmptyAnnotations();
@@ -385,7 +393,7 @@ private:
 		QObject *saver, QTemporaryDir *tempDir, const QString &errorMessage);
 	void cleanUpDownload(QObject *saver, QTemporaryDir *tempDir);
 #endif
-	QImage selectionToImage();
+	QImage cropOrSelectionToImage();
 	void setCurrentPath(const QString &path, DP_SaveImageType type);
 	void setExportPath(const QString &path, DP_SaveImageType type);
 	void setProjectPath(const QString &path);
@@ -418,6 +426,10 @@ private:
 	void selectLayer(bool includeMask);
 	void selectAllOp(int op);
 	void selectOp(int op, const QRect &bounds, const QImage &mask = QImage());
+
+	QRect selectedLayerBoundsWith(
+		const drawdance::CanvasState &canvasState,
+		QHash<int, QRect> *boundsByLayerId = nullptr) const;
 
 	bool shouldRespondToAutoReset() const;
 	void generateJustInTimeSnapshot();

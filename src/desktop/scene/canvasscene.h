@@ -21,6 +21,8 @@ class AnchorLineItem;
 class AnnotationItem;
 class CanvasItem;
 class ColorPickItem;
+class CropDimItem;
+class CropItem;
 class LaserTrailItem;
 class LiquifyItem;
 class MaskPreviewItem;
@@ -76,6 +78,10 @@ public:
 
 	void
 	setTransformToolState(int mode, int handle, bool dragging, bool pivotShown);
+
+	void setCropArea(QRect cropArea);
+	void setCropGuides(int cropGuides);
+	void setCropColor(QColor cropColor);
 
 	void setShowOwnUserMarker(bool showOwnUserMarker);
 	void setUserMarkerPersistence(int userMarkerPersistence);
@@ -194,11 +200,14 @@ private:
 	TransformItem *m_transform;
 	PivotItem *m_pivot;
 	LiquifyItem *m_liquify;
+	CropDimItem *m_cropDim = nullptr;
+	CropItem *m_crop = nullptr;
 
 	OutlineItem *m_outlineItem;
 	ColorPickItem *m_colorPick = nullptr;
 	QColor m_foregroundColor;
 	QColor m_comparisonColor;
+	QColor m_cropColor;
 #ifdef HAVE_EMULATED_BITMAP_CURSOR
 	CursorItem *m_cursorItem;
 #endif
@@ -217,6 +226,7 @@ private:
 	bool m_showSelectionMask;
 	int m_userMarkerPersistence;
 	int m_colorPickVisibility;
+	int m_cropGuides;
 	qreal m_zoom = 1.0;
 	QPointF m_cursorPos;
 

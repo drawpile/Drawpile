@@ -44,6 +44,8 @@ SceneWrapper::SceneWrapper(QWidget *parent)
 	CFG_BIND_SET(
 		cfg, SamplingRingVisibility, m_scene,
 		CanvasScene::setColorPickVisibility);
+	CFG_BIND_SET(cfg, CropGuides, m_scene, CanvasScene::setCropGuides);
+	CFG_BIND_SET(cfg, CropColor, m_scene, CanvasScene::setCropColor);
 }
 
 QAbstractScrollArea *SceneWrapper::viewWidget() const
@@ -94,6 +96,17 @@ bool SceneWrapper::isPointVisible(const QPointF &point) const
 QRectF SceneWrapper::screenRect() const
 {
 	return m_view->screenRect();
+}
+
+QPoint SceneWrapper::cropMenuGlobalPos(QRect cropArea, bool onCursor) const
+{
+	if(onCursor && m_scene->isCursorOnCanvas()) {
+		return m_view->viewport()->mapToGlobal(
+			m_view->mapFromScene(m_scene->cursorPos()));
+	} else {
+		return m_view->viewport()->mapToGlobal(
+			m_view->visiblePointFor(cropArea).toPoint());
+	}
 }
 
 canvas::CanvasModel *SceneWrapper::canvas() const
@@ -370,6 +383,9 @@ void SceneWrapper::connectDocument(Document *doc)
 	connect(
 		toolCtrl, &tools::ToolController::transformToolStateChanged, m_scene,
 		&drawingboard::CanvasScene::setTransformToolState);
+	connect(
+		toolCtrl, &tools::ToolController::cropAreaChanged, m_scene,
+		&drawingboard::CanvasScene::setCropArea);
 	connect(
 		toolCtrl, &tools::ToolController::toolStateChanged, m_view,
 		&CanvasView::setToolState, Qt::QueuedConnection);

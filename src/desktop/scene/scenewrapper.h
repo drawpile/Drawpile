@@ -32,6 +32,7 @@ public:
 	QPointF viewTransformOffset() const override;
 	bool isPointVisible(const QPointF &point) const override;
 	QRectF screenRect() const override;
+	QPoint cropMenuGlobalPos(QRect cropArea, bool onCursor) const override;
 
 	canvas::CanvasModel *canvas() const override;
 	void setCanvas(canvas::CanvasModel *canvas) override;

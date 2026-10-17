@@ -25,6 +25,14 @@ void Icons::reset()
 	icons->m_alphaLock.addFile(
 		QStringLiteral("theme:drawpile_alpha_disabled.svg"), QSize(),
 		QIcon::Disabled);
+
+	icons->m_lock = QIcon();
+	icons->m_lock.addFile(
+		QStringLiteral("theme:object-unlocked.svg"), QSize(), QIcon::Normal,
+		QIcon::Off);
+	icons->m_lock.addFile(
+		QStringLiteral("theme:object-locked.svg"), QSize(), QIcon::Normal,
+		QIcon::On);
 }
 
 }

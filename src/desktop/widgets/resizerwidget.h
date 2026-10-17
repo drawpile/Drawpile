@@ -22,6 +22,9 @@ public:
 	void setOffset(const QPoint &offset);
 	void changeOffsetBy(const QPoint &change) { setOffset(m_offset + change); }
 
+	bool clamp() const { return m_clamp; }
+	void setClamp(bool clamp);
+
 public slots:
 	void center();
 
@@ -50,6 +53,7 @@ private:
 
 	QColor m_bgColor;
 	QPixmap m_originalPixmap;
+	bool m_clamp = true;
 };
 
 }

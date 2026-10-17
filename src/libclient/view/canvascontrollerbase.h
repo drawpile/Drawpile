@@ -116,6 +116,7 @@ public:
 	QPointF viewCenterPointF() const;
 	bool isPointVisible(const QPointF &point) const;
 	QRectF screenRect() const;
+	QPointF visiblePointFor(QRect rect) const;
 
 	void updateViewSize();
 	void updateCanvasSize(int width, int height, int offsetX, int offsetY);

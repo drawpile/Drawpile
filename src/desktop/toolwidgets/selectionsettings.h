@@ -45,7 +45,9 @@ public:
 	bool isSquare() const override { return true; }
 	bool requiresOutline() const override { return true; }
 
-	void setActions(QAction *starttransform, QAction *startliquify);
+	void setActions(
+		QAction *starttransform, QAction *startliquify,
+		QAction *cropUseSelection);
 	void setActionsEnabled(bool enabled);
 
 	QWidget *getHeaderWidget() override { return m_headerWidget; }
@@ -63,6 +65,7 @@ protected:
 private:
 	enum Area { Continuous, Similar };
 
+	void updateOp(int op);
 	void updateSize(int size);
 	void updateTolerance();
 	static bool isSizeUnlimited(int size);
@@ -98,6 +101,7 @@ private:
 	QButtonGroup *m_areaGroup = nullptr;
 	QPushButton *m_startTransformButton = nullptr;
 	QPushButton *m_startLiquifyButton = nullptr;
+	QPushButton *m_startCropButton = nullptr;
 	int m_toleranceBeforeDrag = -1;
 	bool m_isMagicWand = false;
 };

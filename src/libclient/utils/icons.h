@@ -18,6 +18,7 @@ public:
 
 	static const QIcon &alphaInherit() { return get()->m_alphaInherit; }
 	static const QIcon &alphaLock() { return get()->m_alphaLock; }
+	static const QIcon &lock() { return get()->m_lock; }
 
 private:
 	Icons() = default;
@@ -32,6 +33,7 @@ private:
 
 	QIcon m_alphaInherit;
 	QIcon m_alphaLock;
+	QIcon m_lock;
 };
 
 }

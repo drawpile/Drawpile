@@ -30,6 +30,7 @@
 #include <QPainter>
 #include <QPair>
 #include <QPixmap>
+#include <QPushButton>
 #include <QRadioButton>
 #include <QResizeEvent>
 #include <QScreen>
@@ -1197,6 +1198,34 @@ QLabel *makeIconLabel(const QIcon &icon, QWidget *parent)
 	return label;
 }
 
+void setPushButtonAction(QPushButton *button, QAction *action)
+{
+	if(button && action) {
+		auto updateButton = [button, action] {
+			button->setIcon(action->icon());
+			button->setText(action->text());
+			button->setToolTip(action->toolTip());
+			button->setStatusTip(action->statusTip());
+			button->setEnabled(action->isEnabled());
+			button->setCheckable(action->isCheckable());
+			button->setChecked(action->isChecked());
+		};
+		QObject::connect(action, &QAction::changed, button, updateButton);
+		QObject::connect(
+			button, &QPushButton::clicked, action,
+			[action, buttonPtr = QPointer<QPushButton>(button),
+			 actionPtr = QPointer<QAction>(action), updateButton] {
+				action->trigger();
+				// Triggering the action may have updated it in a roundabout
+				// way, like because it's in a QActionGroup.
+				if(buttonPtr && actionPtr) {
+					updateButton();
+				}
+			});
+		updateButton();
+	}
+}
+
 void makeModal(QWidget *widget, Modality modality)
 {
 	if(widget) {
@@ -1393,6 +1422,18 @@ QString makeActionShortcutText(QString text, const QKeySequence &shortcut)
 QString scrubAccelerators(const QString &text)
 {
 	return makeActionShortcutText(text, QKeySequence());
+}
+
+QString scrubEllipses(QString text)
+{
+	static const QRegularExpression ellipsesRegex(QStringLiteral("…|\\.{3,}"));
+	text.replace(ellipsesRegex, QString());
+	return text;
+}
+
+QString scrubActionText(const QString &text)
+{
+	return scrubEllipses(scrubAccelerators(text));
 }
 
 QString toHtmlWithLink(

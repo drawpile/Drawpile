@@ -22,6 +22,7 @@ Unreleased Version 2.3.2-pre
  * Feature: Open the flipbook on the selected frame range if that range is sufficiently contiguous. Thanks Ben for suggesting.
  * Fix: Make the flipbook play animations more accurately if the system's timers are inaccurate. Thanks Saphiros for reporting.
  * Fix: Allow transforming and clearing selected layers even if they're not visible in the current animation frame.
+ * Feature: A crop tool. Aside from cropping the canvas, it also lets you select (similar to GIMP's rectangle select tool), crop the active layers, export a cropped image, play the animation on the cropped area and make a timelapse of it. Thanks Bluestrings, Meiren and Tyson Tan for suggesting.
 
 2026-10-21 Version 2.3.1
  * Fix: Make dock tab icons show up properly on Qt 6.11, they could end up blank there.

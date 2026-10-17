@@ -31,6 +31,7 @@ class Document;
 class MainActions;
 class QActionGroup;
 class QLabel;
+class QMimeData;
 class QShortcutEvent;
 class QSplitter;
 class QTemporaryFile;
@@ -299,6 +300,14 @@ private slots:
 
 	void showAlterSelectionDialog();
 	void alterSelection(int expand, int kernel, int feather, bool fromEdge);
+	void selectionToCrop();
+	void layerBoundsToCrop();
+	void previousToCrop();
+	void useCropArea(QRect area);
+	void copyCrop();
+	void pasteCrop();
+	bool pasteCropFrom(const QMimeData *mimeData);
+	void triggerCropAction(const QString &actionName, bool onCursor);
 	void changeUndoDepthLimit();
 
 	void updateDevToolsActions();
