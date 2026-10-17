@@ -8,6 +8,7 @@
 #include <QMetaType>
 #include <QObject>
 #include <QPointer>
+#include <QRect>
 #include <functional>
 
 class QJsonObject;
@@ -103,7 +104,17 @@ public:
 	uint8_t localUserId() const { return m_localUserId; }
 	bool isCompatibilityMode() const { return m_compatibilityMode; }
 
-	QImage selectionToImage(int layerId, bool *outFound = nullptr) const;
+	QImage selectionToImage(
+		int layerId, bool *outFound = nullptr,
+		QRect *outBounds = nullptr) const;
+
+	QImage cropToImage(
+		int layerId, bool *outFound = nullptr,
+		QRect *outBounds = nullptr) const;
+
+	QImage cropOrSelectionToImage(
+		int layerId, bool *outFound = nullptr,
+		QRect *outBounds = nullptr) const;
 
 	QRect getPasteBounds(
 		const QSize &imageSize, const QPoint &defaultPoint, bool forceDefault);
@@ -171,6 +182,20 @@ public:
 	//! Size of the canvas
 	QSize size() const;
 
+	// The crop rectangle may not be in bounds!
+	bool hasCrop() const { return !m_cropArea.isEmpty(); }
+	QRect cropArea() const { return m_cropArea; }
+
+	bool hasCropInBounds(QSize size) const
+	{
+		return !cropAreaInBounds(size).isEmpty();
+	}
+
+	QRect cropAreaInBounds(QSize size) const
+	{
+		return m_cropArea.intersected(QRect(QPoint(0, 0), size));
+	}
+
 	/**
 	 * Request the view layer to preview a change to an annotation
 	 *
@@ -210,6 +235,8 @@ public slots:
 
 	void setTransformInterpolation(int transformInterpolation);
 
+	void setCropArea(QRect cropArea);
+
 signals:
 	void layerAutoselectRequest(int id);
 	void canvasModified();
@@ -222,6 +249,8 @@ signals:
 	void colorPicked(const QColor &color);
 	void colorPickFinished(const QColor &color);
 	void canvasInspected(int lastEditedBy);
+
+	void cropAreaChanged(QRect cropArea);
 
 	void chatMessageReceived(
 		int sender, int recipient, uint8_t tflags, uint8_t oflags,
@@ -262,6 +291,10 @@ private:
 	struct MakeReconnectStateParams;
 	struct SaveLocalStateParams;
 
+	QImage toImage(
+		int layerId, const QRect *boundsOrNull, const QImage *maskOrNull,
+		bool *outFound, QRect *outBounds) const;
+
 	void handleMetaMessages(int count, const net::Message *msgs);
 	void handleJoin(const net::Message &msg);
 	void handleLeave(const net::Message &msg);
@@ -300,6 +333,7 @@ private:
 	PaintEngine *m_paintengine;
 	project::ProjectRecorder *m_projectRecorder = nullptr;
 	int m_transformInterpolation = 0;
+	QRect m_cropArea;
 	QColor m_lastPickedColor;
 
 	QString m_title;

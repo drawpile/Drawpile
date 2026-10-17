@@ -1915,13 +1915,14 @@ void Document::selectOp(int op, const QRect &bounds, const QImage &mask)
 
 bool Document::copyFromLayer(int layer)
 {
-	if(!m_canvas || !m_canvas->selection()->isValid() ||
-	   m_canvas->transform()->isActive()) {
+	if(!m_canvas || m_canvas->transform()->isActive() ||
+	   (!m_canvas->selection()->isValid() && !m_canvas->hasCrop())) {
 		return false;
 	}
 
 	bool found;
-	QImage img = m_canvas->selectionToImage(layer, &found);
+	QRect bounds;
+	QImage img = m_canvas->cropOrSelectionToImage(layer, &found, &bounds);
 	if(!img.isNull() && layer == 0) {
 		fillBackground(img);
 	}
@@ -1930,7 +1931,6 @@ bool Document::copyFromLayer(int layer)
 	edit.setImageData(img);
 
 	// Store also original coordinates
-	QRect bounds = m_canvas->selection()->bounds();
 	QPoint srcpos =
 		bounds.topLeft() + QPoint(img.width() / 2, img.height() / 2);
 	QByteArray srcbuf = QByteArray::number(srcpos.x()) + "," +
@@ -1944,7 +1944,7 @@ bool Document::copyFromLayer(int layer)
 
 bool Document::saveSelection(const QString &path)
 {
-	QImage img = m_canvas->selectionToImage(0);
+	QImage img = cropOrSelectionToImage();
 	if(img.isNull()) {
 		return false;
 	} else {
@@ -2063,13 +2063,17 @@ void Document::downloadCanvasState(
 
 void Document::downloadSelection(const QString &fileName)
 {
+	QImage img = cropOrSelectionToImage();
+	if(img.isNull()) {
+		return;
+	}
+
 	emit canvasDownloadStarted();
 	QFileInfo fileInfo(fileName);
 	QByteArray bytes;
 	QBuffer buffer(&bytes);
 	buffer.open(DP_QT_WRITE_FLAGS);
-	bool ok = selectionToImage().save(
-		&buffer, qUtf8Printable(fileInfo.completeSuffix()));
+	bool ok = img.save(&buffer, qUtf8Printable(fileInfo.completeSuffix()));
 	buffer.close();
 	if(ok) {
 		emit canvasDownloadReady(fileName, bytes, 0);
@@ -2149,11 +2153,19 @@ void Document::saveToTemporaryProjectFile(
 	}
 }
 
-QImage Document::selectionToImage()
+QImage Document::cropOrSelectionToImage()
 {
-	QImage img = m_canvas->selectionToImage(0);
-	fillBackground(img);
-	return img;
+	if(m_canvas) {
+		if(m_canvas->hasCrop()) {
+			return m_canvas->cropToImage(0);
+		} else {
+			QImage img = m_canvas->selectionToImage(0);
+			fillBackground(img);
+			return img;
+		}
+	} else {
+		return QImage();
+	}
 }
 
 void Document::copyVisible()
@@ -2197,8 +2209,7 @@ void Document::fillArea(const QColor &color, DP_BlendMode mode, float opacity)
 		return;
 	}
 
-	canvas::SelectionModel *selection = m_canvas->selection();
-	if(!selection->isValid()) {
+	if(!checkPermission(DP_FEATURE_PUT_IMAGE)) {
 		return;
 	}
 
@@ -2208,44 +2219,79 @@ void Document::fillArea(const QColor &color, DP_BlendMode mode, float opacity)
 		return;
 	}
 
-	QImage mask = selection->image();
-	if(mask.isNull() || mask.size().isEmpty()) {
-		return;
-	}
-
-	if(!checkPermission(DP_FEATURE_PUT_IMAGE)) {
-		return;
-	}
-
-	{
-		QPainter painter(&mask);
-		painter.setCompositionMode(QPainter::CompositionMode_SourceAtop);
-		QRect maskRect = mask.rect();
-		painter.fillRect(
-			maskRect, QColor(color.red(), color.green(), color.blue()));
-		if(opacity < 1.0f) {
-			painter.setCompositionMode(
-				QPainter::CompositionMode_DestinationOut);
-			painter.fillRect(
-				maskRect,
-				QColor::fromRgbF(0.0f, 0.0f, 0.0f, 1.0f - qMin(opacity, 1.0f)));
-		}
-	}
-
 	uint8_t contextId = m_client->myId();
-	QPoint pos = selection->bounds().topLeft();
 	int alphaPreservingMode = canvas::blendmode::toAlphaPreserving(mode);
-	for(int layerId : layerIds) {
-		int effectiveMode;
-		if(m_canvas->paintEngine()->isLayerAlphaLocked(layerId)) {
-			effectiveMode = alphaPreservingMode;
-		} else {
-			effectiveMode = mode;
+	canvas::PaintEngine *pe = m_canvas->paintEngine();
+
+	if(m_canvas->hasCrop()) {
+		QRect area = m_canvas->cropAreaInBounds(m_canvas->size());
+		if(area.isEmpty()) {
+			return;
 		}
-		net::makePutImageMessagesCompat(
-			m_messageBuffer, contextId, layerId, effectiveMode, pos.x(),
-			pos.y(), mask, m_client->isCompatibilityMode());
+
+		QColor effectiveColor = color;
+		if(opacity < 1.0f) {
+			effectiveColor.setAlphaF(effectiveColor.alphaF() * opacity);
+		}
+
+		if(effectiveColor.alphaF() <= 0.0f) {
+			return;
+		}
+
+		for(int layerId : layerIds) {
+			int effectiveMode;
+			if(pe->isLayerAlphaLocked(layerId)) {
+				effectiveMode = alphaPreservingMode;
+			} else {
+				effectiveMode = mode;
+			}
+			m_messageBuffer.append(
+				net::makeFillRectMessage(
+					contextId, layerId, effectiveMode, area.x(), area.y(),
+					area.width(), area.height(), effectiveColor));
+		}
+
+	} else {
+		canvas::SelectionModel *selection = m_canvas->selection();
+		if(!selection->isValid()) {
+			return;
+		}
+
+		QImage mask = selection->image();
+		if(mask.isNull() || mask.size().isEmpty()) {
+			return;
+		}
+
+		{
+			QPainter painter(&mask);
+			painter.setCompositionMode(QPainter::CompositionMode_SourceAtop);
+			QRect maskRect = mask.rect();
+			painter.fillRect(
+				maskRect, QColor(color.red(), color.green(), color.blue()));
+			if(opacity < 1.0f) {
+				painter.setCompositionMode(
+					QPainter::CompositionMode_DestinationOut);
+				painter.fillRect(
+					maskRect,
+					QColor::fromRgbF(
+						0.0f, 0.0f, 0.0f, 1.0f - qMin(opacity, 1.0f)));
+			}
+		}
+
+		QPoint pos = selection->bounds().topLeft();
+		for(int layerId : layerIds) {
+			int effectiveMode;
+			if(pe->isLayerAlphaLocked(layerId)) {
+				effectiveMode = alphaPreservingMode;
+			} else {
+				effectiveMode = mode;
+			}
+			net::makePutImageMessagesCompat(
+				m_messageBuffer, contextId, layerId, effectiveMode, pos.x(),
+				pos.y(), mask, m_client->isCompatibilityMode());
+		}
 	}
+
 	if(m_messageBuffer.isEmpty()) {
 		return;
 	}

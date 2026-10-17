@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "desktop/scene/pivotitem.h"
+#include "libclient/tools/enums.h"
 #include "libclient/tools/transform.h"
 #include <QPainter>
 #include <QStyleOptionGraphicsItem>
@@ -35,7 +36,7 @@ void PivotItem::setQuadValid(bool valid)
 
 void PivotItem::setToolState(int handle, bool dragging, bool pivotShown)
 {
-	bool active = handle == int(tools::TransformTool::Handle::Pivot);
+	bool active = handle == int(tools::Handle::Pivot);
 	if(active != m_active || dragging != m_dragging ||
 	   pivotShown != m_pivotShown) {
 		m_active = active;

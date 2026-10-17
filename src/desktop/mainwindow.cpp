@@ -834,6 +834,9 @@ void MainWindow::onCanvasChanged(canvas::CanvasModel *canvas)
 	connect(
 		toolCtrl, &tools::ToolController::selectionEditActiveChanged,
 		paintEngine, &canvas::PaintEngine::setSelectionEditActive);
+	connect(
+		toolCtrl, &tools::ToolController::cropAreaChanged, canvas,
+		&canvas::CanvasModel::setCropArea);
 
 	connect(canvas, &canvas::CanvasModel::chatMessageReceived, this, [this]() {
 		// Show a "new message" indicator when the chatbox is collapsed
@@ -882,6 +885,9 @@ void MainWindow::onCanvasChanged(canvas::CanvasModel *canvas)
 		&MainWindow::triggerUpdateLockStateOnSelectionChange);
 	connect(
 		canvas->transform(), &canvas::TransformModel::transformChanged, this,
+		&MainWindow::updateSelectTransformActions);
+	connect(
+		canvas, &canvas::CanvasModel::cropAreaChanged, this,
 		&MainWindow::updateSelectTransformActions);
 	connect(
 		canvas->selection(), &canvas::SelectionModel::selectionChanged,
@@ -1951,6 +1957,8 @@ void MainWindow::requestTimelapseDialog()
 			if(const canvas::TransformModel *transform = canvas->transform();
 			   transform->isActive()) {
 				crop = transform->dstQuad().boundingRect().toAlignedRect();
+			} else if(canvas->hasCrop()) {
+				crop = canvas->cropArea();
 			} else if(
 				canvas::SelectionModel *sel = canvas->selection();
 				sel->isValid()) {
@@ -3714,7 +3722,11 @@ void MainWindow::showFlipbook()
 		dialogs::Flipbook *fp = findChild<dialogs::Flipbook *>(
 			QStringLiteral("flipbook"), Qt::FindDirectChildrenOnly);
 		if(fp) {
-			fp->setPaintEngine(m_doc->canvas()->paintEngine());
+			QRect crop;
+			if(canvas->hasCrop()) {
+				crop = canvas->cropAreaInBounds(canvas->size());
+			}
+			fp->setPaintEngine(m_doc->canvas()->paintEngine(), crop);
 		} else {
 			fp = new dialogs::Flipbook{m_flipbookState, this};
 			fp->setObjectName(QStringLiteral("flipbook"));
@@ -3728,7 +3740,9 @@ void MainWindow::showFlipbook()
 				std::bind(&MainWindow::showAnimationExportDialog, this, true));
 
 			QRect crop;
-			if(canvas::SelectionModel *sel = canvas->selection(); sel) {
+			if(canvas->hasCrop()) {
+				crop = canvas->cropAreaInBounds(canvas->size());
+			} else if(canvas::SelectionModel *sel = canvas->selection(); sel) {
 				crop = sel->bounds();
 			}
 			fp->setPaintEngine(canvas->paintEngine(), crop);
@@ -5654,6 +5668,7 @@ void MainWindow::updateSelectTransformActions()
 	canvas::TransformModel *transform = canvas ? canvas->transform() : nullptr;
 	bool haveTransform = transform && transform->isTransformActive();
 	bool haveLiquify = transform && transform->isLiquifyActive();
+	bool haveCrop = canvas->hasCrop();
 	bool canApplyTransform = haveTransform && transform->isDstQuadValid();
 	bool canStampTransform = canApplyTransform && transform->isStampable();
 	bool canStampLiquify = haveLiquify && transform->isStampable();
@@ -5673,14 +5688,17 @@ void MainWindow::updateSelectTransformActions()
 
 	QAction *copylayer = getAction(QStringLiteral("copylayer"));
 	QAction *cutlayer = getAction(QStringLiteral("cutlayer"));
-	cutlayer->setEnabled(haveSelection || canStampTransform || canStampLiquify);
+	cutlayer->setEnabled(
+		haveCrop || haveSelection || canStampTransform || canStampLiquify);
 	copylayer->setEnabled(
-		haveSelection || canStampTransform || canStampLiquify);
-	getAction("copyvisible")->setEnabled(haveSelection);
-	getAction("copymerged")->setEnabled(haveSelection);
-	getAction("paste")->setEnabled(!haveTransform && !haveLiquify);
-	getAction("paste-centered")->setEnabled(!haveTransform && !haveLiquify);
-	getAction("pastefile")->setEnabled(!haveTransform && !haveLiquify);
+		haveCrop || haveSelection || canStampTransform || canStampLiquify);
+	getAction("copyvisible")->setEnabled(haveSelection || haveCrop);
+	getAction("copymerged")->setEnabled(haveSelection || haveCrop);
+	getAction("paste")->setEnabled(!haveTransform && !haveLiquify && !haveCrop);
+	getAction("paste-centered")
+		->setEnabled(!haveTransform && !haveLiquify && !haveCrop);
+	getAction("pastefile")
+		->setEnabled(!haveTransform && !haveLiquify && !haveCrop);
 	QAction *stamp = getAction(QStringLiteral("stamp"));
 	stamp->setEnabled(canStampTransform || canStampLiquify);
 	if(haveTransform) {
@@ -5696,8 +5714,9 @@ void MainWindow::updateSelectTransformActions()
 		cutlayer->setText(tr("Cu&t From Layer"));
 		stamp->setText(tr("&Stamp Transform/Liquify"));
 	}
-	getAction("cleararea")->setEnabled(haveSelection || haveAnnotation);
-	getAction("selectall")->setEnabled(!haveTransform);
+	getAction("cleararea")
+		->setEnabled(haveSelection || haveAnnotation || haveCrop);
+	getAction("selectall")->setEnabled(!haveTransform && !haveLiquify);
 	getAction("selectnone")
 		->setEnabled(haveSelection || canApplyTransform || haveLiquify);
 	getAction("selectinvert")->setEnabled(haveSelection);
@@ -5714,13 +5733,26 @@ void MainWindow::updateSelectTransformActions()
 	getAction("darknesstoalphaarea")
 		->setEnabled(haveSelection && !compatibilityMode);
 	QAction *selectcrop = getAction("selectcrop");
-	selectcrop->setEnabled(haveSelection || haveTransform);
-	selectcrop->setText(
-		haveTransform ? tr("Cr&op canvas to transform…")
-					  : tr("Cr&op canvas to selection…"));
-	getAction("starttransform")->setEnabled(haveSelection);
-	getAction("starttransformmask")->setEnabled(haveSelection);
-	getAction(QStringLiteral("startliquify"))->setEnabled(haveSelection);
+	selectcrop->setEnabled(haveSelection || haveTransform || haveCrop);
+	if(haveTransform) {
+		selectcrop->setText(tr("Cr&op canvas to transform…"));
+	} else if(haveCrop) {
+		selectcrop->setText(tr("Cr&op canvas…"));
+	} else {
+		selectcrop->setText(tr("Cr&op canvas to selection…"));
+	}
+#ifdef __EMSCRIPTEN__
+	getAction("downloadselection")
+		->setText(
+			haveCrop ? tr("Download Cropped…") : tr("Download Selection…"));
+#else
+	getAction("saveselection")
+		->setText(haveCrop ? tr("Export Cropped…") : tr("Export Selection..."));
+#endif
+	getAction("starttransform")->setEnabled(haveSelection && !haveCrop);
+	getAction("starttransformmask")->setEnabled(haveSelection && !haveCrop);
+	getAction(QStringLiteral("startliquify"))
+		->setEnabled(haveSelection && !haveCrop);
 	getAction("transformmirror")->setEnabled(haveTransform);
 	getAction("transformflip")->setEnabled(haveTransform);
 	getAction("transformrotatecw")->setEnabled(haveTransform);
@@ -5736,6 +5768,8 @@ void MainWindow::updateSelectTransformActions()
 			actionBar = HudHandler::ActionBar::Liquify;
 		} else if(haveTransform) {
 			actionBar = HudHandler::ActionBar::Transform;
+		} else if(haveCrop) {
+			// TODO
 		} else if(haveSelection) {
 			actionBar = HudHandler::ActionBar::Selection;
 		}
@@ -5994,6 +6028,8 @@ void MainWindow::resizeCanvas(int expandDirection)
 	   transform->isActive()) {
 		dlg->setBounds(
 			transform->dstQuad().boundingRect().toAlignedRect(), false);
+	} else if(canvas->hasCrop()) {
+		dlg->setBounds(canvas->cropArea(), false);
 	} else if(
 		canvas::SelectionModel *sel = canvas->selection(); sel->isValid()) {
 		dlg->setBounds(sel->bounds(), true);
@@ -6003,10 +6039,15 @@ void MainWindow::resizeCanvas(int expandDirection)
 
 	connect(dlg, &QDialog::accepted, this, [this, dlg]() {
 		if(m_doc->checkPermission(DP_FEATURE_RESIZE)) {
+			if(m_doc->toolCtrl()->activeTool() == tools::Tool::CROP) {
+				m_doc->toolCtrl()->cancelMultipartDrawing();
+			}
+
 			canvas::SelectionModel *sel = m_doc->canvas()->selection();
 			if(sel->isValid() && sel->bounds().contains(dlg->newBounds())) {
 				m_doc->selectNone(false);
 			}
+
 			dialogs::ResizeVector r = dlg->resizeVector();
 			if(!r.isZero()) {
 				m_doc->sendResizeCanvas(r.top, r.right, r.bottom, r.left);
@@ -8589,6 +8630,12 @@ void MainWindow::setupActions()
 							   .statusTip(tr("Liquify selection"))
 							   .noDefaultShortcut()
 							   .checkable();
+	QAction *croptool =
+		makeAction("toolcrop", tr("Cro&p"))
+			.icon(QStringLiteral("drawpile_crop"))
+			.statusTip(tr("Crop rectangular areas of the canvas"))
+			.noDefaultShortcut()
+			.checkable();
 	// clang-format off
 	QAction *pantool = makeAction("toolpan", tr("Pan")).icon("hand").statusTip(tr("Pan canvas view")).shortcut("P").checkable();
 	QAction *zoomtool = makeAction("toolzoom", tr("Zoom")).icon("edit-find").statusTip(tr("Zoom the canvas view")).shortcut("Z").checkable();
@@ -8613,6 +8660,7 @@ void MainWindow::setupActions()
 	m_drawingtools->addAction(magicwandtool);
 	m_drawingtools->addAction(transformtool);
 	m_drawingtools->addAction(liquifytool);
+	m_drawingtools->addAction(croptool);
 	m_drawingtools->addAction(pantool);
 	m_drawingtools->addAction(zoomtool);
 	m_drawingtools->addAction(rotationtool);

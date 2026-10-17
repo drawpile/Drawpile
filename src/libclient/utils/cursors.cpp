@@ -14,6 +14,7 @@ Cursors::Cursors()
 	, m_check(QCursor(QPixmap(QStringLiteral(":/cursors/check.png")), 16, 16))
 	, m_colorPick(
 		  QCursor(QPixmap(QStringLiteral(":/cursors/colorpicker.png")), 2, 29))
+	, m_crop(QPixmap(QStringLiteral(":cursors/crop.png")), 2, 2)
 	, m_curve(QPixmap(QStringLiteral(":cursors/curve.png")), 2, 2)
 	, m_dot(generateDotCursor())
 	, m_ellipse(QPixmap(QStringLiteral(":cursors/ellipse.png")), 2, 2)

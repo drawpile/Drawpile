@@ -385,7 +385,7 @@ private:
 		QObject *saver, QTemporaryDir *tempDir, const QString &errorMessage);
 	void cleanUpDownload(QObject *saver, QTemporaryDir *tempDir);
 #endif
-	QImage selectionToImage();
+	QImage cropOrSelectionToImage();
 	void setCurrentPath(const QString &path, DP_SaveImageType type);
 	void setExportPath(const QString &path, DP_SaveImageType type);
 	void setProjectPath(const QString &path);

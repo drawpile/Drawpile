@@ -72,6 +72,7 @@ target_sources(drawpile PRIVATE
 	cursors/bucketcheck.png
 	cursors/check.png
 	cursors/colorpicker.png
+	cursors/crop.png
 	cursors/layerpicker.png
 	cursors/curve.png
 	cursors/ellipse.png
@@ -312,6 +313,10 @@ target_sources(drawpile PRIVATE
 	scene/catchupitem.h
 	scene/colorpickitem.cpp
 	scene/colorpickitem.h
+	scene/cropdimitem.cpp
+	scene/cropdimitem.h
+	scene/cropitem.cpp
+	scene/cropitem.h
 	scene/hudhandler.cpp
 	scene/hudhandler.h
 	scene/lasertrailitem.cpp
@@ -348,6 +353,8 @@ target_sources(drawpile PRIVATE
 	toolwidgets/brushsettings.h
 	toolwidgets/colorpickersettings.cpp
 	toolwidgets/colorpickersettings.h
+	toolwidgets/cropsettings.cpp
+	toolwidgets/cropsettings.h
 	toolwidgets/fillsettings.cpp
 	toolwidgets/fillsettings.h
 	toolwidgets/gradientsettings.cpp
