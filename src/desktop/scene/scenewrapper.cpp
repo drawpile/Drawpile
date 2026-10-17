@@ -44,6 +44,8 @@ SceneWrapper::SceneWrapper(QWidget *parent)
 	CFG_BIND_SET(
 		cfg, SamplingRingVisibility, m_scene,
 		CanvasScene::setColorPickVisibility);
+	CFG_BIND_SET(cfg, CropGuides, m_scene, CanvasScene::setCropGuides);
+	CFG_BIND_SET(cfg, CropColor, m_scene, CanvasScene::setCropColor);
 }
 
 QAbstractScrollArea *SceneWrapper::viewWidget() const
@@ -370,6 +372,9 @@ void SceneWrapper::connectDocument(Document *doc)
 	connect(
 		toolCtrl, &tools::ToolController::transformToolStateChanged, m_scene,
 		&drawingboard::CanvasScene::setTransformToolState);
+	connect(
+		toolCtrl, &tools::ToolController::cropAreaChanged, m_scene,
+		&drawingboard::CanvasScene::setCropArea);
 	connect(
 		toolCtrl, &tools::ToolController::toolStateChanged, m_view,
 		&CanvasView::setToolState, Qt::QueuedConnection);
