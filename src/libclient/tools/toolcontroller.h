@@ -33,6 +33,7 @@ class Client;
 
 namespace tools {
 
+class CropTool;
 class LiquifyTool;
 class Tool;
 class TransformTool;
@@ -102,7 +103,10 @@ public:
 	explicit ToolController(net::Client *client, QObject *parent = nullptr);
 	~ToolController() override;
 
+	void cancelActiveTool();
 	void finishActiveTool();
+	void cancelDrawing();
+
 	void setActiveTool(Tool::Type tool);
 	Tool::Type activeTool() const;
 
@@ -189,18 +193,17 @@ public:
 	int liquifyInterpolation() const { return m_liquifyInterpolation; }
 
 	const SelectionParams &selectionParams() const { return m_selectionParams; }
-	void setSelectionParams(const SelectionParams &selectionParams)
-	{
-		m_selectionParams = selectionParams;
-	}
+	void setSelectionParams(const SelectionParams &selectionParams);
+	void setSelectionDefaultOp(int op);
 
 	void setBrushSizeLimit(int brushSizeLimit);
 
 	net::Client *client() const { return m_client; }
 
 	Tool *getTool(Tool::Type type);
-	TransformTool *transformTool();
+	CropTool *cropTool();
 	LiquifyTool *liquifyTool();
+	TransformTool *transformTool();
 
 	//! Is there a multipart drawing operation in progress?
 	bool isMultipartDrawing() const;
@@ -314,9 +317,12 @@ signals:
 	void activeLayerChanged(int layerId);
 	void activeAnnotationChanged(int annotationId);
 	void activeBrushChanged(const brushes::ActiveBrush &);
-	bool selectionEditActiveChanged(bool selectionEditActive);
+	void selectionEditActiveChanged(bool selectionEditActive);
+	void selectionDefaultOpChanged(int op);
 	void transformToolStateChanged(
 		int mode, int handle, bool dragging, bool pivotShown);
+	void cropAreaChanged(QRect cropArea);
+	void cropColorChanged(const QColor &cropColor);
 	void modelChanged(canvas::CanvasModel *model);
 	void globalSmoothingChanged(int smoothing);
 	void stabilizerUseBrushSampleCountChanged(bool useBrushSampleCount);
@@ -340,6 +346,7 @@ signals:
 	void maskPreviewRequested(const QPoint &pos, const QImage &mask);
 	void pathPreviewRequested(const QPainterPath &path);
 	void selectRequested(int type);
+	void cropRequested(const QString &actionName, bool onCursor);
 	void transformRequested(bool maskOnly, bool startMove, bool quickMove);
 	void toolSwitchRequested(tools::Tool::Type tool);
 	void showMessageRequested(const QString &message);
@@ -410,6 +417,8 @@ private:
 	bool m_applyGlobalSmoothing;
 	bool m_mouseSmoothing;
 	bool m_delayInitialDab;
+	bool m_lastConstrain = false;
+	bool m_lastCenter = false;
 
 	int m_globalSmoothing;
 	bool m_interpolateInputs;

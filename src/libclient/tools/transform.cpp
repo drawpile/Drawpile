@@ -451,10 +451,100 @@ void TransformTool::stamp()
 	}
 
 	if(!allowed) {
-		emit m_owner.showMessageRequested(
-			QCoreApplication::translate(
-				"tools::TransformSettings",
-				"You don't have permission to stamp selections."));
+		emit m_owner.showMessageRequested(QCoreApplication::translate(
+			"tools::TransformSettings",
+			"You don't have permission to stamp selections."));
+	}
+}
+
+void TransformTool::checkHandleAt(
+	const QPointF &point, qreal size, Handle &inOutClosestHandle,
+	qreal &inOutClosestDistance, QPointF &outOffset, Handle consideredHandle,
+	const QPointF &consideredPoint)
+{
+	qreal halfSize = size / 2.0;
+	QRectF hitRect(
+		consideredPoint - QPointF(halfSize, halfSize), QSizeF(size, size));
+	if(hitRect.contains(point)) {
+		qreal distance = QLineF(point, consideredPoint).length();
+		if(inOutClosestHandle == Handle::None ||
+		   distance < inOutClosestDistance) {
+			inOutClosestHandle = consideredHandle;
+			inOutClosestDistance = distance;
+			outOffset = point - consideredPoint;
+		}
+	}
+}
+
+bool TransformTool::checkHandleSize(
+	int handleSize, qreal zoom, qreal &outHandleSize)
+{
+	if(zoom > 0.0) {
+		outHandleSize = qreal(handleSize) / zoom;
+		return true;
+	} else {
+		return false;
+	}
+}
+
+void TransformTool::checkHandleEdgeAt(
+	const QPointF &point, qreal size, Handle &inOutClosestHandle,
+	qreal &inOutClosestDistance, QPointF &outOffset, Handle consideredHandle,
+	const QLineF &consideredEdge)
+{
+	QPointF edgePoint = getPointAlongAxis(consideredEdge, point);
+	qreal distance = QLineF(point, edgePoint).length();
+	qreal halfSize = size / 2.0;
+	if( // Are we close enough to the axis?
+		distance < halfSize &&
+		// Is this the closest candidate?
+		(inOutClosestHandle == Handle::None ||
+		 distance < inOutClosestDistance) &&
+		// Is our point actually along the edge, not just the infinite axis?
+		QLineF::fromPolar(size, QLineF(point, edgePoint).angle())
+				.translated(point)
+				.intersects(consideredEdge, nullptr) ==
+			QLineF::BoundedIntersection) {
+		inOutClosestHandle = consideredHandle;
+		inOutClosestDistance = distance;
+		outOffset = point - edgePoint;
+	}
+}
+
+void TransformTool::checkHandleInsideOutside(
+	const QPointF &point, const TransformQuad &quad, Handle &inOutClosestHandle,
+	QPointF &outOffset)
+{
+	if(inOutClosestHandle == Handle::None) {
+		if(quad.containsPoint(point)) {
+			inOutClosestHandle = Handle::Inside;
+		} else {
+			inOutClosestHandle = Handle::Outside;
+		}
+		outOffset = QPointF(0.0, 0.0);
+	}
+}
+
+QCursor TransformTool::getAngleCursorFor(
+	qreal quadAngle, qreal viewAngle, bool swapDiagonal, const QCursor &cursorH,
+	const QCursor &cursorV, const QCursor &cursorDiagB,
+	const QCursor &cursorDiagF)
+{
+	qreal angle = std::fmod(quadAngle - viewAngle, 360.0);
+	if(angle < 0.0) {
+		angle += 360.0;
+	}
+	if((angle >= 22.5 && angle < 67.5) || (angle >= 202.5 && angle < 247.5)) {
+		return swapDiagonal ? cursorDiagF : cursorDiagB;
+	} else if(
+		(angle >= 67.5 && angle < 112.5) || (angle >= 247.5 && angle < 292.5)) {
+		return cursorV;
+	} else if(
+		(angle >= 112.5 && angle < 157.5) ||
+		(angle >= 292.5 && angle < 337.5)) {
+		return swapDiagonal ? cursorDiagB : cursorDiagF;
+	} else {
+		return cursorH;
 	}
 }
 
@@ -785,22 +875,9 @@ QCursor TransformTool::getAngleCursor(
 	qreal angle, const QCursor &cursorH, const QCursor &cursorV,
 	const QCursor &cursorDiagB, const QCursor &cursorDiagF) const
 {
-	angle = std::fmod(angle - m_angle, 360.0);
-	if(angle < 0.0) {
-		angle += 360.0;
-	}
-	if((angle >= 22.5 && angle < 67.5) || (angle >= 202.5 && angle < 247.5)) {
-		return m_swapDiagonal ? cursorDiagF : cursorDiagB;
-	} else if(
-		(angle >= 67.5 && angle < 112.5) || (angle >= 247.5 && angle < 292.5)) {
-		return cursorV;
-	} else if(
-		(angle >= 112.5 && angle < 157.5) ||
-		(angle >= 292.5 && angle < 337.5)) {
-		return m_swapDiagonal ? cursorDiagB : cursorDiagF;
-	} else {
-		return cursorH;
-	}
+	return getAngleCursorFor(
+		angle, m_angle, m_swapDiagonal, cursorH, cursorV, cursorDiagB,
+		cursorDiagF);
 }
 
 
@@ -1421,118 +1498,70 @@ void TransformTool::pushQuad(canvas::TransformModel *transform)
 	m_quadStackTop = m_quadStack.size() - 1;
 }
 
-TransformTool::Handle TransformTool::getHandleAt(
+Handle TransformTool::getHandleAt(
 	const canvas::TransformModel *transform, const QPointF &point, qreal zoom,
 	QPointF *outOffset) const
 {
 	Handle closestHandle = Handle::None;
 	QPointF offset;
-	if(transform && zoom > 0.0) {
+	qreal handleSize;
+	if(transform && checkHandleSize(HANDLE_SIZE, zoom, handleSize)) {
 		const TransformQuad &quad = transform->dstQuad();
 		if(m_mode != Mode::Move) {
 			qreal closestDistance;
 			if(m_pivotShown && transform->isDstQuadValid()) {
 				checkHandleAt(
-					point, zoom, closestHandle, closestDistance, offset,
+					point, handleSize, closestHandle, closestDistance, offset,
 					Handle::Pivot, quad.pivotPos());
 			}
 			checkHandleAt(
-				point, zoom, closestHandle, closestDistance, offset,
+				point, handleSize, closestHandle, closestDistance, offset,
 				Handle::TopLeft, quad.topLeft());
 			checkHandleAt(
-				point, zoom, closestHandle, closestDistance, offset,
+				point, handleSize, closestHandle, closestDistance, offset,
 				Handle::Top, quad.top());
 			checkHandleAt(
-				point, zoom, closestHandle, closestDistance, offset,
+				point, handleSize, closestHandle, closestDistance, offset,
 				Handle::TopRight, quad.topRight());
 			checkHandleAt(
-				point, zoom, closestHandle, closestDistance, offset,
+				point, handleSize, closestHandle, closestDistance, offset,
 				Handle::Right, quad.right());
 			checkHandleAt(
-				point, zoom, closestHandle, closestDistance, offset,
+				point, handleSize, closestHandle, closestDistance, offset,
 				Handle::BottomRight, quad.bottomRight());
 			checkHandleAt(
-				point, zoom, closestHandle, closestDistance, offset,
+				point, handleSize, closestHandle, closestDistance, offset,
 				Handle::Bottom, quad.bottom());
 			checkHandleAt(
-				point, zoom, closestHandle, closestDistance, offset,
+				point, handleSize, closestHandle, closestDistance, offset,
 				Handle::BottomLeft, quad.bottomLeft());
 			checkHandleAt(
-				point, zoom, closestHandle, closestDistance, offset,
+				point, handleSize, closestHandle, closestDistance, offset,
 				Handle::Left, quad.left());
 			if(closestHandle == Handle::None) {
 				checkHandleEdgeAt(
-					point, zoom, closestHandle, closestDistance, offset,
+					point, handleSize, closestHandle, closestDistance, offset,
 					Handle::TopEdge, QLineF(quad.topLeft(), quad.topRight()));
 				checkHandleEdgeAt(
-					point, zoom, closestHandle, closestDistance, offset,
+					point, handleSize, closestHandle, closestDistance, offset,
 					Handle::RightEdge,
 					QLineF(quad.topRight(), quad.bottomRight()));
 				checkHandleEdgeAt(
-					point, zoom, closestHandle, closestDistance, offset,
+					point, handleSize, closestHandle, closestDistance, offset,
 					Handle::BottomEdge,
 					QLineF(quad.bottomRight(), quad.bottomLeft()));
 				checkHandleEdgeAt(
-					point, zoom, closestHandle, closestDistance, offset,
+					point, handleSize, closestHandle, closestDistance, offset,
 					Handle::LeftEdge,
 					QLineF(quad.bottomLeft(), quad.topLeft()));
 			}
 		}
-		if(closestHandle == Handle::None) {
-			closestHandle =
-				quad.containsPoint(point) ? Handle::Inside : Handle::Outside;
-			offset = QPointF(0.0, 0.0);
-		}
+		checkHandleInsideOutside(point, quad, closestHandle, offset);
 	}
 	if(outOffset) {
 		*outOffset = offset;
 	}
 	return closestHandle;
-}
-
-void TransformTool::checkHandleAt(
-	const QPointF &point, qreal zoom, Handle &inOutClosestHandle,
-	qreal &inOutClosestDistance, QPointF &outOffset, Handle consideredHandle,
-	const QPointF &consideredPoint) const
-{
-	qreal size = HANDLE_SIZE / zoom;
-	qreal halfSize = size / 2.0;
-	QRectF hitRect(
-		consideredPoint - QPointF(halfSize, halfSize), QSizeF(size, size));
-	if(hitRect.contains(point)) {
-		qreal distance = QLineF(point, consideredPoint).length();
-		if(inOutClosestHandle == Handle::None ||
-		   distance < inOutClosestDistance) {
-			inOutClosestHandle = consideredHandle;
-			inOutClosestDistance = distance;
-			outOffset = point - consideredPoint;
-		}
-	}
-}
-
-void TransformTool::checkHandleEdgeAt(
-	const QPointF &point, qreal zoom, Handle &inOutClosestHandle,
-	qreal &inOutClosestDistance, QPointF &outOffset, Handle consideredHandle,
-	const QLineF &consideredEdge) const
-{
-	QPointF edgePoint = getPointAlongAxis(consideredEdge, point);
-	qreal distance = QLineF(point, edgePoint).length();
-	qreal size = HANDLE_SIZE / zoom;
-	qreal halfSize = size / 2.0;
-	if( // Are we close enough to the axis?
-		distance < halfSize &&
-		// Is this the closest candidate?
-		(inOutClosestHandle == Handle::None ||
-		 distance < inOutClosestDistance) &&
-		// Is our point actually along the edge, not just the infinite axis?
-		QLineF::fromPolar(size, QLineF(point, edgePoint).angle())
-				.translated(point)
-				.intersects(consideredEdge, nullptr) ==
-			QLineF::BoundedIntersection) {
-		inOutClosestHandle = consideredHandle;
-		inOutClosestDistance = distance;
-		outOffset = point - edgePoint;
-	}
 }
 
 QPointF TransformTool::getQuadHandlePoint(

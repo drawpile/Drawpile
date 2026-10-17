@@ -42,6 +42,7 @@ public:
 		Selection,
 		Transform,
 		Liquify,
+		Crop,
 	};
 
 	explicit HudHandler(HudScene *scene, QObject *parent = nullptr);
@@ -64,6 +65,11 @@ public:
 	drawingboard::ActionBarItem *liquifyActionBar()
 	{
 		return m_liquifyActionBar;
+	}
+
+	drawingboard::ActionBarItem *cropActionBar()
+	{
+		return m_cropActionBar;
 	}
 
 	bool hasCatchup() const { return m_catchup != nullptr; }
@@ -140,6 +146,7 @@ private:
 	drawingboard::ActionBarItem *m_selectionActionBar = nullptr;
 	drawingboard::ActionBarItem *m_transformActionBar = nullptr;
 	drawingboard::ActionBarItem *m_liquifyActionBar = nullptr;
+	drawingboard::ActionBarItem *m_cropActionBar = nullptr;
 	drawingboard::TitleItem *m_layerTitle = nullptr;
 	QVector<drawingboard::ToggleItem *> m_toggleItems;
 	QString m_currentLayerTitle;

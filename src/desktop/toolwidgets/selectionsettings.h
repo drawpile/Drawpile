@@ -63,6 +63,7 @@ protected:
 private:
 	enum Area { Continuous, Similar };
 
+	void updateOp(int op);
 	void updateSize(int size);
 	void updateTolerance();
 	static bool isSizeUnlimited(int size);

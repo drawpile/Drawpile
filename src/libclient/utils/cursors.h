@@ -19,6 +19,7 @@ public:
 	static const QCursor &bucketCheck() { return get()->m_bucketCheck; }
 	static const QCursor &check() { return get()->m_check; }
 	static const QCursor &colorPick() { return get()->m_colorPick; }
+	static const QCursor &crop() { return get()->m_crop; }
 	static const QCursor &curve() { return get()->m_curve; }
 	static const QCursor &dot() { return get()->m_dot; }
 	static const QCursor &ellipse() { return get()->m_ellipse; }
@@ -96,6 +97,7 @@ private:
 	const QCursor m_bucketCheck;
 	const QCursor m_check;
 	const QCursor m_colorPick;
+	const QCursor m_crop;
 	const QCursor m_curve;
 	const QCursor m_dot;
 	const QCursor m_ellipse;

@@ -64,6 +64,26 @@ enum class RotationMode {
 	Count,
 };
 
+enum class Handle {
+	Invalid = -1,
+	None = 0,
+	TopLeft,
+	Top,
+	TopRight,
+	Right,
+	BottomRight,
+	Bottom,
+	BottomLeft,
+	Left,
+	TopEdge,
+	RightEdge,
+	BottomEdge,
+	LeftEdge,
+	Outside,
+	Inside,
+	Pivot,
+};
+
 }
 
 Q_DECLARE_OPERATORS_FOR_FLAGS(tools::Capabilities)

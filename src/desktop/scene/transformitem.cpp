@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "desktop/scene/transformitem.h"
 #include "desktop/scene/arrows_data.h"
+#include "libclient/tools/enums.h"
 #include "libclient/tools/transform.h"
 #include <QPainter>
 #include <QStyleOptionGraphicsItem>
@@ -15,7 +16,7 @@ TransformItem::TransformItem(
 	, m_handleSize(calculateHandleSize(zoom))
 	, m_boundingRect(calculateBoundingRect())
 	, m_mode(int(tools::TransformTool::Mode::Scale))
-	, m_activeHandle(int(tools::TransformTool::Handle::None))
+	, m_activeHandle(int(tools::Handle::None))
 	, m_valid(valid)
 {
 }
@@ -103,28 +104,28 @@ void TransformItem::paint(
 			painter->setBrush(Qt::black);
 			painter->setRenderHint(QPainter::Antialiasing);
 			paintHandle(
-				painter, int(tools::TransformTool::Handle::TopLeft),
-				m_quad.topLeft(), m_quad.topLeftAngle() - 315.0);
+				painter, int(tools::Handle::TopLeft), m_quad.topLeft(),
+				m_quad.topLeftAngle() - 315.0);
 			paintHandle(
-				painter, int(tools::TransformTool::Handle::Top), m_quad.top(),
+				painter, int(tools::Handle::Top), m_quad.top(),
 				m_quad.topAngle() - 270.0);
 			paintHandle(
-				painter, int(tools::TransformTool::Handle::TopRight),
-				m_quad.topRight(), m_quad.topRightAngle() - 225.0);
+				painter, int(tools::Handle::TopRight), m_quad.topRight(),
+				m_quad.topRightAngle() - 225.0);
 			paintHandle(
-				painter, int(tools::TransformTool::Handle::Right),
-				m_quad.right(), m_quad.rightAngle() - 180.0);
+				painter, int(tools::Handle::Right), m_quad.right(),
+				m_quad.rightAngle() - 180.0);
 			paintHandle(
-				painter, int(tools::TransformTool::Handle::BottomRight),
-				m_quad.bottomRight(), m_quad.bottomRightAngle() - 135.0);
+				painter, int(tools::Handle::BottomRight), m_quad.bottomRight(),
+				m_quad.bottomRightAngle() - 135.0);
 			paintHandle(
-				painter, int(tools::TransformTool::Handle::Bottom),
-				m_quad.bottom(), m_quad.bottomAngle() - 90.0);
+				painter, int(tools::Handle::Bottom), m_quad.bottom(),
+				m_quad.bottomAngle() - 90.0);
 			paintHandle(
-				painter, int(tools::TransformTool::Handle::BottomLeft),
-				m_quad.bottomLeft(), m_quad.bottomLeftAngle() - 45.0);
+				painter, int(tools::Handle::BottomLeft), m_quad.bottomLeft(),
+				m_quad.bottomLeftAngle() - 45.0);
 			paintHandle(
-				painter, int(tools::TransformTool::Handle::Left), m_quad.left(),
+				painter, int(tools::Handle::Left), m_quad.left(),
 				m_quad.leftAngle());
 		}
 	}
@@ -201,20 +202,20 @@ const QPointF *
 TransformItem::getTransformHandlePoints(int handle, int &outCount)
 {
 	switch(handle) {
-	case int(tools::TransformTool::Handle::TopLeft):
-	case int(tools::TransformTool::Handle::BottomRight):
+	case int(tools::Handle::TopLeft):
+	case int(tools::Handle::BottomRight):
 		outCount = sizeof(arrows::diag1) / sizeof(*arrows::diag1);
 		return arrows::diag1;
-	case int(tools::TransformTool::Handle::Top):
-	case int(tools::TransformTool::Handle::Bottom):
+	case int(tools::Handle::Top):
+	case int(tools::Handle::Bottom):
 		outCount = sizeof(arrows::vertical) / sizeof(*arrows::vertical);
 		return arrows::vertical;
-	case int(tools::TransformTool::Handle::TopRight):
-	case int(tools::TransformTool::Handle::BottomLeft):
+	case int(tools::Handle::TopRight):
+	case int(tools::Handle::BottomLeft):
 		outCount = sizeof(arrows::diag2) / sizeof(*arrows::diag2);
 		return arrows::diag2;
-	case int(tools::TransformTool::Handle::Right):
-	case int(tools::TransformTool::Handle::Left):
+	case int(tools::Handle::Right):
+	case int(tools::Handle::Left):
 		outCount = sizeof(arrows::horizontal) / sizeof(*arrows::horizontal);
 		return arrows::horizontal;
 	default:
@@ -226,14 +227,14 @@ TransformItem::getTransformHandlePoints(int handle, int &outCount)
 const QPointF *TransformItem::getDistortHandlePoints(int handle, int &outCount)
 {
 	switch(handle) {
-	case int(tools::TransformTool::Handle::TopLeft):
-	case int(tools::TransformTool::Handle::Top):
-	case int(tools::TransformTool::Handle::TopRight):
-	case int(tools::TransformTool::Handle::Right):
-	case int(tools::TransformTool::Handle::BottomRight):
-	case int(tools::TransformTool::Handle::Bottom):
-	case int(tools::TransformTool::Handle::BottomLeft):
-	case int(tools::TransformTool::Handle::Left):
+	case int(tools::Handle::TopLeft):
+	case int(tools::Handle::Top):
+	case int(tools::Handle::TopRight):
+	case int(tools::Handle::Right):
+	case int(tools::Handle::BottomRight):
+	case int(tools::Handle::Bottom):
+	case int(tools::Handle::BottomLeft):
+	case int(tools::Handle::Left):
 		outCount = sizeof(arrows::distort) / sizeof(*arrows::distort);
 		return arrows::distort;
 	default:

@@ -351,6 +351,7 @@ void setActionText(QAction *action, const QString &text);
 
 QString makeActionShortcutText(QString text, const QKeySequence &shortcut);
 QString scrubAccelerators(const QString &text);
+QString scrubEllipses(QString text);
 QString toHtmlWithLink(
 	const QString &text, const QString &link,
 	const QString &extraAttrs = QString());

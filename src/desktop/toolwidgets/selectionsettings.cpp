@@ -602,8 +602,16 @@ QWidget *SelectionSettings::createUiWidget(QWidget *parent)
 	connect(
 		controller(), &ToolController::magicWandDragChanged, this,
 		&SelectionSettings::setDragState);
+	connect(
+		controller(), &ToolController::selectionDefaultOpChanged, this,
+		&SelectionSettings::updateOp);
 
 	return widget;
+}
+
+void SelectionSettings::updateOp(int op)
+{
+	utils::clickButtonGroupSignalsBlocked(m_headerGroup, op);
 }
 
 void SelectionSettings::updateSize(int size)

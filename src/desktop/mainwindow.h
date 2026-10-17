@@ -299,6 +299,7 @@ private slots:
 
 	void showAlterSelectionDialog();
 	void alterSelection(int expand, int kernel, int feather, bool fromEdge);
+	void triggerCropAction(const QString &actionName, bool onCursor);
 	void changeUndoDepthLimit();
 
 	void updateDevToolsActions();

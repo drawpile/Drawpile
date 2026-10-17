@@ -1395,6 +1395,13 @@ QString scrubAccelerators(const QString &text)
 	return makeActionShortcutText(text, QKeySequence());
 }
 
+QString scrubEllipses(QString text)
+{
+	static const QRegularExpression ellipsesRegex(QStringLiteral("…|\\.{3,}"));
+	text.replace(ellipsesRegex, QString());
+	return text;
+}
+
 QString toHtmlWithLink(
 	const QString &text, const QString &link, const QString &extraAttrs)
 {

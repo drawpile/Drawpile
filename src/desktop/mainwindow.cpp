@@ -3,6 +3,7 @@ extern "C" {
 #include <dpengine/project.h>
 }
 #include "cmake-config/config.h"
+#include "desktop/actions/cropactions.h"
 #include "desktop/chat/chatbox.h"
 #include "desktop/dialogs/abusereport.h"
 #include "desktop/dialogs/animationexportdialog.h"
@@ -52,6 +53,7 @@ extern "C" {
 #include "desktop/toolwidgets/annotationsettings.h"
 #include "desktop/toolwidgets/brushsettings.h"
 #include "desktop/toolwidgets/colorpickersettings.h"
+#include "desktop/toolwidgets/cropsettings.h"
 #include "desktop/toolwidgets/fillsettings.h"
 #include "desktop/toolwidgets/gradientsettings.h"
 #include "desktop/toolwidgets/inspectorsettings.h"
@@ -512,6 +514,9 @@ MainWindow::MainWindow(bool restoreWindowPosition, bool singleSession)
 	connect(
 		m_doc->toolCtrl(), &tools::ToolController::statusTextRequested,
 		m_viewStatusBar, &widgets::ViewStatusBar::showToolMessage);
+	connect(
+		m_doc->toolCtrl(), &tools::ToolController::cropRequested, this,
+		&MainWindow::triggerCropAction);
 	// clang-format off
 
 	connect(m_dockLayers, &docks::LayerList::layerSelected, m_doc->toolCtrl(), &tools::ToolController::setActiveLayer);
@@ -834,6 +839,9 @@ void MainWindow::onCanvasChanged(canvas::CanvasModel *canvas)
 	connect(
 		toolCtrl, &tools::ToolController::selectionEditActiveChanged,
 		paintEngine, &canvas::PaintEngine::setSelectionEditActive);
+	connect(
+		toolCtrl, &tools::ToolController::cropAreaChanged, canvas,
+		&canvas::CanvasModel::setCropArea);
 
 	connect(canvas, &canvas::CanvasModel::chatMessageReceived, this, [this]() {
 		// Show a "new message" indicator when the chatbox is collapsed
@@ -882,6 +890,9 @@ void MainWindow::onCanvasChanged(canvas::CanvasModel *canvas)
 		&MainWindow::triggerUpdateLockStateOnSelectionChange);
 	connect(
 		canvas->transform(), &canvas::TransformModel::transformChanged, this,
+		&MainWindow::updateSelectTransformActions);
+	connect(
+		canvas, &canvas::CanvasModel::cropAreaChanged, this,
 		&MainWindow::updateSelectTransformActions);
 	connect(
 		canvas->selection(), &canvas::SelectionModel::selectionChanged,
@@ -1951,6 +1962,8 @@ void MainWindow::requestTimelapseDialog()
 			if(const canvas::TransformModel *transform = canvas->transform();
 			   transform->isActive()) {
 				crop = transform->dstQuad().boundingRect().toAlignedRect();
+			} else if(canvas->hasCrop()) {
+				crop = canvas->cropArea();
 			} else if(
 				canvas::SelectionModel *sel = canvas->selection();
 				sel->isValid()) {
@@ -3714,7 +3727,11 @@ void MainWindow::showFlipbook()
 		dialogs::Flipbook *fp = findChild<dialogs::Flipbook *>(
 			QStringLiteral("flipbook"), Qt::FindDirectChildrenOnly);
 		if(fp) {
-			fp->setPaintEngine(m_doc->canvas()->paintEngine());
+			QRect crop;
+			if(canvas->hasCrop()) {
+				crop = canvas->cropAreaInBounds(canvas->size());
+			}
+			fp->setPaintEngine(m_doc->canvas()->paintEngine(), crop);
 		} else {
 			fp = new dialogs::Flipbook{m_flipbookState, this};
 			fp->setObjectName(QStringLiteral("flipbook"));
@@ -3728,7 +3745,9 @@ void MainWindow::showFlipbook()
 				std::bind(&MainWindow::showAnimationExportDialog, this, true));
 
 			QRect crop;
-			if(canvas::SelectionModel *sel = canvas->selection(); sel) {
+			if(canvas->hasCrop()) {
+				crop = canvas->cropAreaInBounds(canvas->size());
+			} else if(canvas::SelectionModel *sel = canvas->selection(); sel) {
 				crop = sel->bounds();
 			}
 			fp->setPaintEngine(canvas->paintEngine(), crop);
@@ -5654,6 +5673,7 @@ void MainWindow::updateSelectTransformActions()
 	canvas::TransformModel *transform = canvas ? canvas->transform() : nullptr;
 	bool haveTransform = transform && transform->isTransformActive();
 	bool haveLiquify = transform && transform->isLiquifyActive();
+	bool haveCrop = canvas->hasCrop();
 	bool canApplyTransform = haveTransform && transform->isDstQuadValid();
 	bool canStampTransform = canApplyTransform && transform->isStampable();
 	bool canStampLiquify = haveLiquify && transform->isStampable();
@@ -5673,14 +5693,17 @@ void MainWindow::updateSelectTransformActions()
 
 	QAction *copylayer = getAction(QStringLiteral("copylayer"));
 	QAction *cutlayer = getAction(QStringLiteral("cutlayer"));
-	cutlayer->setEnabled(haveSelection || canStampTransform || canStampLiquify);
+	cutlayer->setEnabled(
+		haveCrop || haveSelection || canStampTransform || canStampLiquify);
 	copylayer->setEnabled(
-		haveSelection || canStampTransform || canStampLiquify);
-	getAction("copyvisible")->setEnabled(haveSelection);
-	getAction("copymerged")->setEnabled(haveSelection);
-	getAction("paste")->setEnabled(!haveTransform && !haveLiquify);
-	getAction("paste-centered")->setEnabled(!haveTransform && !haveLiquify);
-	getAction("pastefile")->setEnabled(!haveTransform && !haveLiquify);
+		haveCrop || haveSelection || canStampTransform || canStampLiquify);
+	getAction("copyvisible")->setEnabled(haveSelection || haveCrop);
+	getAction("copymerged")->setEnabled(haveSelection || haveCrop);
+	getAction("paste")->setEnabled(!haveTransform && !haveLiquify && !haveCrop);
+	getAction("paste-centered")
+		->setEnabled(!haveTransform && !haveLiquify && !haveCrop);
+	getAction("pastefile")
+		->setEnabled(!haveTransform && !haveLiquify && !haveCrop);
 	QAction *stamp = getAction(QStringLiteral("stamp"));
 	stamp->setEnabled(canStampTransform || canStampLiquify);
 	if(haveTransform) {
@@ -5696,8 +5719,9 @@ void MainWindow::updateSelectTransformActions()
 		cutlayer->setText(tr("Cu&t From Layer"));
 		stamp->setText(tr("&Stamp Transform/Liquify"));
 	}
-	getAction("cleararea")->setEnabled(haveSelection || haveAnnotation);
-	getAction("selectall")->setEnabled(!haveTransform);
+	getAction("cleararea")
+		->setEnabled(haveSelection || haveAnnotation || haveCrop);
+	getAction("selectall")->setEnabled(!haveTransform && !haveLiquify);
 	getAction("selectnone")
 		->setEnabled(haveSelection || canApplyTransform || haveLiquify);
 	getAction("selectinvert")->setEnabled(haveSelection);
@@ -5714,13 +5738,26 @@ void MainWindow::updateSelectTransformActions()
 	getAction("darknesstoalphaarea")
 		->setEnabled(haveSelection && !compatibilityMode);
 	QAction *selectcrop = getAction("selectcrop");
-	selectcrop->setEnabled(haveSelection || haveTransform);
-	selectcrop->setText(
-		haveTransform ? tr("Cr&op canvas to transform…")
-					  : tr("Cr&op canvas to selection…"));
-	getAction("starttransform")->setEnabled(haveSelection);
-	getAction("starttransformmask")->setEnabled(haveSelection);
-	getAction(QStringLiteral("startliquify"))->setEnabled(haveSelection);
+	selectcrop->setEnabled(haveSelection || haveTransform || haveCrop);
+	if(haveTransform) {
+		selectcrop->setText(tr("Cr&op canvas to transform…"));
+	} else if(haveCrop) {
+		selectcrop->setText(tr("Cr&op canvas…"));
+	} else {
+		selectcrop->setText(tr("Cr&op canvas to selection…"));
+	}
+#ifdef __EMSCRIPTEN__
+	getAction("downloadselection")
+		->setText(
+			haveCrop ? tr("Download Cropped…") : tr("Download Selection…"));
+#else
+	getAction("saveselection")
+		->setText(haveCrop ? tr("Export Cropped…") : tr("Export Selection..."));
+#endif
+	getAction("starttransform")->setEnabled(haveSelection && !haveCrop);
+	getAction("starttransformmask")->setEnabled(haveSelection && !haveCrop);
+	getAction(QStringLiteral("startliquify"))
+		->setEnabled(haveSelection && !haveCrop);
 	getAction("transformmirror")->setEnabled(haveTransform);
 	getAction("transformflip")->setEnabled(haveTransform);
 	getAction("transformrotatecw")->setEnabled(haveTransform);
@@ -5736,6 +5773,8 @@ void MainWindow::updateSelectTransformActions()
 			actionBar = HudHandler::ActionBar::Liquify;
 		} else if(haveTransform) {
 			actionBar = HudHandler::ActionBar::Transform;
+		} else if(haveCrop) {
+			actionBar = HudHandler::ActionBar::Crop;
 		} else if(haveSelection) {
 			actionBar = HudHandler::ActionBar::Selection;
 		}
@@ -5994,6 +6033,8 @@ void MainWindow::resizeCanvas(int expandDirection)
 	   transform->isActive()) {
 		dlg->setBounds(
 			transform->dstQuad().boundingRect().toAlignedRect(), false);
+	} else if(canvas->hasCrop()) {
+		dlg->setBounds(canvas->cropArea(), false);
 	} else if(
 		canvas::SelectionModel *sel = canvas->selection(); sel->isValid()) {
 		dlg->setBounds(sel->bounds(), true);
@@ -6003,10 +6044,15 @@ void MainWindow::resizeCanvas(int expandDirection)
 
 	connect(dlg, &QDialog::accepted, this, [this, dlg]() {
 		if(m_doc->checkPermission(DP_FEATURE_RESIZE)) {
+			if(m_doc->toolCtrl()->activeTool() == tools::Tool::CROP) {
+				m_doc->toolCtrl()->cancelMultipartDrawing();
+			}
+
 			canvas::SelectionModel *sel = m_doc->canvas()->selection();
 			if(sel->isValid() && sel->bounds().contains(dlg->newBounds())) {
 				m_doc->selectNone(false);
 			}
+
 			dialogs::ResizeVector r = dlg->resizeVector();
 			if(!r.isZero()) {
 				m_doc->sendResizeCanvas(r.top, r.right, r.bottom, r.left);
@@ -6204,6 +6250,27 @@ void MainWindow::alterSelection(
 		progressDialog->show();
 
 		QThreadPool::globalInstance()->start(sa);
+	}
+}
+
+void MainWindow::triggerCropAction(const QString &actionName, bool onCursor)
+{
+	QAction *action;
+	if(actionName.isEmpty()) {
+		action = nullptr;
+	} else {
+		action = searchAction(actionName);
+		if(!action) {
+			qWarning("Crop action '%s' not found", qUtf8Printable(actionName));
+		}
+	}
+
+	if(action) {
+		action->trigger();
+	} else {
+		// TODO cursor or center pos
+		m_doc->toolCtrl()->cancelDrawing();
+		m_dockToolSettings->cropSettings()->showCropMenu();
 	}
 }
 
@@ -7202,6 +7269,9 @@ void MainWindow::setupActions()
 		std::bind(
 			&MainWindow::resizeCanvas, this,
 			int(dialogs::ResizeDialog::ExpandDirection::None)));
+	connect(
+		m_doc, &Document::resizeCanvasRequested, resize,
+		&QAction::trigger);
 	connect(canvasBackground, &QAction::triggered, this, &MainWindow::changeCanvasBackground);
 	connect(setLocalBackground, &QAction::triggered, this, &MainWindow::changeLocalCanvasBackground);
 	connect(clearLocalBackground, &QAction::triggered, this, &MainWindow::clearLocalCanvasBackground);
@@ -8566,6 +8636,20 @@ void MainWindow::setupActions()
 	//
 	// Tools menu and toolbar
 	//
+	// clang-format on
+	QAction *finishAction = makeAction("finishstroke", tr("Finish action"))
+								.shortcut(Qt::Key_Return, Qt::Key_Enter);
+	connect(
+		finishAction, &QAction::triggered, m_doc->toolCtrl(),
+		&tools::ToolController::finishMultipartDrawing);
+
+	QAction *cancelAction = makeAction("cancelaction", tr("Cancel action"))
+								.shortcut(Qt::Key_Escape);
+	connect(
+		cancelAction, &QAction::triggered, m_doc->toolCtrl(),
+		&tools::ToolController::cancelMultipartDrawing);
+	// clang-format off
+
 	m_freehandAction = makeAction("toolbrush", tr("Freehand")).icon("draw-brush").statusTip(tr("Freehand brush tool")).shortcut("B").checkable();
 	QAction *erasertool = makeAction("tooleraser", tr("Eraser")).icon("draw-eraser").statusTip(tr("Freehand eraser brush")).shortcut("E").checkable();
 	QAction *linetool = makeAction("toolline", tr("&Line")).icon("draw-line").statusTip(tr("Draw straight lines")).shortcut("U").checkable();
@@ -8589,6 +8673,12 @@ void MainWindow::setupActions()
 							   .statusTip(tr("Liquify selection"))
 							   .noDefaultShortcut()
 							   .checkable();
+	QAction *croptool =
+		makeAction("toolcrop", tr("Cro&p"))
+			.icon(QStringLiteral("drawpile_crop"))
+			.statusTip(tr("Crop rectangular areas of the canvas"))
+			.noDefaultShortcut()
+			.checkable();
 	// clang-format off
 	QAction *pantool = makeAction("toolpan", tr("Pan")).icon("hand").statusTip(tr("Pan canvas view")).shortcut("P").checkable();
 	QAction *zoomtool = makeAction("toolzoom", tr("Zoom")).icon("edit-find").statusTip(tr("Zoom the canvas view")).shortcut("Z").checkable();
@@ -8613,6 +8703,7 @@ void MainWindow::setupActions()
 	m_drawingtools->addAction(magicwandtool);
 	m_drawingtools->addAction(transformtool);
 	m_drawingtools->addAction(liquifytool);
+	m_drawingtools->addAction(croptool);
 	m_drawingtools->addAction(pantool);
 	m_drawingtools->addAction(zoomtool);
 	m_drawingtools->addAction(rotationtool);
@@ -8705,6 +8796,80 @@ void MainWindow::setupActions()
 	liquifyOperations->addAction(liquifySmoothe);
 	liquifyOperations->addAction(liquifyErase);
 	liquifyOperations->addAction(liquifyOffset);
+
+	QAction *cropSelect =
+		makeAction("cropselect", tr("&Select", "crop"))
+			.icon(QStringLiteral("select-rectangular"))
+			.statusTip(tr("Select cropped area", "crop"))
+			.noDefaultShortcutWithTitle(tr("Crop: select", "crop"));
+	QAction *cropCanvas =
+		makeAction("cropcanvas", tr("Crop &canvas…", "crop"))
+			.icon(QStringLiteral("drawpile_crop"))
+			.statusTip(tr("Resize the canvas to the cropped area", "crop"))
+			.noDefaultShortcutWithTitle(tr("Crop: crop canvas", "crop"));
+	QAction *cropLayers =
+		makeAction("croplayers", tr("Crop &layers", "crop"))
+			.icon(QStringLiteral("layer-visible-on"))
+			.statusTip(
+				tr("Delete layer contents outside of the cropped area", "crop"))
+			.noDefaultShortcutWithTitle(tr("Crop: crop layer", "crop"));
+	QAction *cropExport =
+		makeAction("cropexport", tr("&Export image…", "crop"))
+			.icon(QStringLiteral("document-save"))
+			.statusTip(tr("Export a cropped image", "crop"))
+			.noDefaultShortcutWithTitle(tr("Crop: export image", "crop"));
+	QAction *cropFlipbook =
+		makeAction("cropflipbook", tr("Play &animation", "crop"))
+			.icon(QStringLiteral("media-playback-start"))
+			.statusTip(tr("Open the flipbook on the cropped area", "crop"))
+			.noDefaultShortcutWithTitleAndSearchText(
+				tr("Crop: play animation", "crop"),
+				tr("Play animation in flipbook", "crop"));
+	QAction *cropTimelapse =
+		makeAction("croptimelapse", tr("Make &timelapse…", "crop"))
+			.icon(QStringLiteral("kdenlive-show-video"))
+			.statusTip(tr("Make timelapse of the cropped area", "crop"))
+			.noDefaultShortcutWithTitle(tr("Crop: make timelapse", "crop"));
+
+	QAction *cropConfigure =
+		makeAction("cropconfigure", tr("Confi&gure actions…", "crop"))
+			.statusTip(
+				tr("Set up what happens when the a crop is applied", "crop"))
+			.noDefaultShortcutWithTitle(tr("Crop: configure actions", "crop"));
+	QAction *cropColor =
+		makeAction("cropcolor", tr("Set s&hade color…", "crop"))
+			.statusTip(tr(
+				"Change the color and opacity around the crop preview", "crop"))
+			.noDefaultShortcutWithTitle(tr("Crop: set shade color", "crop"));
+
+	QAction *cropGuidesNone =
+		makeAction("cropguidesnone", tr("None", "cropguides"))
+			.checkable()
+			.checked()
+			.noDefaultShortcutWithTitle(tr("Crop guides: none", "cropguides"))
+			.property("drawpile_guides", int(view::CropGuides::None));
+	QAction *cropGuidesThirds =
+		makeAction("cropguidesthirds", tr("Thirds", "cropguides"))
+			.checkable()
+			.noDefaultShortcutWithTitle(tr("Crop guides: thirds", "cropguides"))
+			.property("drawpile_guides", int(view::CropGuides::Thirds));
+	QAction *cropGuidesFifths =
+		makeAction("cropguidesfifths", tr("Fifths", "cropguides"))
+			.checkable()
+			.noDefaultShortcutWithTitle(tr("Crop guides: fifths", "cropguides"))
+			.property("drawpile_guides", int(view::CropGuides::Fifths));
+	QAction *cropGuidesPlus =
+		makeAction("cropguidesplus", tr("Crosshair", "cropguides"))
+			.checkable()
+			.noDefaultShortcutWithTitle(
+				tr("Crop guides: crosshair", "cropguides"))
+			.property("drawpile_guides", int(view::CropGuides::Plus));
+
+	QActionGroup *cropGuidesGroup = new QActionGroup(this);
+	cropGuidesGroup->addAction(cropGuidesNone);
+	cropGuidesGroup->addAction(cropGuidesThirds);
+	cropGuidesGroup->addAction(cropGuidesFifths);
+	cropGuidesGroup->addAction(cropGuidesPlus);
 
 	QMenu *devtoolsmenu = toolsmenu->addMenu(tr("Developer Tools"));
 	// clang-format off
@@ -8928,6 +9093,20 @@ void MainWindow::setupActions()
 		resetcolors, &QAction::triggered, m_dockToolSettings,
 		&docks::ToolSettings::resetColors);
 
+	connect(cropSelect, &QAction::triggered, m_doc, &Document::cropSelect);
+	connect(cropCanvas, &QAction::triggered, m_doc, &Document::cropCanvas);
+	connect(cropLayers, &QAction::triggered, m_doc, &Document::cropLayers);
+#ifdef __EMSCRIPTEN__
+	connect(
+		cropExport, &QAction::triggered, this, &MainWindow::downloadSelection);
+#else
+	connect(cropExport, &QAction::triggered, this, &MainWindow::saveSelection);
+#endif
+	connect(cropFlipbook, &QAction::triggered, this, &MainWindow::showFlipbook);
+	connect(
+		cropTimelapse, &QAction::triggered, this,
+		&MainWindow::requestTimelapseDialog);
+
 	connect(smallerbrush, &QAction::triggered, this, [this]() {
 		m_dockToolSettings->stepAdjustCurrent1(false);
 	});
@@ -9005,6 +9184,10 @@ void MainWindow::setupActions()
 		reloadPreset, reloadPresetSlots, reloadAllPresets, nextSlot,
 		previousSlot, layerAutomaticAlphaPreserve, maskselection,
 		layerSetFillSource, freehandRightClickActionGroup);
+	m_dockToolSettings->cropSettings()->setActions(
+		{cancelAction, cropSelect, cropCanvas, cropLayers, cropExport,
+		 cropFlipbook, cropTimelapse, cropConfigure, cropColor,
+		 cropGuidesGroup});
 	m_dockToolSettings->lassoFillSettings()->setActions(
 		layerAutomaticAlphaPreserve, maskselection);
 	m_dockToolSettings->gradientSettings()->setActions(
@@ -9264,17 +9447,6 @@ void MainWindow::setupActions()
 	for(QAction *act : m_brushSlots->actions())
 		act->installEventFilter(m_tempToolSwitchShortcut);
 
-	// Other shortcuts
-	QAction *finishStrokeShortcut =
-		makeAction("finishstroke", tr("Finish action"))
-			.shortcut(Qt::Key_Return, Qt::Key_Enter);
-	connect(finishStrokeShortcut, &QAction::triggered,
-			m_doc->toolCtrl(), &tools::ToolController::finishMultipartDrawing);
-
-	QAction *escapeShortcut = makeAction("cancelaction", tr("Cancel action")).shortcut(Qt::Key_Escape);
-	connect(escapeShortcut, &QAction::triggered,
-			m_doc->toolCtrl(), &tools::ToolController::cancelMultipartDrawing);
-
 	QAction *focusCanvas = makeAction("focuscanvas", tr("Focus canvas")).shortcut(CTRL_KEY | Qt::Key_Tab);
 	// clang-format on
 	connect(focusCanvas, &QAction::triggered, this, [this] {
@@ -9527,6 +9699,41 @@ void MainWindow::setupHud()
 		getAction(QStringLiteral("stamp")),
 		getAction(QStringLiteral("copylayer")),
 		getAction(QStringLiteral("cutlayer")),
+		nullptr,
+		locationMenuAction,
+		disableAction,
+	});
+
+	ActionBarItem *cropActionBar = hud->cropActionBar();
+	cropActionBar->setButtons({
+		ActionBarItem::Button(
+			getAction(QStringLiteral("cropselect")), tr("Select", "crop"),
+			QIcon::fromTheme(QStringLiteral("select-rectangular"))),
+		ActionBarItem::Button(
+			getAction(QStringLiteral("cropcanvas")), tr("Crop canvas…", "crop"),
+			QIcon::fromTheme(QStringLiteral("drawpile_crop"))),
+		ActionBarItem::Button(
+			getAction(QStringLiteral("croplayers")), tr("Crop layers", "crop"),
+			QIcon::fromTheme(QStringLiteral("layer-visible-on"))),
+		ActionBarItem::Button(
+			getAction(QStringLiteral("cropexport")),
+			tr("Export image…", "crop"),
+			QIcon::fromTheme(QStringLiteral("document-save"))),
+		ActionBarItem::Button(
+			getAction(QStringLiteral("cropflipbook")),
+			tr("Play animation…", "crop"),
+			QIcon::fromTheme(QStringLiteral("media-playback-start"))),
+	});
+	cropActionBar->setOverflowMenuActions({
+		getAction(QStringLiteral("cancelaction")),
+		nullptr,
+		getAction(QStringLiteral("copylayer")),
+		getAction(QStringLiteral("cutlayer")),
+		getAction(QStringLiteral("cleararea")),
+#ifdef DRAWPILE_TIMELAPSE_DIALOG
+		nullptr,
+		getAction(QStringLiteral("croptimelapse")),
+#endif
 		nullptr,
 		locationMenuAction,
 		disableAction,

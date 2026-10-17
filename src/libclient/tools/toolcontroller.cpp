@@ -14,6 +14,7 @@ extern "C" {
 #include "libclient/tools/annotation.h"
 #include "libclient/tools/beziertool.h"
 #include "libclient/tools/colorpicker.h"
+#include "libclient/tools/crop.h"
 #include "libclient/tools/floodfill.h"
 #include "libclient/tools/freehand.h"
 #include "libclient/tools/gradient.h"
@@ -99,6 +100,7 @@ ToolController::ToolController(net::Client *client, QObject *parent)
 	registerTool(new Inspector(*this));
 	registerTool(new TransformTool(*this));
 	registerTool(new LiquifyTool(*this));
+	registerTool(new CropTool(*this));
 	DP_mask_sync_decref(ms);
 
 #if !defined(QT_NO_DEBUG) || defined(QT_FORCE_ASSERTS)
@@ -155,9 +157,9 @@ Tool *ToolController::getTool(Tool::Type type)
 	return t;
 }
 
-TransformTool *ToolController::transformTool()
+CropTool *ToolController::cropTool()
 {
-	return static_cast<TransformTool *>(m_toolbox[Tool::TRANSFORM]);
+	return static_cast<CropTool *>(m_toolbox[Tool::CROP]);
 }
 
 LiquifyTool *ToolController::liquifyTool()
@@ -165,10 +167,26 @@ LiquifyTool *ToolController::liquifyTool()
 	return static_cast<LiquifyTool *>(m_toolbox[Tool::LIQUIFY]);
 }
 
+TransformTool *ToolController::transformTool()
+{
+	return static_cast<TransformTool *>(m_toolbox[Tool::TRANSFORM]);
+}
+
+void ToolController::cancelActiveTool()
+{
+	cancelDrawing();
+	m_activeTool->cancelMultipart();
+}
+
 void ToolController::finishActiveTool()
 {
-	endDrawing(false, false);
+	cancelDrawing();
 	m_activeTool->finish();
+}
+
+void ToolController::cancelDrawing()
+{
+	endDrawing(m_lastConstrain, m_lastCenter);
 }
 
 void ToolController::setActiveTool(Tool::Type tool)
@@ -620,6 +638,24 @@ void ToolController::setLiquifyParams(int interpolation)
 		updateTransformPreview();
 	}
 }
+
+void ToolController::setSelectionParams(const SelectionParams &selectionParams)
+{
+	bool opChanged = selectionParams.defaultOp != m_selectionParams.defaultOp;
+	m_selectionParams = selectionParams;
+	if(opChanged) {
+		Q_EMIT selectionDefaultOpChanged(m_selectionParams.defaultOp);
+	}
+}
+
+void ToolController::setSelectionDefaultOp(int op)
+{
+	if(op != m_selectionParams.defaultOp) {
+		m_selectionParams.defaultOp = op;
+		Q_EMIT selectionDefaultOpChanged(m_selectionParams.defaultOp);
+	}
+}
+
 void ToolController::setBrushSizeLimit(int brushSizeLimit)
 {
 	for(Tool *tool : m_toolbox) {
@@ -634,6 +670,9 @@ void ToolController::startDrawing(
 	int deviceType, bool eraserOverride)
 {
 	Q_ASSERT(m_activeTool);
+	m_lastConstrain = constrain;
+	m_lastCenter = center;
+
 	if(m_model) {
 		m_drawing = true;
 		m_applyGlobalSmoothing =
@@ -679,6 +718,9 @@ void ToolController::continueDrawing(
 	const QPointF &viewPos)
 {
 	Q_ASSERT(m_activeTool);
+	m_lastConstrain = constrain;
+	m_lastCenter = center;
+
 	if(m_model && m_drawing) {
 		m_activeTool->motion(
 			Tool::MotionParams{
@@ -694,6 +736,9 @@ void ToolController::holdDrawing(
 	const QPointF &viewPos)
 {
 	Q_ASSERT(m_activeTool);
+	m_lastConstrain = constrain;
+	m_lastCenter = center;
+
 	if(m_model && m_drawing) {
 		m_activeTool->hold(
 			Tool::MotionParams{
@@ -706,6 +751,9 @@ void ToolController::holdDrawing(
 void ToolController::modifyDrawing(bool constrain, bool center)
 {
 	Q_ASSERT(m_activeTool);
+	m_lastConstrain = constrain;
+	m_lastCenter = center;
+
 	if(m_model) {
 		m_activeTool->modify(Tool::ModifyParams{constrain, center});
 	}
@@ -716,6 +764,9 @@ void ToolController::hoverDrawing(
 	bool constrain, bool center)
 {
 	Q_ASSERT(m_activeTool);
+	m_lastConstrain = constrain;
+	m_lastCenter = center;
+
 	if(m_model) {
 		m_activeTool->hover(
 			Tool::HoverParams{
@@ -726,6 +777,9 @@ void ToolController::hoverDrawing(
 void ToolController::endDrawing(bool constrain, bool center)
 {
 	Q_ASSERT(m_activeTool);
+	m_lastConstrain = constrain;
+	m_lastCenter = center;
+
 	if(m_model) {
 		if(m_drawing) {
 			m_drawing = false;

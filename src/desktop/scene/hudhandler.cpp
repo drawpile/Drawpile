@@ -70,12 +70,16 @@ HudHandler::HudHandler(HudScene *scene, QObject *parent)
 	m_liquifyActionBar = new ActionBarItem(
 		QStringLiteral("- %1 -").arg(tr("Liquify")), style, font,
 		overflowAction);
+	m_cropActionBar = new ActionBarItem(
+		QStringLiteral("- %1 -").arg(tr("Crop")), style, font, overflowAction);
 	m_selectionActionBar->updateVisibility(false);
 	m_transformActionBar->updateVisibility(false);
 	m_liquifyActionBar->updateVisibility(false);
+	m_cropActionBar->updateVisibility(false);
 	m_scene->hudAddObject(m_selectionActionBar);
 	m_scene->hudAddObject(m_transformActionBar);
 	m_scene->hudAddObject(m_liquifyActionBar);
+	m_scene->hudAddObject(m_cropActionBar);
 	connect(
 		m_selectionActionBar->overflowMenu(), &QMenu::aboutToShow, this,
 		std::bind(&ActionBarItem::setMenuShown, m_selectionActionBar, true));
@@ -86,6 +90,9 @@ HudHandler::HudHandler(HudScene *scene, QObject *parent)
 		m_liquifyActionBar->overflowMenu(), &QMenu::aboutToShow, this,
 		std::bind(&ActionBarItem::setMenuShown, m_liquifyActionBar, true));
 	connect(
+		m_cropActionBar->overflowMenu(), &QMenu::aboutToShow, this,
+		std::bind(&ActionBarItem::setMenuShown, m_cropActionBar, true));
+	connect(
 		m_selectionActionBar->overflowMenu(), &QMenu::aboutToHide, this,
 		std::bind(&ActionBarItem::setMenuShown, m_selectionActionBar, false));
 	connect(
@@ -94,6 +101,9 @@ HudHandler::HudHandler(HudScene *scene, QObject *parent)
 	connect(
 		m_liquifyActionBar->overflowMenu(), &QMenu::aboutToHide, this,
 		std::bind(&ActionBarItem::setMenuShown, m_liquifyActionBar, false));
+	connect(
+		m_cropActionBar->overflowMenu(), &QMenu::aboutToHide, this,
+		std::bind(&ActionBarItem::setMenuShown, m_cropActionBar, false));
 	connect(
 		&app, &DrawpileApp::refreshApplicationStyleRequested, this,
 		&HudHandler::refreshApplicationStyle, Qt::QueuedConnection);
@@ -188,6 +198,8 @@ void HudHandler::activateHudAction(
 			m_transformActionBar->setMenuShown(true);
 		} else if(action.menu == m_liquifyActionBar->overflowMenu()) {
 			m_liquifyActionBar->setMenuShown(true);
+		} else if(action.menu == m_cropActionBar->overflowMenu()) {
+			m_cropActionBar->setMenuShown(true);
 		} else if(action.menu == m_lockStatus->overflowMenu()) {
 			m_lockStatus->setMenuShown(true);
 		}
@@ -494,6 +506,8 @@ drawingboard::ActionBarItem *HudHandler::currentActionBarItem()
 		return m_transformActionBar;
 	case ActionBar::Liquify:
 		return m_liquifyActionBar;
+	case ActionBar::Crop:
+		return m_cropActionBar;
 	}
 	Q_UNREACHABLE();
 }
@@ -638,6 +652,7 @@ void HudHandler::refreshApplicationStyle()
 	m_selectionActionBar->setStyle(style);
 	m_transformActionBar->setStyle(style);
 	m_liquifyActionBar->setStyle(style);
+	m_cropActionBar->setStyle(style);
 }
 
 void HudHandler::refreshApplicationFont()
@@ -647,6 +662,7 @@ void HudHandler::refreshApplicationFont()
 	m_selectionActionBar->setFont(font);
 	m_transformActionBar->setFont(font);
 	m_liquifyActionBar->setFont(font);
+	m_cropActionBar->setFont(font);
 }
 
 QString HudHandler::getStreamResetProgressText(int percent)

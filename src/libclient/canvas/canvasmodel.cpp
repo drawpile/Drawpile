@@ -330,6 +330,66 @@ bool CanvasModel::checkPermission(int feature)
 	}
 }
 
+QImage CanvasModel::toImage(
+	int layerId, const QRect *boundsOrNull, const QImage *maskOrNull,
+	bool *outFound, QRect *outBounds) const
+{
+	drawdance::CanvasState canvasState = m_paintengine->viewCanvasState();
+	QRect rect(QPoint(), canvasState.size());
+
+	if(boundsOrNull) {
+		rect = rect.intersected(*boundsOrNull);
+	}
+
+	if(outBounds) {
+		*outBounds = rect;
+	}
+
+	if(rect.isEmpty()) {
+		qWarning("CanvasModel::toImage: empty bounds");
+		return QImage();
+	}
+
+	QImage img;
+	if(layerId == 0) {
+		drawdance::ViewModeBuffer vmb;
+		img = m_paintengine->getFlatImage(vmb, canvasState, true, true, &rect);
+	} else if(layerId == -1) {
+		drawdance::ViewModeBuffer vmb;
+		img = m_paintengine->getFlatImage(vmb, canvasState, false, true, &rect);
+	} else {
+		drawdance::LayerSearchResult lsr =
+			canvasState.searchLayer(layerId, false);
+		if(drawdance::LayerContent *layerContent =
+			   std::get_if<drawdance::LayerContent>(&lsr.data)) {
+			img = layerContent->toImage(rect);
+		} else if(
+			drawdance::LayerGroup *layerGroup =
+				std::get_if<drawdance::LayerGroup>(&lsr.data)) {
+			img = layerGroup->toImage(lsr.props, rect);
+		} else {
+			qWarning("CanvasModel::toImage: layer %d not found", layerId);
+			img = QImage(rect.size(), QImage::Format_ARGB32_Premultiplied);
+			img.fill(0);
+			if(outFound) {
+				*outFound = false;
+			}
+			return img;
+		}
+	}
+
+	if(maskOrNull) {
+		QPainter mp(&img);
+		mp.setCompositionMode(QPainter::CompositionMode_DestinationIn);
+		mp.drawImage(0, 0, *maskOrNull);
+	}
+
+	if(outFound) {
+		*outFound = true;
+	}
+	return img;
+}
+
 void CanvasModel::handleMetaMessages(int count, const net::Message *msgs)
 {
 	for(int i = 0; i < count; ++i) {
@@ -583,59 +643,40 @@ void CanvasModel::setTransformInterpolation(int transformInterpolation)
 	m_transformInterpolation = transformInterpolation;
 }
 
-QImage CanvasModel::selectionToImage(int layerId, bool *outFound) const
+void CanvasModel::setCropArea(QRect cropArea)
 {
-	drawdance::CanvasState canvasState = m_paintengine->viewCanvasState();
-	QRect rect(QPoint(), canvasState.size());
-
-	bool validSelection = m_selection->isValid();
-	if(validSelection) {
-		rect = rect.intersected(m_selection->bounds());
+	if(cropArea != m_cropArea) {
+		m_cropArea = cropArea;
+		Q_EMIT cropAreaChanged(cropArea);
 	}
+}
 
-	if(rect.isEmpty()) {
-		qWarning("selectionToImage: empty selection");
-		return QImage();
-	}
-
-	QImage img;
-	if(layerId == 0) {
-		drawdance::ViewModeBuffer vmb;
-		img = m_paintengine->getFlatImage(vmb, canvasState, true, true, &rect);
-	} else if(layerId == -1) {
-		drawdance::ViewModeBuffer vmb;
-		img = m_paintengine->getFlatImage(vmb, canvasState, false, true, &rect);
+QImage CanvasModel::selectionToImage(
+	int layerId, bool *outFound, QRect *outBounds) const
+{
+	if(m_selection->isValid()) {
+		const QRect bounds = m_selection->bounds();
+		const QImage mask = m_selection->image();
+		return toImage(layerId, &bounds, &mask, outFound, outBounds);
 	} else {
-		drawdance::LayerSearchResult lsr =
-			canvasState.searchLayer(layerId, false);
-		if(drawdance::LayerContent *layerContent =
-			   std::get_if<drawdance::LayerContent>(&lsr.data)) {
-			img = layerContent->toImage(rect);
-		} else if(
-			drawdance::LayerGroup *layerGroup =
-				std::get_if<drawdance::LayerGroup>(&lsr.data)) {
-			img = layerGroup->toImage(lsr.props, rect);
-		} else {
-			qWarning("selectionToImage: layer %d not found", layerId);
-			img = QImage(rect.size(), QImage::Format_ARGB32_Premultiplied);
-			img.fill(0);
-			if(outFound) {
-				*outFound = false;
-			}
-			return img;
-		}
+		return toImage(layerId, nullptr, nullptr, outFound, outBounds);
 	}
+}
 
-	if(validSelection) {
-		QPainter mp(&img);
-		mp.setCompositionMode(QPainter::CompositionMode_DestinationIn);
-		mp.drawImage(0, 0, m_selection->image());
-	}
+QImage
+CanvasModel::cropToImage(int layerId, bool *outFound, QRect *outBounds) const
+{
+	return toImage(layerId, &m_cropArea, nullptr, outFound, outBounds);
+}
 
-	if(outFound) {
-		*outFound = true;
+QImage CanvasModel::cropOrSelectionToImage(
+	int layerId, bool *outFound, QRect *outBounds) const
+{
+	if(hasCrop()) {
+		return cropToImage(layerId, outFound, outBounds);
+	} else {
+		return selectionToImage(layerId, outFound, outBounds);
 	}
-	return img;
 }
 
 QRect CanvasModel::getPasteBounds(

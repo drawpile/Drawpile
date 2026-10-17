@@ -275,6 +275,8 @@ signals:
 	void catchupProgress(int percent);
 	void streamResetProgress(int percent);
 
+	void resizeCanvasRequested();
+
 	void canvasSaveStarted();
 	void canvasSaved(const QString &errorMessage, qint64 elapsedMs);
 	void canvasDownloadStarted();
@@ -328,6 +330,10 @@ public slots:
 	void copyMerged();
 	void copyLayer();
 	void cutLayer();
+
+	void cropSelect();
+	void cropCanvas();
+	void cropLayers();
 
 	void deleteAnnotation(int annotationId);
 	void removeEmptyAnnotations();
@@ -385,7 +391,7 @@ private:
 		QObject *saver, QTemporaryDir *tempDir, const QString &errorMessage);
 	void cleanUpDownload(QObject *saver, QTemporaryDir *tempDir);
 #endif
-	QImage selectionToImage();
+	QImage cropOrSelectionToImage();
 	void setCurrentPath(const QString &path, DP_SaveImageType type);
 	void setExportPath(const QString &path, DP_SaveImageType type);
 	void setProjectPath(const QString &path);

@@ -384,6 +384,21 @@ bool Config::defaultConnectionNotification()
 }
 #endif
 
+QVariantHash Config::defaultCropActions()
+{
+	return QVariantHash();
+}
+
+QColor Config::defaultCropColor()
+{
+	return QColor(0, 0, 0, 160);
+}
+
+int Config::defaultCropGuides()
+{
+	return int(view::CropGuides::None);
+}
+
 QVector<QVariantMap> Config::defaultCurvesPresets()
 {
 	return QVector<QVariantMap>();

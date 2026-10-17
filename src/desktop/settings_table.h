@@ -187,6 +187,15 @@ SETTING(
 	config::Config::defaultConnectionNotification())
 #endif
 SETTING(
+	cropActions, CropActions, "settings/cropactions",
+	config::Config::defaultCropActions())
+SETTING(
+	cropColor, CropColor, "settings/cropcolor",
+	config::Config::defaultCropColor())
+SETTING(
+	cropGuides, CropGuides, "settings/cropguides",
+	config::Config::defaultCropGuides())
+SETTING(
 	curvesPresets, CurvesPresets, "curves/presets",
 	config::Config::defaultCurvesPresets())
 SETTING_GETSET(

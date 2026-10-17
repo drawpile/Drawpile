@@ -3,6 +3,7 @@
 #define LIBCLIENT_TOOLS_TRANSFORM_H
 #include "libclient/net/message.h"
 #include "libclient/tools/clickdetector.h"
+#include "libclient/tools/enums.h"
 #include "libclient/tools/tool.h"
 #include "libclient/utils/transformquad.h"
 #include <QCursor>
@@ -29,25 +30,6 @@ class TransformTool final : public Tool {
 public:
 	static constexpr int HANDLE_SIZE = 25;
 	enum class Mode { Scale, Distort, Move };
-	enum class Handle {
-		Invalid = -1,
-		None = 0,
-		TopLeft,
-		Top,
-		TopRight,
-		Right,
-		BottomRight,
-		Bottom,
-		BottomLeft,
-		Left,
-		TopEdge,
-		RightEdge,
-		BottomEdge,
-		LeftEdge,
-		Outside,
-		Inside,
-		Pivot,
-	};
 
 	TransformTool(ToolController &owner);
 
@@ -99,6 +81,28 @@ public:
 	void rotateCcw();
 	void shrinkToView(const QRectF &viewBounds);
 	void stamp() override;
+
+	static bool
+	checkHandleSize(int handleSize, qreal zoom, qreal &outHandleSize);
+
+	static void checkHandleAt(
+		const QPointF &point, qreal size, Handle &inOutClosestHandle,
+		qreal &inOutClosestDistance, QPointF &outOffset,
+		Handle consideredHandle, const QPointF &consideredPoint);
+
+	static void checkHandleEdgeAt(
+		const QPointF &point, qreal size, Handle &inOutClosestHandle,
+		qreal &inOutClosestDistance, QPointF &outOffset,
+		Handle consideredHandle, const QLineF &consideredEdge);
+
+	static void checkHandleInsideOutside(
+		const QPointF &point, const TransformQuad &quad,
+		Handle &inOutClosestHandle, QPointF &outOffset);
+
+	static QCursor getAngleCursorFor(
+		qreal quadAngle, qreal viewAngle, bool swapDiagonal,
+		const QCursor &cursorH, const QCursor &cursorV,
+		const QCursor &cursorDiagB, const QCursor &cursorDiagF);
 
 private:
 	static constexpr int MAX_QUAD_STACK_DEPTH = 250;
@@ -205,16 +209,6 @@ private:
 	Handle getHandleAt(
 		const canvas::TransformModel *transform, const QPointF &point,
 		qreal zoom, QPointF *outOffset = nullptr) const;
-
-	void checkHandleAt(
-		const QPointF &point, qreal zoom, Handle &inOutClosestHandle,
-		qreal &inOutClosestDistance, QPointF &outOffset,
-		Handle consideredHandle, const QPointF &consideredPoint) const;
-
-	void checkHandleEdgeAt(
-		const QPointF &point, qreal zoom, Handle &inOutClosestHandle,
-		qreal &inOutClosestDistance, QPointF &outOffset,
-		Handle consideredHandle, const QLineF &consideredEdge) const;
 
 	static QPointF getQuadHandlePoint(
 		const TransformQuad &quad, Handle handle, const QPointF &targetPoint);
