@@ -84,6 +84,8 @@ public:
 
 	void setDeselectOnApply(bool deselectOnApply);
 	void setDstQuad(const TransformQuad &dstQuad);
+	void setDstQuadWithArrangeFlags(
+		const TransformQuad &dstQuad, unsigned int arrangeFlags);
 	void setPreviewAccurate(bool previewAccurate);
 	void setLiquifyInterpolation(int liquifyInterpolation);
 	void setBlendMode(int blendMode);
@@ -109,8 +111,10 @@ public:
 
 	int getSingleLayerMoveId(int layerId) const;
 
+	TransformQuad::ArrangeParams getArrangeParams() const;
+
 signals:
-	void transformChanged();
+	void transformChanged(unsigned int arrangeFlags);
 	void transformCut(
 		const QSet<int> &layerIds, const QRect &maskBounds, const QImage &mask);
 	void transformCutCleared();
@@ -258,6 +262,7 @@ private:
 	QPoint m_liquifyCanvasOffset;
 	int m_liquifyInterpolation;
 	int m_blendMode;
+	unsigned int m_lastArrangeFlags = 0u;
 	qreal m_opacity = 1.0;
 };
 

@@ -8,9 +8,11 @@ class KisDoubleSliderSpinBox;
 class KisSliderSpinBox;
 class QAction;
 class QButtonGroup;
+class QCheckBox;
 class QComboBox;
 class QMenu;
 class QPushButton;
+class QTabWidget;
 
 namespace canvas {
 class CanvasModel;
@@ -85,8 +87,10 @@ private:
 	void stamp();
 
 	void setModel(canvas::CanvasModel *canvas);
-	void updateEnabled();
-	void updateEnabledFrom(canvas::CanvasModel *canvas);
+	void handleTransformChanged();
+	void updateEnabled(unsigned int arrangeFlags);
+	void
+	updateEnabledFrom(canvas::CanvasModel *canvas, unsigned int arrangeFlags);
 	void updateHandles(int mode);
 	void showHandles();
 	void updateInterpolationSettings();
@@ -99,6 +103,15 @@ private:
 
 	void resetPivot();
 
+	void updatePosX(int x);
+	void updatePosY(int y);
+	void updatePivotX(int x);
+	void updatePivotY(int y);
+	void updateScaleX(int x);
+	void updateScaleY(int y);
+	void updateRotation(int degrees);
+	void updateKeepAspect(bool keep);
+
 	TransformTool *tool();
 
 	QWidget *m_headerWidget = nullptr;
@@ -110,6 +123,9 @@ private:
 	widgets::GroupedToolButton *m_rotateCwButton = nullptr;
 	widgets::GroupedToolButton *m_rotateCcwButton = nullptr;
 	widgets::GroupedToolButton *m_shrinkToViewButton = nullptr;
+	QTabWidget *m_tabs = nullptr;
+	QWidget *m_settingsPage = nullptr;
+	QWidget *m_adjustPage = nullptr;
 	QButtonGroup *m_previewGroup = nullptr;
 	widgets::GroupedToolButton *m_fastButton = nullptr;
 	widgets::GroupedToolButton *m_accurateButton = nullptr;
@@ -126,11 +142,22 @@ private:
 	KisSliderSpinBox *m_binaryThresholdSlider = nullptr;
 	KisDoubleSliderSpinBox *m_cleanEdgeLineWidthSlider = nullptr;
 	KisSliderSpinBox *m_opacitySlider = nullptr;
+	KisSliderSpinBox *m_rotationSlider = nullptr;
+	KisSliderSpinBox *m_xPosSpinner = nullptr;
+	KisSliderSpinBox *m_yPosSpinner = nullptr;
+	KisSliderSpinBox *m_xPivotSpinner = nullptr;
+	KisSliderSpinBox *m_yPivotSpinner = nullptr;
+	KisSliderSpinBox *m_xScaleSpinner = nullptr;
+	KisSliderSpinBox *m_yScaleSpinner = nullptr;
+	QCheckBox *m_keepAspectBox = nullptr;
 	QPushButton *m_applyButton = nullptr;
 	QPushButton *m_cancelButton = nullptr;
 	BlendModeManager *m_blendModeManager = nullptr;
 	view::CanvasWrapper *m_canvasView = nullptr;
 	qreal m_quickAdjust2 = 0.0;
+	qreal m_actualScaleX = 0.0;
+	qreal m_actualScaleY = 0.0;
+	qreal m_aspectRatio = 0.0;
 	bool m_handleButtonsVisible = true;
 	bool m_hadTransform = false;
 };

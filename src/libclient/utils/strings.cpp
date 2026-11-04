@@ -5,6 +5,13 @@
 
 namespace strings {
 
+QString degrees()
+{
+	//: Degrees, put after numbers as a unit, like 180°. Unless your language
+	//: uses a different symbol or something, leave this as it is.
+	return QCoreApplication::translate("Units", "°");
+}
+
 QString percent()
 {
 	//: Percent, put after numbers as a unit, like 42%. Unless your language

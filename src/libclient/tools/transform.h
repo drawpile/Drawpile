@@ -82,6 +82,9 @@ public:
 	void shrinkToView(const QRectF &viewBounds);
 	void stamp() override;
 
+	void setArrangeParams(
+		const TransformQuad::ArrangeParams &inAp, unsigned int arrangeFlags);
+
 	static bool
 	checkHandleSize(int handleSize, qreal zoom, qreal &outHandleSize);
 
@@ -206,6 +209,8 @@ private:
 
 	void pushQuad(canvas::TransformModel *transform);
 
+	void flushArrangeQuad(canvas::TransformModel *transform);
+
 	Handle getHandleAt(
 		const canvas::TransformModel *transform, const QPointF &point,
 		qreal zoom, QPointF *outOffset = nullptr) const;
@@ -237,9 +242,11 @@ private:
 	QPointF m_dragStartHandlePoint;
 	QPointF m_dragStartOffset;
 	TransformQuad m_dragStartQuad;
+	TransformQuad m_arrangeParamsDstQuad;
 	ClickDetector m_clickDetector;
 	Handle m_doubleClickHandle = Handle::None;
 	Tool::Type m_toolToReturnTo = Tool::Type::_LASTTOOL;
+	unsigned int m_arrangeFlags = 0u;
 };
 
 }

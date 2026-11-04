@@ -16,6 +16,7 @@
 #include "libclient/utils/strings.h"
 #include <QAction>
 #include <QButtonGroup>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QFormLayout>
 #include <QHBoxLayout>
@@ -27,6 +28,7 @@
 #include <QSpacerItem>
 #include <QStandardItemModel>
 #include <QStyle>
+#include <QTabWidget>
 #include <QWidget>
 
 namespace tools {
@@ -34,7 +36,8 @@ namespace tools {
 namespace props {
 static const ToolProperties::Value<bool> accuratepreview{
 	QStringLiteral("accuratepreview"), true},
-	pivotshown{QStringLiteral("pivotshown"), true};
+	pivotshown{QStringLiteral("pivotshown"), true},
+	keepaspect{QStringLiteral("keepaspect"), true};
 }
 
 TransformSettings::TransformSettings(ToolController *ctrl, QObject *parent)
@@ -83,6 +86,7 @@ ToolProperties TransformSettings::saveToolSettings()
 	ToolProperties cfg(toolType());
 	cfg.setValue(props::accuratepreview, m_previewGroup->checkedId() != 0);
 	cfg.setValue(props::pivotshown, m_showPivotAction->isChecked());
+	cfg.setValue(props::keepaspect, m_keepAspectBox->isChecked());
 	return cfg;
 }
 
@@ -92,6 +96,7 @@ void TransformSettings::restoreToolSettings(const ToolProperties &cfg)
 		m_previewGroup->button(cfg.value(props::accuratepreview) ? 1 : 0),
 		true);
 	m_showPivotAction->setChecked(cfg.value(props::pivotshown));
+	m_keepAspectBox->setChecked(cfg.value(props::keepaspect));
 }
 
 void TransformSettings::pushSettings()
@@ -202,9 +207,21 @@ QWidget *TransformSettings::createUiWidget(QWidget *parent)
 	headerLayout->addStretch(1);
 
 	QWidget *widget = new QWidget(parent);
-	QFormLayout *layout = new QFormLayout(widget);
-	layout->setContentsMargins(3, 3, 3, 3);
-	layout->setSpacing(3);
+	QVBoxLayout *widgetLayout = new QVBoxLayout(widget);
+	widgetLayout->setContentsMargins(3, 3, 3, 3);
+	widgetLayout->setSpacing(3);
+
+	m_tabs = new QTabWidget;
+	m_tabs->setDocumentMode(true);
+	widgetLayout->addWidget(m_tabs);
+
+	m_settingsPage = new QWidget;
+	m_settingsPage->setContentsMargins(0, 0, 0, 0);
+	m_tabs->addTab(m_settingsPage, tr("Settings"));
+
+	QFormLayout *form = new QFormLayout(m_settingsPage);
+	form->setContentsMargins(0, 8, 0, 0);
+	form->setSpacing(3);
 
 	m_fastButton =
 		new widgets::GroupedToolButton(widgets::GroupedToolButton::GroupLeft);
@@ -246,7 +263,7 @@ QWidget *TransformSettings::createUiWidget(QWidget *parent)
 	previewLayout->addWidget(m_accurateButton);
 	previewLayout->addWidget(m_pseudoFastButton);
 	QLabel *previewLabel = new QLabel(tr("Preview:"));
-	layout->addRow(previewLabel, previewLayout);
+	form->addRow(previewLabel, previewLayout);
 
 	m_previewGroup = new QButtonGroup(this);
 	m_previewGroup->addButton(m_fastButton, 0);
@@ -295,7 +312,7 @@ QWidget *TransformSettings::createUiWidget(QWidget *parent)
 	handlesLayout->addWidget(m_distortButton);
 	//: Refers to the handles on the corners and edges of a transform. Which are
 	//: either arrows to scale the transformation or squares to distort it.
-	layout->addRow(tr("Handles:"), handlesLayout);
+	form->addRow(tr("Handles:"), handlesLayout);
 
 	m_handlesGroup = new QButtonGroup(this);
 	m_handlesGroup->addButton(
@@ -310,7 +327,7 @@ QWidget *TransformSettings::createUiWidget(QWidget *parent)
 	QHBoxLayout *modeLayout = new QHBoxLayout;
 	modeLayout->setContentsMargins(0, 0, 0, 0);
 	modeLayout->setSpacing(0);
-	layout->addRow(tr("Mode:"), modeLayout);
+	form->addRow(tr("Mode:"), modeLayout);
 	m_alphaPreserveButton =
 		new widgets::GroupedToolButton(widgets::GroupedToolButton::NotGrouped);
 	QIcon alphaLockedUnlockedIcon;
@@ -383,7 +400,7 @@ QWidget *TransformSettings::createUiWidget(QWidget *parent)
 	//: Refers to the transform interpolation, but "interpolation" is
 	//: uncomfortably long in English, it causes a lot of blank space and the
 	//: tool settings to get wider. Try to take that into account if possible.
-	layout->addRow(tr("Sampling:"), m_interpolationCombo);
+	form->addRow(tr("Sampling:"), m_interpolationCombo);
 	connect(
 		m_interpolationCombo,
 		QOverload<int>::of(&QComboBox::currentIndexChanged), this,
@@ -399,7 +416,7 @@ QWidget *TransformSettings::createUiWidget(QWidget *parent)
 	m_binaryThresholdSlider->setPrefix(tr("Threshold: "));
 	m_binaryThresholdSlider->setSuffix(strings::percent());
 	m_binaryThresholdSlider->hide();
-	layout->addRow(m_binaryThresholdSlider);
+	form->addRow(m_binaryThresholdSlider);
 	connect(
 		m_binaryThresholdSlider,
 		QOverload<int>::of(&KisSliderSpinBox::valueChanged), this,
@@ -411,7 +428,7 @@ QWidget *TransformSettings::createUiWidget(QWidget *parent)
 	m_cleanEdgeLineWidthSlider->setPrefix(tr("Line width: "));
 	m_cleanEdgeLineWidthSlider->setSuffix(strings::px());
 	m_cleanEdgeLineWidthSlider->hide();
-	layout->addRow(m_cleanEdgeLineWidthSlider);
+	form->addRow(m_cleanEdgeLineWidthSlider);
 	connect(
 		m_cleanEdgeLineWidthSlider,
 		QOverload<double>::of(&KisDoubleSliderSpinBox::valueChanged), this,
@@ -422,10 +439,103 @@ QWidget *TransformSettings::createUiWidget(QWidget *parent)
 	m_opacitySlider->setPrefix(tr("Opacity: "));
 	m_opacitySlider->setSuffix(strings::percent());
 	m_opacitySlider->setValue(100);
-	layout->addRow(m_opacitySlider);
+	form->addRow(m_opacitySlider);
 	connect(
 		m_opacitySlider, QOverload<int>::of(&KisSliderSpinBox::valueChanged),
 		this, &TransformSettings::updateOpacity);
+
+	m_adjustPage = new QWidget;
+	m_adjustPage->setContentsMargins(0, 0, 0, 0);
+	//: This is referring to editable transform values like a field to change
+	//: the position, rotation and scaling. It is NOT referring to lightness.
+	m_tabs->addTab(m_adjustPage, tr("Values"));
+
+	QFormLayout *adjustLayout = new QFormLayout(m_adjustPage);
+	adjustLayout->setContentsMargins(0, 8, 0, 0);
+	adjustLayout->setSpacing(3);
+
+	m_rotationSlider = new KisSliderSpinBox;
+	m_rotationSlider->setRange(-180, 180);
+	m_rotationSlider->setPrefix(tr("Rotation: "));
+	m_rotationSlider->setSuffix(strings::degrees());
+	m_rotationSlider->setWrapping(true);
+	adjustLayout->addRow(m_rotationSlider);
+	connect(
+		m_rotationSlider, QOverload<int>::of(&KisSliderSpinBox::valueChanged),
+		this, &TransformSettings::updateRotation);
+
+	QHBoxLayout *positionLayout = new QHBoxLayout;
+	positionLayout->setContentsMargins(0, 0, 0, 0);
+	positionLayout->setSpacing(3);
+	adjustLayout->addRow(tr("Position:"), positionLayout);
+
+	m_xPosSpinner = new KisSliderSpinBox;
+	m_xPosSpinner->setIndeterminate(true);
+	m_xPosSpinner->setRange(0, 0);
+	positionLayout->addWidget(m_xPosSpinner);
+	connect(
+		m_xPosSpinner, QOverload<int>::of(&KisSliderSpinBox::valueChanged),
+		this, &TransformSettings::updatePosX);
+
+	m_yPosSpinner = new KisSliderSpinBox;
+	m_yPosSpinner->setIndeterminate(true);
+	m_yPosSpinner->setRange(0, 0);
+	positionLayout->addWidget(m_yPosSpinner);
+	connect(
+		m_yPosSpinner, QOverload<int>::of(&KisSliderSpinBox::valueChanged),
+		this, &TransformSettings::updatePosY);
+
+	QHBoxLayout *pivotLayout = new QHBoxLayout;
+	pivotLayout->setContentsMargins(0, 0, 0, 0);
+	pivotLayout->setSpacing(3);
+	adjustLayout->addRow(tr("Pivot:"), pivotLayout);
+
+	m_xPivotSpinner = new KisSliderSpinBox;
+	m_xPivotSpinner->setIndeterminate(true);
+	m_xPivotSpinner->setRange(-9999.0, 9999.0, 1);
+	m_xPivotSpinner->setSuffix(strings::percent());
+	pivotLayout->addWidget(m_xPivotSpinner);
+	connect(
+		m_xPivotSpinner, QOverload<int>::of(&KisSliderSpinBox::valueChanged),
+		this, &TransformSettings::updatePivotX);
+
+	m_yPivotSpinner = new KisSliderSpinBox;
+	m_yPivotSpinner->setIndeterminate(true);
+	m_yPivotSpinner->setRange(-9999.0, 9999.0, 1);
+	m_yPivotSpinner->setSuffix(strings::percent());
+	pivotLayout->addWidget(m_yPivotSpinner);
+	connect(
+		m_yPivotSpinner, QOverload<int>::of(&KisSliderSpinBox::valueChanged),
+		this, &TransformSettings::updatePivotY);
+
+	QHBoxLayout *scaleLayout = new QHBoxLayout;
+	scaleLayout->setContentsMargins(0, 0, 0, 0);
+	scaleLayout->setSpacing(3);
+	adjustLayout->addRow(tr("Scale:"), scaleLayout);
+
+	m_xScaleSpinner = new KisSliderSpinBox;
+	m_xScaleSpinner->setIndeterminate(true);
+	m_xScaleSpinner->setRange(1, 99999);
+	m_xScaleSpinner->setSuffix(strings::percent());
+	scaleLayout->addWidget(m_xScaleSpinner);
+	connect(
+		m_xScaleSpinner, QOverload<int>::of(&KisSliderSpinBox::valueChanged),
+		this, &TransformSettings::updateScaleX);
+
+	m_yScaleSpinner = new KisSliderSpinBox;
+	m_yScaleSpinner->setIndeterminate(true);
+	m_yScaleSpinner->setRange(1, 99999);
+	m_yScaleSpinner->setSuffix(strings::percent());
+	scaleLayout->addWidget(m_yScaleSpinner);
+	connect(
+		m_yScaleSpinner, QOverload<int>::of(&KisSliderSpinBox::valueChanged),
+		this, &TransformSettings::updateScaleY);
+
+	m_keepAspectBox = new QCheckBox(tr("Keep aspect ratio"));
+	adjustLayout->addRow(m_keepAspectBox);
+	connect(
+		m_keepAspectBox, &QCheckBox::clicked, this,
+		&TransformSettings::updateKeepAspect);
 
 	m_applyButton = new QPushButton(
 		widget->style()->standardIcon(QStyle::SP_DialogApplyButton),
@@ -451,7 +561,10 @@ QWidget *TransformSettings::createUiWidget(QWidget *parent)
 	applyCancelLayout->setContentsMargins(0, 0, 0, 0);
 	applyCancelLayout->addWidget(m_applyButton);
 	applyCancelLayout->addWidget(m_cancelButton);
-	layout->addRow(applyCancelLayout);
+	widgetLayout->addLayout(applyCancelLayout);
+
+	widgetLayout->addStretch(1);
+	m_tabs->tabBar()->setExpanding(true);
 
 	m_blendModeManager = BlendModeManager::initFill(
 		m_blendModeCombo, m_alphaPreserveButton, this);
@@ -522,15 +635,16 @@ void TransformSettings::setModel(canvas::CanvasModel *canvas)
 			this, &TransformSettings::opacityChanged, transform,
 			&canvas::TransformModel::setOpacity);
 	}
-	updateEnabledFrom(canvas);
+	updateEnabledFrom(canvas, false);
 }
 
-void TransformSettings::updateEnabled()
+void TransformSettings::updateEnabled(unsigned int arrangeFlags)
 {
-	updateEnabledFrom(controller()->model());
+	updateEnabledFrom(controller()->model(), arrangeFlags);
 }
 
-void TransformSettings::updateEnabledFrom(canvas::CanvasModel *canvas)
+void TransformSettings::updateEnabledFrom(
+	canvas::CanvasModel *canvas, unsigned int arrangeFlags)
 {
 	if(m_applyButton) {
 		canvas::TransformModel *transform =
@@ -564,11 +678,100 @@ void TransformSettings::updateEnabledFrom(canvas::CanvasModel *canvas)
 			m_pseudoFastButton->setVisible(!canChangePreview);
 		}
 
+		TransformQuad::ArrangeParams ap;
 		if(transform) {
+			ap = transform->getArrangeParams();
 			QSignalBlocker blendModeManagerBlocker(m_blendModeManager);
 			m_blendModeManager->selectBlendMode(transform->blendMode());
 			QSignalBlocker opacitySliderBlocker(m_opacitySlider);
 			setOpacity(transform->opacity());
+		}
+
+		{
+			QSize canvasSize = canvas ? canvas->size() : QSize();
+			QSignalBlocker xBlocker(m_xPosSpinner);
+			QSignalBlocker yBlocker(m_yPosSpinner);
+			if(canvasSize.isEmpty()) {
+				m_xPosSpinner->setRange(0, 0);
+				m_yPosSpinner->setRange(0, 0);
+			} else {
+				int w = qMin(99999, canvasSize.width());
+				int h = qMin(99999, canvasSize.height());
+				m_xPosSpinner->setRange(-w, w * 2);
+				m_yPosSpinner->setRange(-h, h * 2);
+			}
+		}
+
+		m_actualScaleX = ap.scaleX;
+		m_actualScaleY = ap.scaleY;
+
+		m_rotationSlider->setEnabled(ap.valid);
+		m_xPosSpinner->setEnabled(ap.valid);
+		m_yPosSpinner->setEnabled(ap.valid);
+		m_xPivotSpinner->setEnabled(ap.valid);
+		m_yPivotSpinner->setEnabled(ap.valid);
+		m_xScaleSpinner->setEnabled(ap.valid);
+		m_yScaleSpinner->setEnabled(ap.valid);
+
+		if((arrangeFlags & TransformQuad::ARRANGE_ANGLE) == 0u) {
+			utils::setSpinnerValueSignalsBlocked(
+				m_rotationSlider, qRound(qRadiansToDegrees(ap.angleRad)));
+		}
+
+		if((arrangeFlags & TransformQuad::ARRANGE_POS_X) == 0u) {
+			utils::setSpinnerValueSignalsBlocked(
+				m_xPosSpinner, qRound(ap.posX));
+		}
+
+		if((arrangeFlags & TransformQuad::ARRANGE_POS_Y) == 0u) {
+			utils::setSpinnerValueSignalsBlocked(
+				m_yPosSpinner, qRound(ap.posY));
+		}
+
+		if((arrangeFlags & TransformQuad::ARRANGE_PIVOT_X) == 0u) {
+			utils::setSpinnerValueSignalsBlocked(
+				m_xPivotSpinner, qRound(ap.pivotX * 100.0));
+		}
+
+		if((arrangeFlags & TransformQuad::ARRANGE_PIVOT_Y) == 0u) {
+			utils::setSpinnerValueSignalsBlocked(
+				m_yPivotSpinner, qRound(ap.pivotY * 100.0));
+		}
+
+		// Things get really freaky if the scaling crosses sign borders, even
+		// when filtering out zero values. Just prevent the user from doing
+		// that, it's not spectacularly useful.
+		if(ap.valid) {
+			if((arrangeFlags & TransformQuad::ARRANGE_SCALE_X) == 0u ||
+			   (arrangeFlags & TransformQuad::ARRANGE_ASPECT_X)) {
+				QSignalBlocker xScaleBlocker(m_xScaleSpinner);
+				if(ap.scaleX < 0.0) {
+					m_xScaleSpinner->setRange(-9999, -1);
+				} else {
+					m_xScaleSpinner->setRange(1, 9999);
+				}
+				m_xScaleSpinner->setValue(qRound(ap.scaleX * 100.0));
+			}
+
+			if((arrangeFlags & TransformQuad::ARRANGE_SCALE_Y) == 0u ||
+			   (arrangeFlags & TransformQuad::ARRANGE_ASPECT_Y)) {
+				QSignalBlocker yScaleBlocker(m_yScaleSpinner);
+				if(ap.scaleY < 0.0) {
+					m_yScaleSpinner->setRange(-9999, -1);
+				} else {
+					m_yScaleSpinner->setRange(1, 9999);
+				}
+				m_yScaleSpinner->setValue(qRound(ap.scaleY * 100.0));
+			}
+		} else {
+			QSignalBlocker xScaleBlocker(m_xScaleSpinner);
+			QSignalBlocker yScaleBlocker(m_yScaleSpinner);
+			m_xScaleSpinner->setRange(0, 0);
+			m_yScaleSpinner->setRange(0, 0);
+		}
+
+		if(arrangeFlags == 0u) {
+			updateKeepAspect(m_keepAspectBox->isChecked());
 		}
 
 		TransformTool *tt = tool();
@@ -651,6 +854,80 @@ void TransformSettings::setOpacity(qreal opacity)
 void TransformSettings::resetPivot()
 {
 	tool()->resetPivot();
+}
+
+void TransformSettings::updatePosX(int x)
+{
+	TransformQuad::ArrangeParams ap;
+	ap.posX = qreal(x);
+	tool()->setArrangeParams(ap, TransformQuad::ARRANGE_POS_X);
+}
+
+void TransformSettings::updatePosY(int y)
+{
+	TransformQuad::ArrangeParams ap;
+	ap.posY = qreal(y);
+	tool()->setArrangeParams(ap, TransformQuad::ARRANGE_POS_Y);
+}
+
+void TransformSettings::updatePivotX(int x)
+{
+	TransformQuad::ArrangeParams ap;
+	ap.pivotX = qreal(x) / 100.0;
+	tool()->setArrangeParams(ap, TransformQuad::ARRANGE_PIVOT_X);
+}
+
+void TransformSettings::updatePivotY(int y)
+{
+	TransformQuad::ArrangeParams ap;
+	ap.pivotY = qreal(y) / 100.0;
+	tool()->setArrangeParams(ap, TransformQuad::ARRANGE_PIVOT_Y);
+}
+
+void TransformSettings::updateScaleX(int x)
+{
+	TransformQuad::ArrangeParams ap;
+	unsigned int arrangeFlags = TransformQuad::ARRANGE_SCALE_X;
+	ap.scaleX = qreal(x) / 100.0;
+	if(!qFuzzyIsNull(m_aspectRatio)) {
+		ap.scaleY = ap.scaleX / m_aspectRatio;
+		arrangeFlags |=
+			TransformQuad::ARRANGE_SCALE_Y | TransformQuad::ARRANGE_ASPECT_Y;
+	}
+	tool()->setArrangeParams(ap, arrangeFlags);
+}
+
+void TransformSettings::updateScaleY(int y)
+{
+	TransformQuad::ArrangeParams ap;
+	unsigned int arrangeFlags = TransformQuad::ARRANGE_SCALE_Y;
+	ap.scaleY = qreal(y) / 100.0;
+	if(!qFuzzyIsNull(m_aspectRatio)) {
+		ap.scaleX = ap.scaleY * m_aspectRatio;
+		arrangeFlags |=
+			TransformQuad::ARRANGE_SCALE_X | TransformQuad::ARRANGE_ASPECT_X;
+	}
+	tool()->setArrangeParams(ap, arrangeFlags);
+}
+
+void TransformSettings::updateRotation(int degrees)
+{
+	TransformQuad::ArrangeParams ap;
+	ap.angleRad = qDegreesToRadians(double(degrees));
+	ap.scaleX = qreal(m_xScaleSpinner->value()) / 100.0;
+	ap.scaleY = qreal(m_yScaleSpinner->value()) / 100.0;
+	tool()->setArrangeParams(
+		ap, TransformQuad::ARRANGE_ANGLE | TransformQuad::ARRANGE_SCALE_X |
+				TransformQuad::ARRANGE_SCALE_Y);
+}
+
+void TransformSettings::updateKeepAspect(bool keep)
+{
+	if(keep && !qFuzzyIsNull(m_actualScaleX) && !qFuzzyIsNull(m_actualScaleY)) {
+		m_aspectRatio = m_actualScaleX / m_actualScaleY;
+	} else {
+		m_aspectRatio = 0.0;
+	}
 }
 
 TransformTool *TransformSettings::tool()

@@ -48,6 +48,7 @@ void TransformTool::begin(const BeginParams &params)
 				finishMultipart();
 			}
 		} else {
+			flushArrangeQuad(transform);
 			startDrag(transform, params.point);
 		}
 	}
@@ -132,6 +133,7 @@ void TransformTool::end(const EndParams &params)
 				pushQuad(transform);
 			} else {
 				transform->setDstQuad(lastQuad);
+				m_arrangeParamsDstQuad.clear();
 			}
 
 		} else {
@@ -215,9 +217,11 @@ void TransformTool::undoMultipart()
 {
 	canvas::TransformModel *transform = getActiveTransformModel();
 	if(transform) {
+		flushArrangeQuad(transform);
 		if(m_quadStackTop > 0) {
 			--m_quadStackTop;
 			transform->setDstQuad(m_quadStack[m_quadStackTop]);
+			m_arrangeParamsDstQuad.clear();
 		} else {
 			cancelMultipart();
 		}
@@ -227,9 +231,13 @@ void TransformTool::undoMultipart()
 void TransformTool::redoMultipart()
 {
 	canvas::TransformModel *transform = getActiveTransformModel();
-	if(transform && m_quadStackTop + 1 < m_quadStack.size()) {
-		++m_quadStackTop;
-		transform->setDstQuad(m_quadStack[m_quadStackTop]);
+	if(transform) {
+		flushArrangeQuad(transform);
+		if(m_quadStackTop + 1 < m_quadStack.size()) {
+			++m_quadStackTop;
+			transform->setDstQuad(m_quadStack[m_quadStackTop]);
+			m_arrangeParamsDstQuad.clear();
+		}
 	}
 }
 
@@ -324,6 +332,7 @@ void TransformTool::mirror()
 {
 	canvas::TransformModel *transform = getActiveTransformModel();
 	if(transform && m_dragHandle == Handle::None) {
+		flushArrangeQuad(transform);
 		const TransformQuad &quad = transform->dstQuad();
 		QPolygonF target;
 		if(!quad.isCenterPivot() && transform->isDstQuadValid()) {
@@ -350,6 +359,7 @@ void TransformTool::flip()
 {
 	canvas::TransformModel *transform = getActiveTransformModel();
 	if(transform && m_dragHandle == Handle::None) {
+		flushArrangeQuad(transform);
 		const TransformQuad &quad = transform->dstQuad();
 		QPolygonF target;
 		if(!quad.isCenterPivot() && transform->isDstQuadValid()) {
@@ -376,6 +386,7 @@ void TransformTool::rotateCw()
 {
 	canvas::TransformModel *transform = getActiveTransformModel();
 	if(transform && m_dragHandle == Handle::None) {
+		flushArrangeQuad(transform);
 		const TransformQuad &quad = transform->dstQuad();
 		updateQuad(
 			transform, rotateQuadAround(quad, 90.0, quad.pivotPos()),
@@ -388,6 +399,7 @@ void TransformTool::rotateCcw()
 {
 	canvas::TransformModel *transform = getActiveTransformModel();
 	if(transform && m_dragHandle == Handle::None) {
+		flushArrangeQuad(transform);
 		const TransformQuad &quad = transform->dstQuad();
 		updateQuad(
 			transform, rotateQuadAround(quad, -90.0, quad.pivotPos()),
@@ -400,6 +412,7 @@ void TransformTool::shrinkToView(const QRectF &viewBounds)
 {
 	canvas::TransformModel *transform = getActiveTransformModel();
 	if(transform && m_dragHandle == Handle::None) {
+		flushArrangeQuad(transform);
 		const TransformQuad &quad = transform->dstQuad();
 		QPolygonF target = quad.polygon();
 		QRectF transformBounds = target.boundingRect();
@@ -455,6 +468,67 @@ void TransformTool::stamp()
 			QCoreApplication::translate(
 				"tools::TransformSettings",
 				"You don't have permission to stamp selections."));
+	}
+}
+
+void TransformTool::setArrangeParams(
+	const TransformQuad::ArrangeParams &inAp, unsigned int arrangeFlags)
+{
+	canvas::TransformModel *transform = getActiveTransformModel();
+	if(!transform) {
+		return;
+	}
+
+	if(m_arrangeParamsDstQuad.isNull() || m_arrangeFlags != arrangeFlags) {
+		m_arrangeParamsDstQuad = transform->dstQuad();
+		m_arrangeFlags = arrangeFlags;
+	}
+
+	TransformQuad dstQuad = m_arrangeParamsDstQuad;
+	TransformQuad srcQuad = transform->srcQuad();
+	TransformQuad::ArrangeParams outAp = dstQuad.arrangeParams(srcQuad);
+	if(!outAp.valid) {
+		return;
+	}
+
+	if(arrangeFlags & TransformQuad::ARRANGE_ANGLE) {
+		outAp.angleRad = inAp.angleRad;
+	}
+
+	if(arrangeFlags & TransformQuad::ARRANGE_POS_X) {
+		outAp.posX = inAp.posX;
+	}
+
+	if(arrangeFlags & TransformQuad::ARRANGE_POS_Y) {
+		outAp.posY = inAp.posY;
+	}
+
+	if(arrangeFlags & TransformQuad::ARRANGE_PIVOT_X) {
+		outAp.pivotX = inAp.pivotX;
+	}
+
+	if(arrangeFlags & TransformQuad::ARRANGE_PIVOT_Y) {
+		outAp.pivotY = inAp.pivotY;
+	}
+
+	if(arrangeFlags & TransformQuad::ARRANGE_SCALE_X) {
+		if(qFuzzyIsNull(inAp.scaleX)) {
+			outAp.scaleX = inAp.scaleX < 0.0 ? -0.01 : 0.01;
+		} else {
+			outAp.scaleX = inAp.scaleX;
+		}
+	}
+
+	if(arrangeFlags & TransformQuad::ARRANGE_SCALE_Y) {
+		if(qFuzzyIsNull(inAp.scaleY)) {
+			outAp.scaleY = inAp.scaleY < 0.0 ? -0.01 : 0.01;
+		} else {
+			outAp.scaleY = inAp.scaleY;
+		}
+	}
+
+	if(dstQuad.applyArrangeParams(srcQuad, outAp, arrangeFlags)) {
+		transform->setDstQuadWithArrangeFlags(dstQuad, arrangeFlags);
 	}
 }
 
@@ -1481,6 +1555,7 @@ void TransformTool::updateQuad(
 	const QPointF &pivot)
 {
 	transform->setDstQuad(TransformQuad(target, pivot));
+	m_arrangeParamsDstQuad.clear();
 }
 
 void TransformTool::pushQuad(canvas::TransformModel *transform)
@@ -1497,6 +1572,14 @@ void TransformTool::pushQuad(canvas::TransformModel *transform)
 
 	m_quadStack.append(transform->dstQuad());
 	m_quadStackTop = m_quadStack.size() - 1;
+}
+
+void TransformTool::flushArrangeQuad(canvas::TransformModel *transform)
+{
+	if(!m_arrangeParamsDstQuad.isNull()) {
+		pushQuad(transform);
+		m_arrangeParamsDstQuad.clear();
+	}
 }
 
 Handle TransformTool::getHandleAt(

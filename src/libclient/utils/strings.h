@@ -5,6 +5,7 @@
 
 namespace strings {
 
+QString degrees();
 QString percent();
 QString px();
 

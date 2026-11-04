@@ -146,6 +146,7 @@ void TransformModel::beginFromCanvas(
 	layerlist->initCheckedLayers(sourceLayerIds);
 	m_active = true;
 	m_justApplied = false;
+	m_lastArrangeFlags = 0u;
 	m_srcBounds = srcBounds;
 	m_dstQuad = TransformQuad(srcBounds);
 	m_dstQuadValid = isQuadValid(m_dstQuad);
@@ -161,6 +162,7 @@ void TransformModel::beginFloating(
 	m_active = true;
 	m_pasted = true;
 	m_justApplied = false;
+	m_lastArrangeFlags = 0u;
 	m_srcBounds = srcBounds;
 	if(state && !state->isNull()) {
 		m_dstQuad = state->quad;
@@ -173,7 +175,7 @@ void TransformModel::beginFloating(
 	m_floatingImage = image;
 	m_floatingImageOffset = srcBounds.topLeft();
 	m_canvas->layerlist()->clearCheckedLayers();
-	emit transformChanged();
+	Q_EMIT transformChanged(0u);
 }
 
 void TransformModel::beginLiquifyFromCanvas(
@@ -184,6 +186,7 @@ void TransformModel::beginLiquifyFromCanvas(
 	layerlist->initCheckedLayers(sourceLayerIds);
 	m_active = true;
 	m_justApplied = false;
+	m_lastArrangeFlags = 0u;
 	m_srcBounds = srcBounds;
 	m_dstQuad = TransformQuad(srcBounds);
 	m_dstQuadValid = isQuadValid(m_dstQuad);
@@ -204,6 +207,7 @@ void TransformModel::beginLiquifyPaste(
 	m_active = true;
 	m_pasted = true;
 	m_justApplied = false;
+	m_lastArrangeFlags = 0u;
 	m_srcBounds = liquify.maskBounds();
 	m_dstQuad = TransformQuad(m_srcBounds);
 	m_dstQuadValid = isQuadValid(m_dstQuad);
@@ -214,7 +218,7 @@ void TransformModel::beginLiquifyPaste(
 	++m_liquifyPreviewId;
 	m_liquifyPreviewRequested = false;
 	m_liquifyPreviewPending = false;
-	Q_EMIT transformChanged();
+	Q_EMIT transformChanged(0u);
 	Q_EMIT m_liquifyWorker.requestUpdate();
 	Q_EMIT liquifyDisplacementChanged(liquify.displacement());
 }
@@ -228,13 +232,20 @@ void TransformModel::setDeselectOnApply(bool deselectOnApply)
 
 void TransformModel::setDstQuad(const TransformQuad &dstQuad)
 {
+	setDstQuadWithArrangeFlags(dstQuad, 0u);
+}
+
+void TransformModel::setDstQuadWithArrangeFlags(
+	const TransformQuad &dstQuad, unsigned int arrangeFlags)
+{
 	if(m_active && !isLiquify()) {
+		m_lastArrangeFlags = arrangeFlags;
 		TransformQuad result = dstQuad.round();
 		if(result != m_dstQuad && !result.boundingRect().isEmpty()) {
 			m_dstQuad = result;
 			m_dstQuadValid = isQuadValid(result);
 			m_justApplied = false;
-			emit transformChanged();
+			Q_EMIT transformChanged(arrangeFlags);
 		}
 	} else {
 		qCWarning(lcDpTransformModel, "setDstQuad: transform not active");
@@ -246,7 +257,7 @@ void TransformModel::setPreviewAccurate(bool previewAccurate)
 	if(previewAccurate != m_previewAccurate) {
 		m_previewAccurate = previewAccurate;
 		if(isTransformActive()) {
-			emit transformChanged();
+			Q_EMIT transformChanged(m_lastArrangeFlags);
 		}
 	}
 }
@@ -265,7 +276,7 @@ void TransformModel::setBlendMode(int blendMode)
 {
 	if(blendMode != m_blendMode) {
 		m_blendMode = blendMode;
-		emit transformChanged();
+		Q_EMIT transformChanged(m_lastArrangeFlags);
 	}
 }
 
@@ -273,7 +284,7 @@ void TransformModel::setOpacity(qreal opacity)
 {
 	if(opacity != m_opacity) {
 		m_opacity = opacity;
-		emit transformChanged();
+		Q_EMIT transformChanged(m_lastArrangeFlags);
 	}
 }
 
@@ -283,10 +294,10 @@ void TransformModel::applyOffset(int x, int y)
 		if(m_liquifyWorker.isNull()) {
 			m_srcBounds.translate(x, y);
 			m_dstQuad.applyOffset(x, y);
-			Q_EMIT transformChanged();
+			Q_EMIT transformChanged(m_lastArrangeFlags);
 		} else {
 			m_liquifyCanvasOffset += QPoint(x, y);
-			Q_EMIT transformChanged();
+			Q_EMIT transformChanged(m_lastArrangeFlags);
 		}
 	}
 }
@@ -398,12 +409,12 @@ void TransformModel::endActiveTransform(bool applied)
 {
 	if(m_active) {
 		if(!m_pasted) {
-			emit transformCutCleared();
+			Q_EMIT transformCutCleared();
 		}
 		clear();
 		m_justApplied = applied;
 		m_canvas->layerlist()->clearCheckedLayers();
-		emit transformChanged();
+		Q_EMIT transformChanged(0u);
 	}
 }
 
@@ -436,6 +447,15 @@ int TransformModel::getSingleLayerMoveId(int layerId) const
 		}
 	}
 	return 0;
+}
+
+TransformQuad::ArrangeParams TransformModel::getArrangeParams() const
+{
+	if(isTransformActive()) {
+		return m_dstQuad.arrangeParams(srcQuad());
+	} else {
+		return TransformQuad::ArrangeParams();
+	}
 }
 
 QVector<net::Message> TransformModel::applyFromCanvas(
@@ -575,8 +595,8 @@ QVector<net::Message> TransformModel::applyFromCanvas(
 				m_layerImages.clear();
 				m_layerIds.clear();
 				m_canvas->layerlist()->clearCheckedLayers();
-				emit transformCutCleared();
-				emit transformChanged();
+				Q_EMIT transformCutCleared();
+				Q_EMIT transformChanged(0u);
 			}
 			if(outMovedSelection) {
 				*outMovedSelection = moveSelection;
@@ -871,8 +891,8 @@ QVector<net::Message> TransformModel::applyLiquify(
 			if(!m_liquifyFloatingSourceImage.isNull()) {
 				m_stamped = true;
 				m_pasted = true;
-				emit transformCutCleared();
-				emit transformChanged();
+				Q_EMIT transformCutCleared();
+				Q_EMIT transformChanged(0u);
 			}
 
 		} else {
@@ -1048,6 +1068,7 @@ void TransformModel::clear()
 	m_deselectOnApply = false;
 	m_stamped = false;
 	m_dstQuadValid = false;
+	m_lastArrangeFlags = 0u;
 	m_layerIds.clear();
 	m_srcBounds = QRect();
 	m_dstQuad.clear();
@@ -1095,9 +1116,9 @@ void TransformModel::setLayers(const QSet<int> &layerIds)
 		m_layerImages.remove(layerId);
 	}
 
-	emit transformCut(
+	Q_EMIT transformCut(
 		m_layerIds, m_srcBounds.translated(m_liquifyCanvasOffset), m_mask);
-	emit transformChanged();
+	Q_EMIT transformChanged(m_lastArrangeFlags);
 	if(isLiquifyActive()) {
 		m_liquifyWorker.requestUpdate();
 	}
@@ -1355,7 +1376,7 @@ void TransformModel::runLiquifyPreviewUpdate()
 				m_liquifyPreviewPending = false;
 				if(!m_floatingImage.isNull()) {
 					m_floatingImage = QImage();
-					Q_EMIT transformChanged();
+					Q_EMIT transformChanged(0u);
 				}
 				return;
 			}
@@ -1406,7 +1427,7 @@ void TransformModel::handleLiquifyPreviewUpdate(
 		}
 
 		if(changed) {
-			Q_EMIT transformChanged();
+			Q_EMIT transformChanged(0u);
 		}
 	} else {
 		m_liquifyPreviewInProgress = false;

@@ -15,6 +15,30 @@ public:
 	static constexpr int BOTTOM_RIGHT = 2;
 	static constexpr int BOTTOM_LEFT = 3;
 
+	// These tell some different components what the user actually changed about
+	// the parameters. The ASPECT flags are so that the UI can update the
+	// dependent spinner when the aspect ratio is locked.
+	static constexpr unsigned int ARRANGE_POS_X = (1u << 0u);
+	static constexpr unsigned int ARRANGE_POS_Y = (1u << 1u);
+	static constexpr unsigned int ARRANGE_PIVOT_X = (1u << 2u);
+	static constexpr unsigned int ARRANGE_PIVOT_Y = (1u << 3u);
+	static constexpr unsigned int ARRANGE_ANGLE = (1u << 4u);
+	static constexpr unsigned int ARRANGE_SCALE_X = (1u << 5u);
+	static constexpr unsigned int ARRANGE_SCALE_Y = (1u << 6u);
+	static constexpr unsigned int ARRANGE_ASPECT_X = (1u << 7u);
+	static constexpr unsigned int ARRANGE_ASPECT_Y = (1u << 8u);
+
+	struct ArrangeParams {
+		qreal posX = 0.0;
+		qreal posY = 0.0;
+		qreal pivotX = 0.0;
+		qreal pivotY = 0.0;
+		qreal angleRad = 0.0;
+		qreal scaleX = 0.0;
+		qreal scaleY = 0.0;
+		bool valid = false;
+	};
+
 	TransformQuad() {}
 
 	TransformQuad(
@@ -188,6 +212,85 @@ public:
 	bool isCenterPivot() const { return m_pivot == centerPivot(); }
 
 	static constexpr QPointF centerPivot() { return QPointF(0.5, 0.5); }
+
+	ArrangeParams arrangeParams(const TransformQuad &src) const
+	{
+		QPointF tl = topLeft();
+		QPointF tr = topRight();
+		QPointF br = bottomRight();
+		QPointF bl = bottomLeft();
+
+		qreal posX = qMin(tl.x(), qMin(tr.x(), qMin(br.x(), bl.x())));
+		qreal posY = qMin(tl.y(), qMin(tr.y(), qMin(br.y(), bl.y())));
+		qreal pivotX = m_pivot.x();
+		qreal pivotY = m_pivot.y();
+
+		QPointF u = (tr + br - tl - bl) / 2.0;
+		QPointF v = (bl + br - tl - tr) / 2.0;
+
+		QPointF srcTl = src.topLeft();
+		qreal srcW = QLineF(srcTl, src.topRight()).length();
+		qreal srcH = QLineF(srcTl, src.bottomLeft()).length();
+
+		qreal angleRad = std::atan2(u.y(), u.x());
+		qreal height = v.y() * std::cos(angleRad) - v.x() * std::sin(angleRad);
+		qreal scaleX = std::hypot(u.x(), u.y()) / srcW;
+		qreal scaleY = height / srcH;
+		return {posX, posY, pivotX, pivotY, angleRad, scaleX, scaleY, true};
+	}
+
+	bool applyArrangeParams(
+		const TransformQuad &src, const ArrangeParams &ap,
+		unsigned int arrangeFlags)
+	{
+		if(arrangeFlags & ARRANGE_PIVOT_X) {
+			m_pivot.setX(ap.pivotX);
+		}
+
+		if(arrangeFlags & ARRANGE_PIVOT_Y) {
+			m_pivot.setY(ap.pivotY);
+		}
+
+		if(arrangeFlags & (ARRANGE_ANGLE | ARRANGE_SCALE_X | ARRANGE_SCALE_Y)) {
+			ArrangeParams current = arrangeParams(src);
+			if(!(std::abs(current.scaleX) > 1e-6) ||
+			   !(std::abs(current.scaleY) > 1e-6)) {
+				return false;
+			}
+
+			qreal angleRad =
+				(arrangeFlags & ARRANGE_ANGLE) ? ap.angleRad : current.angleRad;
+			qreal scaleX =
+				(arrangeFlags & ARRANGE_SCALE_X) ? ap.scaleX : current.scaleX;
+			qreal scaleY =
+				(arrangeFlags & ARRANGE_SCALE_Y) ? ap.scaleY : current.scaleY;
+			if(qFuzzyIsNull(scaleX) || qFuzzyIsNull(scaleY)) {
+				return false;
+			}
+
+			QPointF pivot = pivotPos();
+			QTransform m =
+				QTransform::fromTranslate(-pivot.x(), -pivot.y()) *
+				QTransform().rotateRadians(-current.angleRad) *
+				QTransform::fromScale(
+					scaleX / current.scaleX, scaleY / current.scaleY) *
+				QTransform().rotateRadians(angleRad) *
+				QTransform::fromTranslate(pivot.x(), pivot.y());
+
+			m_polygon = m.map(m_polygon);
+		}
+
+		if(arrangeFlags & (ARRANGE_POS_X | ARRANGE_POS_Y)) {
+			QPointF topLeftPos = m_polygon.boundingRect().topLeft();
+			qreal dx =
+				arrangeFlags & ARRANGE_POS_X ? ap.posX - topLeftPos.x() : 0.0;
+			qreal dy =
+				arrangeFlags & ARRANGE_POS_Y ? ap.posY - topLeftPos.y() : 0.0;
+			m_polygon.translate(dx, dy);
+		}
+
+		return true;
+	}
 
 private:
 	static QPolygonF polygonToQuad(const QPolygonF &polygon)
