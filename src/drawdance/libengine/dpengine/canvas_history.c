@@ -1354,7 +1354,7 @@ static unsigned int get_undo_context_id(DP_Message *msg, DP_MsgUndo *mu)
 static bool handle_undo(DP_CanvasHistory *ch, DP_DrawContext *dc,
                         DP_Message *msg)
 {
-    DP_MsgUndo *mu = DP_msg_undo_cast(msg);
+    DP_MsgUndo *mu = DP_message_internal(msg);
     bool is_redo = DP_msg_undo_redo(mu);
     unsigned int context_id = get_undo_context_id(msg, mu);
     return is_redo ? redo(ch, dc, context_id) : undo(ch, dc, context_id);
@@ -1561,7 +1561,7 @@ static bool handle_remote_message(DP_CanvasHistory *ch, DP_DrawContext *dc,
 {
     switch (type) {
     case DP_MSG_INTERNAL:
-        return handle_internal(ch, DP_msg_internal_cast(msg));
+        return handle_internal(ch, DP_message_internal(msg));
     case DP_MSG_UNDO:
         // An undo of user 0 means the next command should be appended as an
         // undone state. This is so we can get a proper undo history when
