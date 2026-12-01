@@ -444,27 +444,27 @@
     <message>
         <location line="+8"/>
         <source>Pan Canvas</source>
-        <translation>التحرك في اللوحة</translation>
+        <translation type="unfinished">حرك اللوحه</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Rotate Canvas</source>
-        <translation>تدوير اللوحة</translation>
+        <translation type="unfinished">لف اللوحه</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Zoom Canvas</source>
-        <translation>تقريب اللوحة</translation>
+        <translation>تكبير اللوحة</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Pick Color</source>
-        <translation>التقط لون</translation>
+        <translation>اختر اللون</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Pick Layer</source>
-        <translation>اختر طبقة</translation>
+        <translation type="unfinished">اختر الطبقه</translation>
     </message>
     <message>
         <location line="+2"/>
@@ -505,7 +505,7 @@
         <location line="+4"/>
         <source>Ratchet Rotate Canvas</source>
         <extracomment>This refers to rotating the canvas in 15° steps.</extracomment>
-        <translation>تدوير اللوحة بخطوات ثابتة</translation>
+        <translation>قماش قابل للدوران</translation>
     </message>
     <message>
         <location line="+3"/>
@@ -536,7 +536,7 @@
     <message>
         <location line="+2"/>
         <source>Toggle Eraser Mode</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">تبديل الى وضع الممحاة</translation>
     </message>
     <message>
         <location line="+2"/>
@@ -546,12 +546,12 @@
     <message>
         <location line="+2"/>
         <source>Undo</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">الغاء</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Redo</source>
-        <translation type="unfinished"></translation>
+        <translation>أعد العمل</translation>
     </message>
     <message>
         <location line="+2"/>
