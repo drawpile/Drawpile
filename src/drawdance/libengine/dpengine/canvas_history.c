@@ -1306,8 +1306,19 @@ static void mark_entries_redone(DP_CanvasHistory *ch, unsigned int context_id,
                                 int redo_start)
 {
     DP_CanvasHistoryEntry *entries = ch->entries;
-    entries[redo_start].undo = DP_UNDO_DONE;
     int used = ch->used;
+
+    // Save points on non-undo-point entries after the redo start are stale.
+    // Undo point entries get updated by the replay, so no need to clear those.
+    for (int i = redo_start + 1; i < used; ++i) {
+        DP_CanvasHistoryEntry *entry = &entries[i];
+        if (!is_undo_point_entry(entry) && entry->state) {
+            DP_canvas_state_decref(entry->state);
+            entry->state = NULL;
+        }
+    }
+
+    entries[redo_start].undo = DP_UNDO_DONE;
     for (int i = redo_start + 1; i < used; ++i) {
         DP_CanvasHistoryEntry *entry = &entries[i];
         if (DP_message_context_id(entry->msg) == context_id) {
