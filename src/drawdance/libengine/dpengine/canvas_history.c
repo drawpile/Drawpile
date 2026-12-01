@@ -1425,7 +1425,10 @@ static void clear_fork_fallbehind(DP_CanvasHistory *ch)
     int index = ch->fork.start - ch->offset;
     DP_ASSERT(index >= 0 && index < ch->used);
     DP_CanvasHistoryEntry *entry = &ch->entries[index];
-    if (!ch->fork.starts_at_undo_point && !is_undo_point_entry(entry)) {
+    // Truncation may have made this the only savepoint.
+    if (!ch->fork.starts_at_undo_point && !is_undo_point_entry(entry)
+        && entry->state && index > 0
+        && search_save_point_index(ch, index - 1) >= 0) {
         DP_canvas_state_decref_nullable(entry->state);
         entry->state = NULL;
     }
