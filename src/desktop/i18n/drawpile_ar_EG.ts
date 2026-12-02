@@ -119,17 +119,17 @@
     <message>
         <location line="+47"/>
         <source>Anti-Overflow:</source>
-        <translation>‌‏‎‏</translation>
+        <translation>منع الفيضان‌‏‎‏:</translation>
     </message>
     <message>
         <location line="+26"/>
         <source>Tolerance: </source>
-        <translation type="unfinished">تسامح: </translation>
+        <translation>التحمل: </translation>
     </message>
     <message>
         <location line="+13"/>
         <source>Expand: </source>
-        <translation type="unfinished">توسيع: </translation>
+        <translation>توسيع: </translation>
     </message>
     <message>
         <location line="+26"/>
@@ -281,17 +281,17 @@
     <message>
         <location line="+4"/>
         <source>Ratchet Rotate Canvas</source>
-        <translation type="unfinished">Ratchet لف اللوحه</translation>
+        <translation>قماش قابل للدوران</translation>
     </message>
     <message>
         <location line="+4"/>
         <source>Zoom Canvas</source>
-        <translation type="unfinished">تكبير اللوحه</translation>
+        <translation>تكبير اللوحة</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Pick Color</source>
-        <translation type="unfinished">اختار اللون</translation>
+        <translation>اختر اللون</translation>
     </message>
     <message>
         <location line="+3"/>
@@ -301,7 +301,7 @@
     <message>
         <location line="+3"/>
         <source>Change Brush Size</source>
-        <translation type="unfinished">غير حجم الفرشه</translation>
+        <translation>تغيير حجم الفرشاة</translation>
     </message>
     <message>
         <location line="+4"/>
@@ -351,7 +351,7 @@
     <message>
         <location line="+3"/>
         <source>Redo</source>
-        <translation type="unfinished">إعادة</translation>
+        <translation>أعد العمل</translation>
     </message>
     <message>
         <location line="+3"/>
@@ -376,7 +376,7 @@
     <message>
         <location line="+3"/>
         <source>Constrain and Center Tool</source>
-        <translation type="unfinished">أداة التقييد والمركز</translation>
+        <translation>أداة التقييد والتوسيط</translation>
     </message>
 </context>
 <context>
@@ -793,12 +793,12 @@
     <message>
         <location line="+40"/>
         <source>The PSD format lacks support for annotations, the animation timeline and some blend modes. If you want those to be retained properly, you must save a different format.</source>
-        <translation type="unfinished">يفتقر تنسيق PSD إلى دعم للتعليقات التوضيحية، والجدول الزمني للرسوم المتحركة، وبعض أنماط المزج. إذا كنت تريد الاحتفاظ بهذه الميزات بشكل صحيح، فيجب عليك الحفظ بتنسيق مختلف</translation>
+        <translation>يفتقر تنسيق PSD إلى دعم التعليقات التوضيحية، وجدول زمني للرسوم المتحركة، وبعض أوضاع المزج. إذا كنت ترغب في الاحتفاظ بهذه الميزات بشكل صحيح، فيجب عليك حفظ الملف بتنسيق مختلف.</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>The selected format will save a merged image. If you want to retain layers, annotations and the animation timeline, you must save a different format.</source>
-        <translation type="unfinished">سيقوم التنسيق المحدد بحفظ صورة مدموجة. إذا كنت تريد الاحتفاظ بالطبقات، والتعليقات التوضيحية، والجدول الزمني للرسوم المتحركة، فيجب عليك الحفظ بتنسيق مختلف</translation>
+        <translation>سيقوم التنسيق المحدد بحفظ صورة مدموجة. إذا كنت تريد الاحتفاظ بالطبقات، والتعليقات التوضيحية، والجدول الزمني للرسوم المتحركة، فيجب عليك الحفظ بتنسيق مختلف.</translation>
     </message>
     <message>
         <location line="+30"/>
@@ -1049,7 +1049,7 @@
     <message>
         <location filename="../scene/hudhandler.cpp" line="+63"/>
         <source>More…</source>
-        <translation type="unfinished">المزيد…</translation>
+        <translation>أكثر…</translation>
     </message>
     <message>
         <location line="+2"/>
@@ -1500,7 +1500,7 @@ To avoid this extra step in the future, use the Browse page or a direct link to 
     <message>
         <location line="+36"/>
         <source>Catching up...</source>
-        <translation type="unfinished">يتم الوصول...</translation>
+        <translation>اللحاق بالركب...</translation>
     </message>
     <message>
         <location line="+50"/>
@@ -2116,7 +2116,7 @@ You can exit it via the View menu or the timeline.</source>
     <message>
         <location line="+466"/>
         <source>Cr&amp;op canvas to transform…</source>
-        <translation type="unfinished"></translation>
+        <translation>قماش Cr&amp;op لتحويل…</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -2229,7 +2229,7 @@ You can exit it via the View menu or the timeline.</source>
     <message>
         <location line="+334"/>
         <source>Record</source>
-        <translation type="unfinished">سِجِلّ</translation>
+        <translation>سجل</translation>
     </message>
     <message>
         <location line="+3"/>
@@ -2313,7 +2313,7 @@ Are you sure youwant to start recording debug dumps?</source>
     <message>
         <location line="+17"/>
         <source>Open Debug Dump</source>
-        <translation type="unfinished">افتح(Debug Dump)</translation>
+        <translation>افتح ملف تفريغ التصحيح</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -2455,7 +2455,7 @@ Are you sure youwant to start recording debug dumps?</source>
     <message>
         <location line="+5"/>
         <source>Import Animation &amp;Frames…</source>
-        <translation type="unfinished"></translation>
+        <translation>استيراد الرسوم المتحركة والإطارات…</translation>
     </message>
     <message>
         <location line="+4"/>
@@ -2519,7 +2519,7 @@ Are you sure youwant to start recording debug dumps?</source>
     <message>
         <location line="+9"/>
         <source>Menu</source>
-        <translation type="unfinished"></translation>
+        <translation>قائمة</translation>
     </message>
     <message>
         <location line="+51"/>
@@ -2898,7 +2898,7 @@ Are you sure youwant to start recording debug dumps?</source>
     <message>
         <location line="+29"/>
         <source>Selection Action Bar Location</source>
-        <translation type="unfinished"></translation>
+        <translation>موقع شريط إجراءات التحديد</translation>
     </message>
     <message>
         <location line="+56"/>
@@ -2908,87 +2908,87 @@ Are you sure youwant to start recording debug dumps?</source>
     <message>
         <location line="+29"/>
         <source>Automatically inherit alpha</source>
-        <translation type="unfinished"></translation>
+        <translation>توريث ألفا تلقائيًا</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Inherit and preserve alpha based on blend mode</source>
-        <translation type="unfinished"></translation>
+        <translation>توريث وحفظ قيمة ألفا بناءً على وضع المزج</translation>
     </message>
     <message>
         <location line="+5"/>
         <source>Alpha lock layer for you</source>
-        <translation type="unfinished"></translation>
+        <translation>طبقة قفل ألفا لك</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Censor layer</source>
-        <translation type="unfinished"></translation>
+        <translation>طبقة الرقابة</translation>
     </message>
     <message>
         <location line="+4"/>
         <source>Block layer (censor for you)</source>
-        <translation type="unfinished"></translation>
+        <translation>طبقة حجب (رقابة لك)</translation>
     </message>
     <message>
         <location line="+4"/>
         <source>Lock layer entirely</source>
-        <translation type="unfinished"></translation>
+        <translation>طبقة القفل بالكامل</translation>
     </message>
     <message>
         <location line="+4"/>
         <source>Lock layer content</source>
-        <translation type="unfinished"></translation>
+        <translation>محتوى طبقة القفل</translation>
     </message>
     <message>
         <location line="+4"/>
         <source>Lock layer properties</source>
-        <translation type="unfinished"></translation>
+        <translation>خصائص طبقة القفل</translation>
     </message>
     <message>
         <location line="+4"/>
         <source>Lock layer position</source>
-        <translation type="unfinished"></translation>
+        <translation>موضع طبقة القفل</translation>
     </message>
     <message>
         <location line="+6"/>
         <source>Select Layer Above</source>
-        <translation type="unfinished"></translation>
+        <translation>حدد الطبقة أعلاه</translation>
     </message>
     <message>
         <location line="+6"/>
         <source>Select Layer Below</source>
-        <translation type="unfinished"></translation>
+        <translation>حدد الطبقة أدناه</translation>
     </message>
     <message>
         <location line="+4"/>
         <source>&amp;Toggle Layer Check State</source>
-        <translation type="unfinished"></translation>
+        <translation>&amp;تبديل حالة فحص الطبقة</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>&amp;Check All</source>
-        <translation type="unfinished"></translation>
+        <translation>حدد الكل</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>&amp;Uncheck All</source>
-        <translation type="unfinished"></translation>
+        <translation>قم بإلغاء تحديد الكل</translation>
     </message>
     <message>
         <location line="+7"/>
         <source>Layer</source>
-        <translation type="unfinished">&amp;طبقه</translation>
+        <translation>طبقة</translation>
     </message>
     <message>
         <location line="+7"/>
         <source>Layer Color Marker</source>
-        <translation type="unfinished"></translation>
+        <translation>علامة لون الطبقة</translation>
     </message>
     <message>
         <location line="+18"/>
         <source>&amp;Locks</source>
-        <translation type="unfinished"></translation>
+        <translation>والأقفال</translation>
     </message>
     <message>
         <location line="+26"/>
@@ -3003,47 +3003,47 @@ Are you sure youwant to start recording debug dumps?</source>
     <message>
         <location line="+27"/>
         <source>Selection Lightness to Alpha</source>
-        <translation type="unfinished"></translation>
+        <translation>تحديد درجة سطوع ألفا</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Selection Darkness to Alpha</source>
-        <translation type="unfinished"></translation>
+        <translation>تحديد الظلام إلى ألفا</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Cr&amp;op canvas to selection/transform…</source>
-        <translation type="unfinished"></translation>
+        <translation>لوحة الرسم والقص للاختيار/التحويل…</translation>
     </message>
     <message>
         <location line="+18"/>
         <source>Mirror the transformed image horizontally</source>
-        <translation type="unfinished"></translation>
+        <translation>اعكس الصورة المحولة أفقيًا</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>mirror/flip transformed image horizontally</source>
-        <translation type="unfinished"></translation>
+        <translation>صورة معكوسة/مقلوبة تم تحويلها أفقيًا</translation>
     </message>
     <message>
         <location line="+4"/>
         <source>Flip the transformed image upside-down</source>
-        <translation type="unfinished"></translation>
+        <translation>اقلب الصورة المحولة رأسًا على عقب</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>mirror/flip transformed image vertically</source>
-        <translation type="unfinished"></translation>
+        <translation>صورة معكوسة/مقلوبة تم تحويلها عموديًا</translation>
     </message>
     <message>
         <location line="+17"/>
         <source>Dra&amp;w on Selection</source>
-        <translation type="unfinished"></translation>
+        <translation>الرسم والاختيار</translation>
     </message>
     <message>
         <location line="+6"/>
         <source>Keep brush strokes inside the selection mask</source>
-        <translation type="unfinished"></translation>
+        <translation>أبقِ ضربات الفرشاة داخل قناع التحديد</translation>
     </message>
     <message>
         <location line="+82"/>
@@ -3053,211 +3053,211 @@ Are you sure youwant to start recording debug dumps?</source>
     <message>
         <location line="+45"/>
         <source>Change Frame Range or FPS...</source>
-        <translation type="unfinished"></translation>
+        <translation>تغيير نطاق الإطارات أو معدل الإطارات في الثانية...</translation>
     </message>
     <message>
         <location line="+10"/>
         <source>Select</source>
-        <translation type="unfinished"></translation>
+        <translation>يختار</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Timeline tool: select</source>
-        <translation type="unfinished"></translation>
+        <translation>أداة الجدول الزمني: حدد</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Exposure</source>
-        <translation type="unfinished"></translation>
+        <translation>التعرض</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Timeline tool: exposure</source>
-        <translation type="unfinished"></translation>
+        <translation>أداة الجدول الزمني: التعرض</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Zoom in</source>
-        <translation type="unfinished"></translation>
+        <translation>تكبير الصورة</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Timeline: zoom in</source>
-        <translation type="unfinished"></translation>
+        <translation>الجدول الزمني: تكبير</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Zoom out</source>
-        <translation type="unfinished"></translation>
+        <translation>تصغير العرض</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Timeline: zoom out</source>
-        <translation type="unfinished"></translation>
+        <translation>الجدول الزمني: التصغير</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Reset zoom</source>
-        <translation type="unfinished"></translation>
+        <translation>إعادة ضبط التكبير</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Timeline: reset zoom</source>
-        <translation type="unfinished"></translation>
+        <translation>الجدول الزمني: إعادة ضبط التكبير</translation>
     </message>
     <message>
         <location line="+57"/>
         <source>Increase Exposure on Current Track</source>
-        <translation type="unfinished"></translation>
+        <translation>زيادة التعرض على المسار الحالي</translation>
     </message>
     <message>
         <location line="+11"/>
         <source>Decrease Exposure on Current Track</source>
-        <translation type="unfinished"></translation>
+        <translation>تقليل التعرض على المسار الحالي</translation>
     </message>
     <message>
         <location line="+35"/>
         <source>Create Layers on Next Key Frame</source>
-        <translation type="unfinished"></translation>
+        <translation>أنشئ طبقات على الإطار الرئيسي التالي</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Create Layers on Previous Key Frame</source>
-        <translation type="unfinished"></translation>
+        <translation>أنشئ طبقات على الإطار الرئيسي السابق</translation>
     </message>
     <message>
         <location line="+41"/>
         <source>Key Frame Color Marker</source>
-        <translation type="unfinished"></translation>
+        <translation>علامة لون الإطار الرئيسي</translation>
     </message>
     <message>
         <location line="+15"/>
         <source>Create Layers on Key Frame</source>
-        <translation type="unfinished"></translation>
+        <translation>إنشاء طبقات على الإطار الرئيسي</translation>
     </message>
     <message>
         <location line="+687"/>
         <source>Help</source>
-        <translation type="unfinished">&amp;مساعده</translation>
+        <translation>مساعده</translation>
     </message>
     <message>
         <location line="+21"/>
         <source>File menu</source>
-        <translation type="unfinished"></translation>
+        <translation>قائمة الملفات</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Edit menu</source>
-        <translation type="unfinished"></translation>
+        <translation>تحرير القائمة</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>View menu</source>
-        <translation type="unfinished"></translation>
+        <translation>عرض القائمة</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Layer menu</source>
-        <translation type="unfinished"></translation>
+        <translation>قائمة الطبقات</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Selection menu</source>
-        <translation type="unfinished"></translation>
+        <translation>قائمة الاختيارات</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Animation menu</source>
-        <translation type="unfinished"></translation>
+        <translation>قائمة الرسوم المتحركة</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Session menu</source>
-        <translation type="unfinished"></translation>
+        <translation>قائمة الجلسة</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Tools menu</source>
-        <translation type="unfinished"></translation>
+        <translation>قائمة الأدوات</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Help menu</source>
-        <translation type="unfinished"></translation>
+        <translation>قائمة المساعدة</translation>
     </message>
     <message>
         <location line="+132"/>
         <source>Disable view mode notices</source>
-        <translation type="unfinished"></translation>
+        <translation>تعطيل إشعارات وضع العرض</translation>
     </message>
     <message>
         <location line="+4"/>
         <source>Layer view mode notices disabled.
 You can re-enable them via the View menu or preferences.</source>
-        <translation type="unfinished"></translation>
+        <translation>تم تعطيل إشعارات وضع عرض الطبقات.يمكنك إعادة تفعيلها من خلال قائمة العرض أو الإعدادات.</translation>
     </message>
     <message>
         <location line="+112"/>
         <source>Bar Location</source>
-        <translation type="unfinished"></translation>
+        <translation>موقع البار</translation>
     </message>
     <message>
         <location line="+5"/>
         <source>Disable This Bar</source>
-        <translation type="unfinished"></translation>
+        <translation>تعطيل هذا الشريط</translation>
     </message>
     <message>
         <location line="+10"/>
         <source>Invert</source>
         <extracomment>Refers to inverting the selection.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>عكس</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Expand/Shrink</source>
         <extracomment>Refers to expanding or shrinking the selection.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>توسيع/تقليص</translation>
     </message>
     <message>
         <location line="+37"/>
         <source>Apply</source>
-        <translation type="unfinished"></translation>
+        <translation>يتقدم</translation>
     </message>
     <message>
         <location line="+4"/>
         <source>Mirror</source>
         <extracomment>Refers to mirroring a transform horizontally.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>مرآة</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Flip</source>
         <extracomment>Refers to mirroring a transform vertically (flip upside-down.)</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>نقف</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Rotate -90°</source>
         <extracomment>Refers to rotating a transform 90 degrees counter-clockwise.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>أدر بزاوية -90 درجة</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Rotate +90°</source>
         <extracomment>Refers to rotating a transform 90 degrees clockwise.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>قم بالتدوير +90 درجة</translation>
     </message>
     <message>
         <location line="+28"/>
         <source>Selection action bar disabled.
 You can re-enable it via the View menu.</source>
-        <translation type="unfinished"></translation>
+        <translation>تم تعطيل شريط أدوات التحديد. يمكنك إعادة تفعيله من خلال قائمة العرض.</translation>
     </message>
     <message>
         <location line="+710"/>
         <source>To report a bug or suggest a feature, [take a look here].</source>
         <extracomment>The [] will be turned into a clickable link to Drawpile&apos;s help page! Keep them in your translation.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>للإبلاغ عن خطأ أو اقتراح ميزة، [انظر هنا].</translation>
     </message>
     <message>
         <location line="-2941"/>
@@ -3287,47 +3287,47 @@ You can re-enable it via the View menu.</source>
     <message>
         <location filename="../mainwindow.cpp" line="-5635"/>
         <source>The requested brush does not allow others to use it.</source>
-        <translation type="unfinished"></translation>
+        <translation>لا تسمح الفرشاة المطلوبة للآخرين باستخدامها.</translation>
     </message>
     <message>
         <location line="+485"/>
         <source>Canvas loaded in %1:%2.%3</source>
         <extracomment>%1 is minutes, %2 is seconds, %3 is milliseconds.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>تم تحميل اللوحة في %1:%2.%3</translation>
     </message>
     <message>
         <location line="+644"/>
         <source>Image saved in %1:%2.%3</source>
         <extracomment>%1 is minutes, %2 is seconds, %3 is milliseconds.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>تم حفظ الصورة في %1:%2.%3</translation>
     </message>
     <message>
         <location line="+23"/>
         <source>Animation export failed</source>
-        <translation type="unfinished"></translation>
+        <translation>فشل تصدير الرسوم المتحركة</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Couldn&apos;t export animation</source>
-        <translation type="unfinished"></translation>
+        <translation>تعذر تصدير الرسوم المتحركة</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Animation exported</source>
-        <translation type="unfinished"></translation>
+        <translation>تم تصدير الرسوم المتحركة</translation>
     </message>
     <message>
         <location line="+4"/>
         <source>Animation exported in %1:%2.%3</source>
         <extracomment>%1 is minutes, %2 is seconds, %3 is milliseconds.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>تم تصدير الرسوم المتحركة في %1:%2.%3</translation>
     </message>
     <message>
         <location line="+14"/>
         <location line="+17"/>
         <location line="+11"/>
         <source>File is empty.</source>
-        <translation type="unfinished"></translation>
+        <translation>الملف فارغ.</translation>
     </message>
     <message>
         <location line="-11"/>
@@ -3337,17 +3337,17 @@ You can re-enable it via the View menu.</source>
     <message>
         <location line="+11"/>
         <source>Error performing download.</source>
-        <translation type="unfinished"></translation>
+        <translation>حدث خطأ أثناء عملية التنزيل.</translation>
     </message>
     <message>
         <location line="+137"/>
         <source>This session was hosted with an older version of Drawpile. Several features – such as layer clipping, some blend modes and drawing within a selection mask – will be unavailable.</source>
-        <translation type="unfinished"></translation>
+        <translation>تم استضافة هذه الجلسة باستخدام إصدار أقدم من برنامج Drawpile. ستكون العديد من الميزات - مثل قص الطبقات، وبعض أوضاع المزج، والرسم داخل قناع التحديد - غير متاحة.</translation>
     </message>
     <message>
         <location line="+654"/>
         <source>Canvas size too large to host.</source>
-        <translation type="unfinished"></translation>
+        <translation>حجم اللوحة كبير جدًا بحيث لا يمكن استضافتها.</translation>
     </message>
     <message>
         <location line="+614"/>
@@ -3357,42 +3357,42 @@ You can re-enable it via the View menu.</source>
     <message>
         <location line="+1"/>
         <source>You&apos;ve been disconnected from the server.</source>
-        <translation type="unfinished"></translation>
+        <translation>تم فصلك عن الخادم.</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Connection Failed</source>
-        <translation type="unfinished"></translation>
+        <translation>فشل الاتصال</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Could not establish a connection to the server.</source>
-        <translation type="unfinished"></translation>
+        <translation>تعذر إنشاء اتصال بالخادم.</translation>
     </message>
     <message>
         <location line="+1693"/>
         <source>Arrange Docks</source>
-        <translation type="unfinished"></translation>
+        <translation>ترتيب الأرصفة</translation>
     </message>
     <message>
         <location line="+104"/>
         <source>Project statistics…</source>
-        <translation type="unfinished"></translation>
+        <translation>إحصائيات المشروع…</translation>
     </message>
     <message>
         <location line="-6"/>
         <source>Make timelapse…</source>
-        <translation type="unfinished"></translation>
+        <translation>قم بعمل فيديو بتقنية التصوير الزمني…</translation>
     </message>
     <message>
         <location line="+19"/>
         <source>Recover…</source>
-        <translation type="unfinished"></translation>
+        <translation>التعافي…</translation>
     </message>
     <message>
         <location line="+129"/>
         <source>File</source>
-        <translation type="unfinished"></translation>
+        <translation>ملف</translation>
     </message>
     <message>
         <location line="+403"/>
@@ -3597,7 +3597,7 @@ You can re-enable it via the View menu.</source>
         <location line="+3"/>
         <location filename="../mainwindow.cpp" line="+1"/>
         <source>Toggle Layer &amp;Visibility</source>
-        <translation type="unfinished"></translation>
+        <translation>تبديل الطبقة والرؤية</translation>
     </message>
     <message>
         <location line="+4"/>
