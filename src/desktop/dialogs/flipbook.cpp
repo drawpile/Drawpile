@@ -12,6 +12,7 @@ extern "C" {
 #include "libclient/drawdance/viewmode.h"
 #include "ui_flipbook.h"
 #include <QAction>
+#include <QDateTime>
 #include <QEvent>
 #include <QHash>
 #include <QMenu>
@@ -38,6 +39,8 @@ struct Flipbook::Private {
 	utils::AnimationRenderer *animationRenderer;
 	QHash<int, QPixmap> frames;
 	QTimer timer;
+	qint64 lastMsec;
+	qint64 intervalMsec;
 	QRect crop;
 	unsigned int batchId = 0;
 	bool stalled = false;
@@ -53,6 +56,7 @@ Flipbook::Flipbook(State &state, QWidget *parent)
 	: QDialog(parent)
 	, d(new Private(state))
 {
+	d->timer.setTimerType(Qt::PreciseTimer);
 	d->ui.setupUi(this);
 	d->ui.layerIndex->setIndeterminate(true);
 	d->ui.loopStart->setIndeterminate(true);
@@ -115,7 +119,7 @@ Flipbook::Flipbook(State &state, QWidget *parent)
 		d->ui.speedSpinner,
 		QOverload<double>::of(&KisDoubleSliderSpinBox::valueChanged), this,
 		&Flipbook::updateSpeed);
-	connect(&d->timer, &QTimer::timeout, this, &Flipbook::nextFrame);
+	connect(&d->timer, &QTimer::timeout, this, &Flipbook::playFrame);
 	connect(d->ui.view, &FlipbookView::cropped, this, &Flipbook::setCrop);
 	connect(
 		d->ui.refreshButton, &QToolButton::clicked, this,
@@ -186,7 +190,10 @@ void Flipbook::playPause()
 		d->timer.stop();
 		d->ui.playButton->setIcon(QIcon::fromTheme("media-playback-start"));
 	} else if(!d->canvasState.isNull()) {
-		d->timer.start(getTimerInterval());
+		int interval = getTimerInterval();
+		d->intervalMsec = interval;
+		d->lastMsec = QDateTime::currentMSecsSinceEpoch();
+		d->timer.start(interval);
 		d->ui.playButton->setIcon(QIcon::fromTheme("media-playback-pause"));
 	}
 }
@@ -198,7 +205,10 @@ void Flipbook::updateSpeed()
 	emit stateChanged();
 	updateSpeedSuffix();
 	if(d->timer.isActive()) {
-		d->timer.setInterval(getTimerInterval());
+		int interval = getTimerInterval();
+		d->intervalMsec = interval;
+		d->lastMsec = QDateTime::currentMSecsSinceEpoch();
+		d->timer.setInterval(interval);
 	}
 }
 
@@ -399,7 +409,7 @@ int Flipbook::getTimerInterval() const
 	double framerate =
 		d->canvasState.isNull() ? 24.0 : d->canvasState.effectiveFramerate();
 	double speedPercent = d->ui.speedSpinner->value();
-	return qRound((1000.0 / framerate) / (speedPercent / 100.0));
+	return qMax(1, qRound((1000.0 / framerate) / (speedPercent / 100.0)));
 }
 
 void Flipbook::renderFrames()
@@ -445,24 +455,54 @@ void Flipbook::insertRenderedFrames(
 	}
 }
 
-void Flipbook::nextFrame()
+void Flipbook::playFrame()
+{
+	qint64 lastMsec = d->lastMsec;
+	qint64 nowMsec = QDateTime::currentMSecsSinceEpoch();
+	qint64 frameCount;
+	if(lastMsec <= nowMsec) {
+		qint64 intervalMsec = d->intervalMsec;
+		frameCount = qMax(qint64(1), (nowMsec - lastMsec) / intervalMsec);
+		d->lastMsec = lastMsec + (frameCount * intervalMsec);
+	} else {
+		frameCount = 1;
+		d->lastMsec = nowMsec;
+	}
+	advanceFrame(int(frameCount));
+}
+
+void Flipbook::advanceFrame(int n)
 {
 	if(d->stalled) {
 		d->skipped = true;
 	} else {
 		d->skipped = false;
-		// With a normal range, we can just increment. With a reverse range, we
-		// need to account for a hole in the middle of playback.
+		// With a normal range, we can just increment. With a reverse range,
+		// we need to account for a hole in the middle of playback.
 		int loopStart = d->ui.loopStart->value();
 		int loopEnd = d->ui.loopEnd->value();
+		int current = d->ui.layerIndex->value();
 		if(loopStart <= loopEnd) {
-			d->ui.layerIndex->stepUp();
+			int frameCount = loopEnd - loopStart + 1;
+			d->ui.layerIndex->setValue(
+				loopStart + ((current - loopStart + n) % frameCount));
 		} else {
-			int index = d->ui.layerIndex->value();
-			if(index >= loopEnd && index < loopStart) {
-				d->ui.layerIndex->setValue(loopStart);
-			} else {
-				d->ui.layerIndex->stepUp();
+			// Just incremenet a bunch of times with a limit, not worth the math
+			// juggling code to do it more efficiently for an obscure case.
+			{
+				QSignalBlocker blocker(d->ui.layerIndex);
+				int count = qMin(1000, n);
+				for(int i = 0; i < count; ++i) {
+					int index = d->ui.layerIndex->value();
+					if(index >= loopEnd && index < loopStart) {
+						d->ui.layerIndex->setValue(loopStart);
+					} else {
+						d->ui.layerIndex->stepUp();
+					}
+				}
+			}
+			if(d->ui.layerIndex->value() != current) {
+				loadFrame();
 			}
 		}
 	}
@@ -476,7 +516,7 @@ void Flipbook::loadFrame()
 		d->ui.view->setLoading(false);
 		d->ui.view->setPixmap(d->frames[i]);
 		if(d->skipped) {
-			nextFrame();
+			advanceFrame(1);
 		}
 	} else {
 		d->stalled = true;

@@ -50,7 +50,8 @@ private slots:
 	void insertRenderedFrames(
 		unsigned int batchId, const QVector<int> &frameIndexes,
 		const QPixmap &frame);
-	void nextFrame();
+	void playFrame();
+	void advanceFrame(int n);
 	void loadFrame();
 	void playPause();
 	void rewind();
