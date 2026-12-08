@@ -104,10 +104,14 @@ extern "C" bool DP_process_write(DP_Process *p, size_t len,
                          len, size_t(written));
             return false;
         }
-        else if (!process->waitForBytesWritten(-1)) {
-            DP_error_set("Error during process write: %s",
-                         qUtf8Printable(process->errorString()));
-            return false;
+        else {
+            while (process->bytesToWrite() > 0) {
+                if (!process->waitForBytesWritten(-1)) {
+                    DP_error_set("Error during process write: %s",
+                                 qUtf8Printable(process->errorString()));
+                    return false;
+                }
+            }
         }
     }
     return true;
