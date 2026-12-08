@@ -100,6 +100,12 @@ Timeline::selectedNonKeyFrames() const
 	return m_widget->selectedNonKeyFrames();
 }
 
+bool Timeline::guessContiguousSelectedFrameRange(
+	int &outFirst, int &outLast) const
+{
+	return m_widget->guessContiguousSelectedFrameRange(outFirst, outLast);
+}
+
 void Timeline::updateKeyFrameColorMenuIcon()
 {
 	m_widget->updateKeyFrameColorMenuIcon();

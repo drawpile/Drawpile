@@ -3707,34 +3707,46 @@ void MainWindow::exportAnimation(
 	QThreadPool::globalInstance()->start(saver);
 }
 
-// clang-format off
-
 void MainWindow::showFlipbook()
 {
-	dialogs::Flipbook *fp = findChild<dialogs::Flipbook *>(
-		"flipbook", Qt::FindDirectChildrenOnly);
-	if(fp) {
-		fp->setPaintEngine(m_doc->canvas()->paintEngine());
-	} else {
-		fp = new dialogs::Flipbook{m_flipbookState, this};
-		fp->setObjectName("flipbook");
-		fp->setAttribute(Qt::WA_DeleteOnClose);
-		canvas::CanvasModel *canvas = m_doc->canvas();
-		canvas::SelectionModel *sel = canvas->selection();
-		connect(
-			fp, &dialogs::Flipbook::stateChanged, this,
-			&MainWindow::updateFlipbookState);
-		fp->setPaintEngine(
-			canvas->paintEngine(), sel->isValid() ? sel->bounds() : QRect());
-		fp->setRefreshShortcuts(getAction("showflipbook")->shortcuts());
-		connect(
-			fp, &dialogs::Flipbook::exportRequested, this,
-			std::bind(&MainWindow::showAnimationExportDialog, this, true));
-		utils::showWindow(fp, shouldShowDialogMaximized());
+	canvas::CanvasModel *canvas = m_doc->canvas();
+	if(canvas) {
+		dialogs::Flipbook *fp = findChild<dialogs::Flipbook *>(
+			QStringLiteral("flipbook"), Qt::FindDirectChildrenOnly);
+		if(fp) {
+			fp->setPaintEngine(m_doc->canvas()->paintEngine());
+		} else {
+			fp = new dialogs::Flipbook{m_flipbookState, this};
+			fp->setObjectName(QStringLiteral("flipbook"));
+			fp->setAttribute(Qt::WA_DeleteOnClose);
+
+			connect(
+				fp, &dialogs::Flipbook::stateChanged, this,
+				&MainWindow::updateFlipbookState);
+			connect(
+				fp, &dialogs::Flipbook::exportRequested, this,
+				std::bind(&MainWindow::showAnimationExportDialog, this, true));
+
+			QRect crop;
+			if(canvas::SelectionModel *sel = canvas->selection(); sel) {
+				crop = sel->bounds();
+			}
+			fp->setPaintEngine(canvas->paintEngine(), crop);
+
+			int rangeFirst, rangeLast;
+			if(m_dockTimeline->guessContiguousSelectedFrameRange(
+				   rangeFirst, rangeLast)) {
+				fp->setLoopRange(rangeFirst, rangeLast);
+			}
+
+			fp->setRefreshShortcuts(
+				getAction(QStringLiteral("showflipbook"))->shortcuts());
+
+			utils::showWindow(fp, shouldShowDialogMaximized());
+		}
 	}
 }
 
-// clang-format on
 void MainWindow::setRecorderStatus(bool on)
 {
 #ifdef __EMSCRIPTEN__

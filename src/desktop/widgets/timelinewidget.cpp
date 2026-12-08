@@ -1279,6 +1279,57 @@ TimelineWidget::selectedNonKeyFrames() const
 	return sfs;
 }
 
+bool TimelineWidget::guessContiguousSelectedFrameRange(
+	int &outFirst, int &outLast) const
+{
+	// We're gonna try to guess whether the user has selected a frame range that
+	// they want to open the flipbook on. That frame range must be some kind of
+	// plain thing, no holes or other crooks. We don't handle the case where
+	// the user selects an inverted range, that's sufficiently obscure that we'd
+	// probably hit more false positives than anything useful with it.
+	QHash<int, QVector<int>> rows;
+	for(const QModelIndex &idx : d->itemSelectionModel->selectedIndexes()) {
+		rows[idx.row()].append(idx.column());
+	}
+
+	QHash<int, QVector<int>>::iterator it = rows.begin(), end = rows.end();
+	if(it == end) {
+		return false; // Nothing selected.
+	}
+
+	QVector<int> &firstRow = *it;
+	int frameCount = compat::cast_6<int>(firstRow.size());
+	if(frameCount < 2) {
+		return false; // Not a multi-frame range.
+	}
+
+	std::sort(firstRow.begin(), firstRow.end());
+	for(int i = 1; i < frameCount; ++i) {
+		if(firstRow[i - 1] + 1 != firstRow[i]) {
+			return false; // Not contiguous.
+		}
+	}
+
+	// First row is a match, now check the other selected rows.
+	int firstCol = firstRow.first();
+	int lastCol = firstRow.last();
+	while(++it != end) {
+		QVector<int> &row = *it;
+		if(compat::cast_6<int>(row.size()) != frameCount) {
+			return false;
+		}
+
+		std::sort(row.begin(), row.end());
+		if(row.first() != firstCol || row.last() != lastCol) {
+			return false;
+		}
+	}
+
+	outFirst = firstCol;
+	outLast = lastCol;
+	return true;
+}
+
 int TimelineWidget::columnWidth() const
 {
 	return d->columnWidth;

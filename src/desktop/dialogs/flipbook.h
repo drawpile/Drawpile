@@ -37,6 +37,7 @@ public:
 	~Flipbook() override;
 
 	void setPaintEngine(canvas::PaintEngine *pe, const QRect &crop = QRect());
+	void setLoopRange(int loopStart, int loopEnd);
 	void setRefreshShortcuts(const QList<QKeySequence> &shortcuts);
 
 	bool event(QEvent *event) override;

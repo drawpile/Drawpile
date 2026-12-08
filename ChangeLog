@@ -19,6 +19,7 @@ Unreleased Version 2.3.2-pre
  * Feature: Add actions to toggle clipping and inherit alpha on layers so that you can assign shortcuts to those. The previous actions that do it one way have been given a clearer title and still work together with the blend alpha action. Thanks mauv for suggesting.
  * Fix: Make Drawpile work on Windows 7 again, it complained about GetSystemTimePrceiseAsFileTime not existing. Thanks dAVePAGE for reporting.
  * Fix: Properly flush buffers when rendering animations or timelapses through ffmpeg. This could use an unnecessarily large amount of memory before.
+ * Feature: Open the flipbook on the selected frame range if that range is sufficiently contiguous. Thanks Ben for suggesting.
 
 2026-10-21 Version 2.3.1
  * Fix: Make dock tab icons show up properly on Qt 6.11, they could end up blank there.

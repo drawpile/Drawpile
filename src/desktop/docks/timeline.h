@@ -44,6 +44,10 @@ public:
 	QVector<widgets::TimelineWidget::SelectedFrame>
 	selectedNonKeyFrames() const;
 
+	// Returns whether the user has a reasonably contiguous frame range
+	// selected. The flipbook uses this to open itself on that range.
+	bool guessContiguousSelectedFrameRange(int &outFirst, int &outLast) const;
+
 	void updateKeyFrameColorMenuIcon();
 
 	void setCurrentLayer(int layerId);

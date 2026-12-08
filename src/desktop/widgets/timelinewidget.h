@@ -106,8 +106,8 @@ public:
 	int currentTrackId() const;
 	int currentFrame() const;
 
-	// Used in the layer list dock to create layers.
 	QVector<SelectedFrame> selectedNonKeyFrames() const;
+	bool guessContiguousSelectedFrameRange(int &outFirst, int &outLast) const;
 
 	int columnWidth() const;
 	void setColumnWidth(int columnWidth);

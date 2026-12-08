@@ -224,6 +224,13 @@ void Flipbook::setPaintEngine(canvas::PaintEngine *pe, const QRect &crop)
 	}
 }
 
+void Flipbook::setLoopRange(int loopStart, int loopEnd)
+{
+	utils::setSpinnerValueSignalsBlocked(d->ui.loopStart, loopStart);
+	utils::setSpinnerValueSignalsBlocked(d->ui.loopEnd, loopEnd);
+	updateRange();
+}
+
 void Flipbook::setRefreshShortcuts(const QList<QKeySequence> &shortcuts)
 {
 	d->refreshAction->setShortcuts(shortcuts);
