@@ -395,6 +395,10 @@ void ToolController::setStabilizerUseBrushSampleCount(
 
 void ToolController::setModel(canvas::CanvasModel *model)
 {
+	if(m_activeTool) {
+		m_activeTool->abort();
+	}
+
 	m_model = model;
 	connect(
 		m_model, &canvas::CanvasModel::compatibilityModeChanged, this,

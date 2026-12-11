@@ -152,6 +152,9 @@ public:
 	//! Called before destruction, get rid of whatever necessary.
 	virtual void dispose() {}
 
+	//! Called when the canvas model changes. The tool should cancel everything.
+	virtual void abort() { cancelMultipart(); }
+
 	//! Called before commands are sent. Used to flush fill previews.
 	virtual void flushPreviewedActions() {}
 
