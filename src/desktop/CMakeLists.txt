@@ -66,21 +66,42 @@ target_sources(drawpile PRIVATE
 	config/colorwheelconfig.h
 	config/settingsconfig.cpp
 	config/settingsconfig.h
+	cursors/dpcursors.qrc
 	cursors/arrow.png
 	cursors/bucket.png
+	cursors/bucketcheck.png
+	cursors/check.png
 	cursors/colorpicker.png
+	cursors/layerpicker.png
 	cursors/curve.png
-	cursors/dpcursors.qrc
 	cursors/ellipse.png
 	cursors/eraser.png
-	cursors/layerpicker.png
+	cursors/gradient.png
 	cursors/line.png
+	cursors/lassofill.png
+	cursors/lassofillcheck.png
 	cursors/liquify.png
+	cursors/magicwand.png
+	cursors/magicwand-exclude.png
+	cursors/magicwand-intersect.png
+	cursors/magicwand-unite.png
+	cursors/move.png
+	cursors/move-mask.png
 	cursors/rectangle.png
 	cursors/rotate.png
 	cursors/rotate-discrete.png
 	cursors/select-lasso.png
+	cursors/select-lasso-exclude.png
+	cursors/select-lasso-intersect.png
+	cursors/select-lasso-unite.png
 	cursors/select-rectangle.png
+	cursors/select-rectangle-exclude.png
+	cursors/select-rectangle-intersect.png
+	cursors/select-rectangle-unite.png
+	cursors/shear-bdiag.png
+	cursors/shear-fdiag.png
+	cursors/shear-h.png
+	cursors/shear-v.png
 	cursors/text.png
 	cursors/triangle-left.png
 	cursors/triangle-right.png
