@@ -106,9 +106,7 @@ public:
             setValue(m_valueBeforeEditing, false, false, true);
         }
         // Restore palette colors
-        QPalette pal = m_lineEdit->palette();
-        pal.setBrush(QPalette::Text, m_q->palette().text());
-        m_lineEdit->setPalette(pal);
+        resetLineEditPalette();
         m_rightClickCounter = 0;
         m_lineEdit->setReadOnly(true);
         m_lineEdit->setCursor(Qt::SplitHCursor);
@@ -1082,6 +1080,13 @@ public:
                 case QEvent::ShortcutOverride : return qShortcutOverrideEvent(static_cast<QKeyEvent*>(e));
                 case QEvent::ContextMenu : return qContextMenuEvent(static_cast<QContextMenuEvent*>(e));
                 case QEvent::InputMethodQuery: return blockInputMethodQuery(static_cast<QInputMethodQueryEvent *>(e));
+                // Drawpile patch: properly reset line edit palette after the
+                // enable state changes, otherwise it always looks enabled.
+                case QEvent::EnabledChange:
+                    if (!isEditModeActive()) {
+                        resetLineEditPalette();
+                    }
+                    break;
                 default: break;
             }
         } else if (o == m_lineEdit) {
@@ -1177,6 +1182,13 @@ private:
             m_lineEdit->clearFocus();
             widget->setFocus();
         }
+    }
+
+    void resetLineEditPalette()
+    {
+        QPalette pal = m_lineEdit->palette();
+        pal.setBrush(QPalette::Text, m_q->palette().text());
+        m_lineEdit->setPalette(pal);
     }
 };
 
