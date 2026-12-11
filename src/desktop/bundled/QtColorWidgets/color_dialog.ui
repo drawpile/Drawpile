@@ -409,7 +409,7 @@ SPDX-License-Identifier: LGPL-3.0-or-later
    <sender>wheel</sender>
    <signal>colorSelected(QColor)</signal>
    <receiver>ColorDialog</receiver>
-   <slot>setColorInternal(QColor)</slot>
+   <slot>setColorFromWheel(QColor)</slot>
    <hints>
     <hint type="sourcelabel">
      <x>175</x>
@@ -587,6 +587,7 @@ SPDX-License-Identifier: LGPL-3.0-or-later
   <slot>set_rgb()</slot>
   <slot>set_hsv()</slot>
   <slot>setColor(QColor)</slot>
+  <slot>setColorFromWheel(QColor)</slot>
   <slot>setColorInternal(QColor)</slot>
   <slot>set_alpha()</slot>
   <slot>set_sat_100(double)</slot>

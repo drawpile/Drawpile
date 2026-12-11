@@ -220,6 +220,14 @@ void ColorDialog::setColorInternal(const QColor &col)
     Q_EMIT colorChanged(col);
 }
 
+void ColorDialog::setColorFromWheel(QColor color)
+{
+    if (p->color.isValid()) {
+        color.setAlpha(p->color.alpha());
+    }
+    setColorInternal(color);
+}
+
 void ColorDialog::set_hsv()
 {
     if ( !signalsBlocked() )

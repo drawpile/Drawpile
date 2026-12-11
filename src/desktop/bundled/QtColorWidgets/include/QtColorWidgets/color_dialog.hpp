@@ -130,6 +130,8 @@ Q_SIGNALS:
 private Q_SLOTS:
     /// Update all the Ui elements to match the selected color
     void setColorInternal(const QColor &color);
+    /// Update from wheel, keeps the current alpha value
+    void setColorFromWheel(QColor color);
     /// Update from HSV sliders
     void set_hsv();
     /// Update from RGB sliders
