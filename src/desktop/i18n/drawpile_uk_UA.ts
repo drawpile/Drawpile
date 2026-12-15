@@ -266,7 +266,7 @@
     <message>
         <location filename="../dialogs/canvasshortcutsdialog.cpp" line="+38"/>
         <source>Pan Canvas</source>
-        <translation type="unfinished">Хлібне полотно</translation>
+        <translation>Панорамне полотно</translation>
     </message>
     <message>
         <location line="+3"/>
@@ -281,12 +281,12 @@
     <message>
         <location line="+4"/>
         <source>Ratchet Rotate Canvas</source>
-        <translation type="unfinished">Ratchet Обернути полотно</translation>
+        <translation>Покрокове обертання полотно</translation>
     </message>
     <message>
         <location line="+4"/>
         <source>Zoom Canvas</source>
-        <translation type="unfinished">Збільшити Canvas</translation>
+        <translation>Збільшити полотно</translation>
     </message>
     <message>
         <location line="+3"/>
@@ -698,7 +698,7 @@
     <message>
         <location line="+1"/>
         <source>Drawpile Project Files</source>
-        <translation type="unfinished"></translation>
+        <translation>Файли проекту Drawpile</translation>
     </message>
     <message>
         <location line="+6"/>
@@ -728,7 +728,7 @@
     <message>
         <location line="+7"/>
         <source>Repairable Files</source>
-        <translation type="unfinished"></translation>
+        <translation>Відновлювані файли</translation>
     </message>
     <message>
         <location line="+197"/>
@@ -758,17 +758,17 @@
     <message>
         <location line="+1"/>
         <source>Drawpile Project</source>
-        <translation type="unfinished"></translation>
+        <translation>Проект Drawpile</translation>
     </message>
     <message>
         <location line="+15"/>
         <source>Save Repaired File</source>
-        <translation type="unfinished"></translation>
+        <translation>Зберегти відновлювані файли</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Repaired File</source>
-        <translation type="unfinished"></translation>
+        <translation>Відновлений файл</translation>
     </message>
     <message>
         <location line="+12"/>
