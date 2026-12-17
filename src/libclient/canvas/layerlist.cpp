@@ -1179,9 +1179,7 @@ void LayerListModel::gatherModifiableLayers(
 			for(int i = 0; i < childCount; ++i) {
 				gatherModifiableLayers(layerIds, index(i, 0, idx));
 			}
-		} else if(
-			!idx.data(IsLockedRole).toBool() &&
-			!idx.data(IsHiddenInFrameRole).toBool()) {
+		} else if(!idx.data(IsLockedRole).toBool()) {
 			layerIds.insert(idx.data(IdRole).toInt());
 		}
 	}
