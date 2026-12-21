@@ -513,9 +513,11 @@ QVector<net::Message> TransformModel::applyFromCanvas(
 			int dstBottomLeftY = qRound(m_dstQuad.bottomLeft().y());
 			TransformParams effectiveParams =
 				getEffectiveTransformParams(params);
-			bool needsCutAndPaste =
-				sizeOutOfBounds || effectiveParams.interpolation ==
-									   DP_MSG_TRANSFORM_REGION_MODE_BINARY;
+			bool needsCutAndPaste = sizeOutOfBounds ||
+									effectiveParams.interpolation ==
+										DP_MSG_TRANSFORM_REGION_MODE_BINARY ||
+									effectiveParams.interpolation ==
+										DP_MSG_TRANSFORM_REGION_MODE_CLEAN_EDGE;
 			if(moveSelection && !identity) {
 				applyTransformRegionSelection(
 					msgs, contextId, srcX, srcY, srcW, srcH, dstTopLeftX,

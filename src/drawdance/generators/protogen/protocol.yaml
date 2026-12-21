@@ -1177,6 +1177,7 @@ TransformRegion:
               - Nearest
               - Bilinear
               - Binary
+              - CleanEdge
         - blend blendmode
         - opacity u8
         - mask bytes

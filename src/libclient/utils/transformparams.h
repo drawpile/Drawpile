@@ -5,12 +5,14 @@
 
 struct TransformParams {
 	qreal binaryThreshold = 0.0;
+	qreal cleanEdgeLineWidth = 1.0;
 	int interpolation = 0;
 	bool accurate = false;
 
 	bool operator==(const TransformParams &other) const
 	{
 		return binaryThreshold == other.binaryThreshold &&
+			   cleanEdgeLineWidth == other.cleanEdgeLineWidth &&
 			   interpolation == other.interpolation &&
 			   accurate == other.accurate;
 	}

@@ -234,6 +234,602 @@ static uint32_t fetch_transformed_pixel_binary(
     }
 }
 
+
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SDPX—SnippetName: CleanEdge pixel art transform algorithm by torcado
+// SPDX-SnippetCopyrightText: Copyright (c) 2022 torcado
+// SPDX-SnippetComment: Ported from cleanEdge-shadertoy.glsl
+
+// See https://gist.github.com/torcado194/e2794f5a4b22049ac0a41f972d14c329
+
+DP_ImageTransformOptionsCleanEdge
+DP_image_transform_options_clean_edge_default(void)
+{
+    return (DP_ImageTransformOptionsCleanEdge){
+        true, true, 0.0f, 1.0f, 1.0f, 1.0f, 1.0f,
+    };
+}
+
+// The algorithm operates on unpremultiplied float colors, but we keep the
+// original color along for the result to not lose precision.
+typedef struct DP_CePixel {
+    DP_UPixelFloat u;
+    uint32_t raw;
+} DP_CePixel;
+
+typedef struct DP_CeSlice {
+    const DP_CePixel *ub;
+    const DP_CePixel *u;
+    const DP_CePixel *uf;
+    const DP_CePixel *uff;
+    const DP_CePixel *b;
+    const DP_CePixel *c;
+    const DP_CePixel *f;
+    const DP_CePixel *ff;
+    const DP_CePixel *db;
+    const DP_CePixel *d;
+    const DP_CePixel *df;
+    const DP_CePixel *dff;
+    const DP_CePixel *ddb;
+    const DP_CePixel *dd;
+    const DP_CePixel *ddf;
+} DP_CeSlice;
+
+static float ce_dist_sq(DP_UPixelFloat a, DP_UPixelFloat b)
+{
+    return DP_square_float(a.r - b.r) + DP_square_float(a.g - b.g)
+         + DP_square_float(a.b - b.b) + DP_square_float(a.a - b.a);
+}
+
+static float ce_cd(const DP_CePixel *a, const DP_CePixel *b)
+{
+    return sqrtf(ce_dist_sq(a->u, b->u));
+}
+
+static bool ce_similar(const DP_CePixel *a, const DP_CePixel *b,
+                       float similar_threshold_squared)
+{
+    return (a->u.a == 0.0f && b->u.a == 0.0f)
+        || ce_dist_sq(a->u, b->u) <= similar_threshold_squared;
+}
+
+static bool ce_similar3(const DP_CePixel *a, const DP_CePixel *b,
+                        const DP_CePixel *c, float similar_threshold_squared)
+{
+    return ce_similar(a, b, similar_threshold_squared)
+        && ce_similar(b, c, similar_threshold_squared);
+}
+
+static bool ce_similar4(const DP_CePixel *a, const DP_CePixel *b,
+                        const DP_CePixel *c, const DP_CePixel *d,
+                        float similar_threshold_squared)
+{
+    return ce_similar(a, b, similar_threshold_squared)
+        && ce_similar(b, c, similar_threshold_squared)
+        && ce_similar(c, d, similar_threshold_squared);
+}
+
+static float ce_highest_dist_sq(const DP_CePixel *p, float highest_r,
+                                float highest_g, float highest_b)
+{
+    return DP_square_float(p->u.r - highest_r)
+         + DP_square_float(p->u.g - highest_g)
+         + DP_square_float(p->u.b - highest_b);
+}
+
+static bool ce_higher(const DP_CePixel *this_col, const DP_CePixel *other_col,
+                      float similar_threshold_squared, float highest_r,
+                      float highest_g, float highest_b)
+{
+    if (ce_similar(this_col, other_col, similar_threshold_squared)) {
+        return false;
+    }
+    else if (this_col->u.a == other_col->u.a) {
+        return ce_highest_dist_sq(this_col, highest_r, highest_g, highest_b)
+             < ce_highest_dist_sq(other_col, highest_r, highest_g, highest_b);
+    }
+    else {
+        return this_col->u.a > other_col->u.a;
+    }
+}
+
+static float ce_dist_to_line(float tx, float ty, float x1, float y1, float x2,
+                             float y2, float dx, float dy)
+{
+    float perp_x = y2 - y1;
+    float perp_y = -(x2 - x1);
+    float to_x = x1 - tx;
+    float to_y = y1 - ty;
+    float sign = (perp_x * dx + perp_y * dy > 0.0f) ? 1.0f : -1.0f;
+    float inv_len = 1.0f / sqrtf(perp_x * perp_x + perp_y * perp_y);
+    return sign * (perp_x * to_x + perp_y * to_y) * inv_len;
+}
+
+static float ce_line(float x, float y, float dx, float dy, float ax, float ay,
+                     float bx, float by, float side)
+{
+    return ce_dist_to_line(x, y, 0.5f + ax * dx, 0.5f + ay * dy, 0.5f + bx * dx,
+                           0.5f + by * dy, side * dx, side * dy);
+}
+
+static const DP_CePixel *
+ce_slice(float local_x, float local_y, float main_dir_x, float main_dir_y,
+         float pdx, float pdy, const DP_CeSlice *s,
+         float similar_threshold_squared, float highest_r, float highest_g,
+         float highest_b, float line_width, bool slope, bool cleanup)
+{
+    const DP_CePixel *ub = s->ub;
+    const DP_CePixel *u = s->u;
+    const DP_CePixel *uf = s->uf;
+    const DP_CePixel *uff = s->uff;
+    const DP_CePixel *b = s->b;
+    const DP_CePixel *c = s->c;
+    const DP_CePixel *f = s->f;
+    const DP_CePixel *ff = s->ff;
+    const DP_CePixel *db = s->db;
+    const DP_CePixel *d = s->d;
+    const DP_CePixel *df = s->df;
+    const DP_CePixel *dff = s->dff;
+    const DP_CePixel *ddb = s->ddb;
+    const DP_CePixel *dd = s->dd;
+    const DP_CePixel *ddf = s->ddf;
+
+    const float min_width = slope ? 0.45f : 0.0f;
+    const float max_width = slope ? 1.142f : 1.4f;
+    const float lw =
+        DP_max_float(min_width, DP_min_float(max_width, line_width));
+    const float half_lw = lw / 2.0f;
+
+    // Flip point.
+    float x = main_dir_x * (local_x - 0.5f) + 0.5f;
+    float y = main_dir_y * (local_y - 0.5f) + 0.5f;
+
+    // Edge detection.
+    float dist_against = 4.0f * ce_cd(f, d) + ce_cd(uf, c) + ce_cd(c, db)
+                       + ce_cd(ff, df) + ce_cd(df, dd);
+    float dist_towards = 4.0f * ce_cd(c, df) + ce_cd(u, f) + ce_cd(f, dff)
+                       + ce_cd(b, d) + ce_cd(d, ddf);
+
+    // Equivalent edges edge case.
+    bool should_slice = (dist_against < dist_towards)
+                     || ((dist_against < dist_towards + 0.001f)
+                         && !ce_higher(c, f, similar_threshold_squared,
+                                       highest_r, highest_g, highest_b));
+    if (ce_similar4(f, d, b, u, similar_threshold_squared)
+        && ce_similar4(uf, df, db, ub, similar_threshold_squared)
+        && !ce_similar(c, f, similar_threshold_squared)) {
+        // Checkerboard edge case.
+        should_slice = false;
+    }
+    if (!should_slice) {
+        return NULL;
+    }
+
+    if (slope) {
+        if (ce_similar3(f, d, db, similar_threshold_squared)
+            && !ce_similar3(f, d, b, similar_threshold_squared)
+            && !ce_similar(uf, db, similar_threshold_squared)) {
+            // Lower shallow 2:1 slant.
+            bool flip = false;
+            float dist;
+            if (ce_similar(c, df, similar_threshold_squared)
+                && ce_higher(c, f, similar_threshold_squared, highest_r,
+                             highest_g, highest_b)) {
+                // Single pixel wide diagonal, don't flip.
+            }
+            else {
+                if (ce_higher(c, f, similar_threshold_squared, highest_r,
+                              highest_g, highest_b)) {
+                    flip = true;
+                }
+                if (ce_similar(u, f, similar_threshold_squared)
+                    && !ce_similar(c, df, similar_threshold_squared)
+                    && !ce_higher(c, u, similar_threshold_squared, highest_r,
+                                  highest_g, highest_b)) {
+                    flip = true;
+                }
+            }
+
+            if (flip) {
+                dist = lw
+                     - ce_line(x, y, pdx, pdy, 1.5f, -1.0f, -0.5f, 0.0f, -1.0f);
+            }
+            else {
+                dist = ce_line(x, y, pdx, pdy, 1.5f, 0.0f, -0.5f, 1.0f, 1.0f);
+            }
+
+            if (cleanup && !flip && ce_similar(c, uf, similar_threshold_squared)
+                && !(ce_similar3(c, uf, uff, similar_threshold_squared)
+                     && !ce_similar3(c, uf, ff, similar_threshold_squared)
+                     && !ce_similar(d, uff, similar_threshold_squared))) {
+                float dist2 =
+                    ce_line(x, y, pdx, pdy, 2.0f, -1.0f, 0.0f, 1.0f, 1.0f);
+                dist = DP_min_float(dist, dist2);
+            }
+
+            dist -= half_lw;
+            return dist <= 0.0f ? (ce_cd(c, f) <= ce_cd(c, d) ? f : d) : NULL;
+        }
+
+        if (ce_similar3(uf, f, d, similar_threshold_squared)
+            && !ce_similar3(u, f, d, similar_threshold_squared)
+            && !ce_similar(uf, db, similar_threshold_squared)) {
+            // Forward steep 2:1 slant.
+            bool flip = false;
+            float dist;
+            if (ce_similar(c, df, similar_threshold_squared)
+                && ce_higher(c, d, similar_threshold_squared, highest_r,
+                             highest_g, highest_b)) {
+                // Single pixel wide diagonal, don't flip.
+            }
+            else {
+                if (ce_higher(c, d, similar_threshold_squared, highest_r,
+                              highest_g, highest_b)) {
+                    flip = true;
+                }
+                if (ce_similar(b, d, similar_threshold_squared)
+                    && !ce_similar(c, df, similar_threshold_squared)
+                    && !ce_higher(c, d, similar_threshold_squared, highest_r,
+                                  highest_g, highest_b)) {
+                    flip = true;
+                }
+            }
+
+            if (flip) {
+                dist = lw
+                     - ce_line(x, y, pdx, pdy, 0.0f, -0.5f, -1.0f, 1.5f, -1.0f);
+            }
+            else {
+                dist = ce_line(x, y, pdx, pdy, 1.0f, -0.5f, 0.0f, 1.5f, 1.0f);
+            }
+
+            if (cleanup && !flip && ce_similar(c, db, similar_threshold_squared)
+                && !(ce_similar3(c, db, ddb, similar_threshold_squared)
+                     && !ce_similar3(c, db, dd, similar_threshold_squared)
+                     && !ce_similar(f, ddb, similar_threshold_squared))) {
+                float dist2 =
+                    ce_line(x, y, pdx, pdy, 1.0f, 0.0f, -1.0f, 2.0f, 1.0f);
+                dist = DP_min_float(dist, dist2);
+            }
+
+            dist -= half_lw;
+            return dist <= 0.0f ? (ce_cd(c, f) <= ce_cd(c, d) ? f : d) : NULL;
+        }
+    }
+
+    if (ce_similar(f, d, similar_threshold_squared)) {
+        // 45 degree diagonal.
+        bool flip = false;
+        float dist;
+        if (ce_similar(c, df, similar_threshold_squared)
+            && ce_higher(c, f, similar_threshold_squared, highest_r, highest_g,
+                         highest_b)) {
+            // Single pixel diagonal along neighbors, don't flip.
+            if (!ce_similar(c, dd, similar_threshold_squared)
+                && !ce_similar(c, ff, similar_threshold_squared)) {
+                // Line against triple color stripe edge case.
+                flip = true;
+            }
+        }
+        else {
+            if (ce_higher(c, f, similar_threshold_squared, highest_r, highest_g,
+                          highest_b)) {
+                flip = true;
+            }
+            if (!ce_similar(c, b, similar_threshold_squared)
+                && ce_similar4(b, f, d, u, similar_threshold_squared)) {
+                flip = true;
+            }
+        }
+
+        // Single pixel 2:1 slope, flip.
+        if (((ce_similar(f, db, similar_threshold_squared)
+              && ce_similar3(u, f, df, similar_threshold_squared))
+             || (ce_similar(uf, d, similar_threshold_squared)
+                 && ce_similar3(b, d, df, similar_threshold_squared)))
+            && !ce_similar(c, df, similar_threshold_squared)) {
+            flip = true;
+        }
+
+        if (flip) {
+            dist =
+                lw - ce_line(x, y, pdx, pdy, 1.0f, -1.0f, -1.0f, 1.0f, -1.0f);
+        }
+        else {
+            dist = ce_line(x, y, pdx, pdy, 1.0f, 0.0f, 0.0f, 1.0f, 1.0f);
+        }
+
+        if (slope && cleanup) {
+            bool clean_shallow =
+                !flip && ce_similar3(c, uf, uff, similar_threshold_squared)
+                && !ce_similar3(c, uf, ff, similar_threshold_squared)
+                && !ce_similar(d, uff, similar_threshold_squared);
+            if (clean_shallow) {
+                float dist2 =
+                    ce_line(x, y, pdx, pdy, 1.5f, 0.0f, -0.5f, 1.0f, 1.0f);
+                dist = DP_max_float(dist, dist2);
+            }
+
+            bool clean_steep =
+                !flip && ce_similar3(ddb, db, c, similar_threshold_squared)
+                && !ce_similar3(dd, db, c, similar_threshold_squared)
+                && !ce_similar(ddb, f, similar_threshold_squared);
+            if (clean_steep) {
+                float dist2 =
+                    ce_line(x, y, pdx, pdy, 1.0f, -0.5f, 0.0f, 1.5f, 1.0f);
+                dist = DP_max_float(dist, dist2);
+            }
+        }
+
+        dist -= half_lw;
+        return dist <= 0.0f ? (ce_cd(c, f) <= ce_cd(c, d) ? f : d) : NULL;
+    }
+
+    if (slope) {
+        if (ce_similar3(ff, df, d, similar_threshold_squared)
+            && !ce_similar3(ff, df, c, similar_threshold_squared)
+            && !ce_similar(uff, d, similar_threshold_squared)) {
+            // Far corner of shallow slant.
+            bool flip = false;
+            float dist;
+            if (ce_similar(f, dff, similar_threshold_squared)
+                && ce_higher(f, ff, similar_threshold_squared, highest_r,
+                             highest_g, highest_b)) {
+                // Single pixel wide diagonal, don't flip.
+            }
+            else {
+                if (ce_higher(f, ff, similar_threshold_squared, highest_r,
+                              highest_g, highest_b)) {
+                    flip = true;
+                }
+                if (ce_similar(uf, ff, similar_threshold_squared)
+                    && !ce_similar(f, dff, similar_threshold_squared)
+                    && !ce_higher(f, uf, similar_threshold_squared, highest_r,
+                                  highest_g, highest_b)) {
+                    flip = true;
+                }
+            }
+
+            if (flip) {
+                dist = lw
+                     - ce_line(x, y, pdx, pdy, 2.5f, -1.0f, 0.5f, 0.0f, -1.0f);
+            }
+            else {
+                dist = ce_line(x, y, pdx, pdy, 2.5f, 0.0f, 0.5f, 1.0f, 1.0f);
+            }
+
+            dist -= half_lw;
+            return dist <= 0.0f ? (ce_cd(f, ff) <= ce_cd(f, df) ? ff : df)
+                                : NULL;
+        }
+
+        if (ce_similar3(f, df, dd, similar_threshold_squared)
+            && !ce_similar3(c, df, dd, similar_threshold_squared)
+            && !ce_similar(f, ddb, similar_threshold_squared)) {
+            // Far corner of steep slant.
+            bool flip = false;
+            float dist;
+            if (ce_similar(d, ddf, similar_threshold_squared)
+                && ce_higher(d, dd, similar_threshold_squared, highest_r,
+                             highest_g, highest_b)) {
+                // Single pixel wide diagonal, don't flip.
+            }
+            else {
+                if (ce_higher(d, dd, similar_threshold_squared, highest_r,
+                              highest_g, highest_b)) {
+                    flip = true;
+                }
+                if (ce_similar(db, dd, similar_threshold_squared)
+                    && !ce_similar(d, ddf, similar_threshold_squared)
+                    && !ce_higher(d, dd, similar_threshold_squared, highest_r,
+                                  highest_g, highest_b)) {
+                    flip = true;
+                }
+            }
+
+            if (flip) {
+                dist = lw
+                     - ce_line(x, y, pdx, pdy, 0.0f, 0.5f, -1.0f, 2.5f, -1.0f);
+            }
+            else {
+                dist = ce_line(x, y, pdx, pdy, 1.0f, 0.5f, 0.0f, 2.5f, 1.0f);
+            }
+
+            dist -= half_lw;
+            return dist <= 0.0f ? (ce_cd(d, df) <= ce_cd(d, dd) ? df : dd)
+                                : NULL;
+        }
+    }
+
+    return NULL;
+}
+
+enum DP_CeNeighbor {
+    DP_CE_UUB,
+    DP_CE_UU,
+    DP_CE_UUF,
+    DP_CE_UBB,
+    DP_CE_UB,
+    DP_CE_U,
+    DP_CE_UF,
+    DP_CE_UFF,
+    DP_CE_BB,
+    DP_CE_B,
+    DP_CE_C,
+    DP_CE_F,
+    DP_CE_FF,
+    DP_CE_DBB,
+    DP_CE_DB,
+    DP_CE_D,
+    DP_CE_DF,
+    DP_CE_DFF,
+    DP_CE_DDB,
+    DP_CE_DD,
+    DP_CE_DDF,
+    DP_CE_COUNT
+};
+
+static uint32_t fetch_transformed_pixel_clean_edge(
+    int width, int height, const DP_Pixel8 *pixels, double px, double py,
+    DP_Pixel8 (*get_pixel)(int, int, const DP_Pixel8 *, int, int),
+    DP_ImageTransformOptionsCleanEdge opts)
+{
+    double gx = px + 0.5;
+    double gy = py + 0.5;
+    double fx = floor(gx);
+    double fy = floor(gy);
+    int cx = DP_double_to_int(fx);
+    int cy = DP_double_to_int(fy);
+    float local_x = DP_double_to_float(gx - fx);
+    float local_y = DP_double_to_float(gy - fy);
+
+    int dx = local_x >= 0.5f ? 1 : -1;
+    int dy = local_y >= 0.5f ? 1 : -1;
+    float pdx = DP_int_to_float(dx);
+    float pdy = DP_int_to_float(dy);
+
+    // Neighbor pixels. Up, down, forward and back relative to quadrant of
+    // current location within pixel.
+    const int offsets[DP_CE_COUNT][2] = {
+        {-1, -2}, // uub
+        {0, -2},  // uu
+        {1, -2},  // uuf
+
+        // The original code seems to have a typo ubb as {-2, -2}, but that
+        // would be uubb, so I corrected it to use -1 for the up direction.
+        // The results still look correct, so this seems right enough.
+        {-2, -1}, // ubb
+        {-1, -1}, // ub
+        {0, -1},  // u
+        {1, -1},  // uf
+        {2, -1},  // uff
+
+        {-2, 0}, // bb
+        {-1, 0}, // b
+        {0, 0},  // c
+        {1, 0},  // f
+        {2, 0},  // ff
+
+        {-2, 1}, // dbb
+        {-1, 1}, // db
+        {0, 1},  // d
+        {1, 1},  // df
+        {2, 1},  // dff
+
+        {-1, 2}, // ddb
+        {0, 2},  // dd
+        {1, 2},  // ddf
+    };
+
+    DP_Pixel8 raw[DP_CE_COUNT];
+    bool flat = true;
+    for (int i = 0; i < DP_CE_COUNT; ++i) {
+        raw[i] = get_pixel(width, height, pixels, cx + offsets[i][0] * dx,
+                           cy + offsets[i][1] * dy);
+        if (flat) {
+            flat = raw[i].color == raw[DP_CE_C].color;
+        }
+    }
+
+    // No point in bothering with any of this if the colors are all the same.
+    if (flat) {
+        return raw[DP_CE_C].color;
+    }
+
+    DP_CePixel p[DP_CE_COUNT];
+    for (int i = 0; i < DP_CE_COUNT; ++i) {
+        p[i].raw = raw[i].color;
+        p[i].u = DP_pixel_float_unpremultiply(DP_pixel8_to_float(raw[i]));
+    }
+
+    // Corner, back and up slices, slices from neighbor pixels will only ever
+    // reach these 3 quadrants.
+    DP_CeSlice c_slice = {
+        .ub = &p[DP_CE_UB],
+        .u = &p[DP_CE_U],
+        .uf = &p[DP_CE_UF],
+        .uff = &p[DP_CE_UFF],
+        .b = &p[DP_CE_B],
+        .c = &p[DP_CE_C],
+        .f = &p[DP_CE_F],
+        .ff = &p[DP_CE_FF],
+        .db = &p[DP_CE_DB],
+        .d = &p[DP_CE_D],
+        .df = &p[DP_CE_DF],
+        .dff = &p[DP_CE_DFF],
+        .ddb = &p[DP_CE_DDB],
+        .dd = &p[DP_CE_DD],
+        .ddf = &p[DP_CE_DDF],
+    };
+
+    DP_CeSlice b_slice = {
+        .ub = &p[DP_CE_UF],
+        .u = &p[DP_CE_U],
+        .uf = &p[DP_CE_UB],
+        .uff = &p[DP_CE_UBB],
+        .b = &p[DP_CE_F],
+        .c = &p[DP_CE_C],
+        .f = &p[DP_CE_B],
+        .ff = &p[DP_CE_BB],
+        .db = &p[DP_CE_DF],
+        .d = &p[DP_CE_D],
+        .df = &p[DP_CE_DB],
+        .dff = &p[DP_CE_DBB],
+        .ddb = &p[DP_CE_DDF],
+        .dd = &p[DP_CE_DD],
+        .ddf = &p[DP_CE_DDB],
+    };
+
+    DP_CeSlice u_slice = {
+        .ub = &p[DP_CE_DB],
+        .u = &p[DP_CE_D],
+        .uf = &p[DP_CE_DF],
+        .uff = &p[DP_CE_DFF],
+        .b = &p[DP_CE_B],
+        .c = &p[DP_CE_C],
+        .f = &p[DP_CE_F],
+        .ff = &p[DP_CE_FF],
+        .db = &p[DP_CE_UB],
+        .d = &p[DP_CE_U],
+        .df = &p[DP_CE_UF],
+        .dff = &p[DP_CE_UFF],
+        .ddb = &p[DP_CE_UUB],
+        .dd = &p[DP_CE_UU],
+        .ddf = &p[DP_CE_UUF],
+    };
+
+    float similar_threshold_squared = DP_square_float(opts.similar_threshold);
+    const DP_CePixel *result = &p[DP_CE_C];
+    const DP_CePixel *s;
+
+    s = ce_slice(local_x, local_y, 1.0f, 1.0f, pdx, pdy, &c_slice,
+                 similar_threshold_squared, opts.highest_r, opts.highest_g,
+                 opts.highest_b, opts.line_width, opts.slope, opts.cleanup);
+    if (s) {
+        result = s;
+    }
+
+    s = ce_slice(local_x, local_y, -1.0f, 1.0f, pdx, pdy, &b_slice,
+                 similar_threshold_squared, opts.highest_r, opts.highest_g,
+                 opts.highest_b, opts.line_width, opts.slope, opts.cleanup);
+    if (s) {
+        result = s;
+    }
+
+    s = ce_slice(local_x, local_y, 1.0f, -1.0f, pdx, pdy, &u_slice,
+                 similar_threshold_squared, opts.highest_r, opts.highest_g,
+                 opts.highest_b, opts.line_width, opts.slope, opts.cleanup);
+    if (s) {
+        result = s;
+    }
+
+    return result->raw;
+}
+
+// SPDX-SnippetEnd
+
+
 static uint32_t fetch_transformed_pixel(
     DP_ImageTransformOptions opts, int width, int height,
     const DP_Pixel8 *pixels, double px, double py,
@@ -246,6 +842,9 @@ static uint32_t fetch_transformed_pixel(
     case DP_MSG_TRANSFORM_REGION_MODE_BINARY:
         return fetch_transformed_pixel_binary(width, height, pixels, px, py,
                                               get_pixel, opts.binary);
+    case DP_MSG_TRANSFORM_REGION_MODE_CLEAN_EDGE:
+        return fetch_transformed_pixel_clean_edge(width, height, pixels, px, py,
+                                                  get_pixel, opts.clean_edge);
     default:
         return fetch_transformed_pixel_bilinear(width, height, pixels, px, py,
                                                 get_pixel);
@@ -280,6 +879,10 @@ DP_ImageTransformOptions DP_image_transform_options_default(int interpolation)
     case DP_MSG_TRANSFORM_REGION_MODE_BINARY:
         opts.interpolation = DP_MSG_TRANSFORM_REGION_MODE_BINARY;
         opts.binary = DP_image_transform_options_binary_default();
+        break;
+    case DP_MSG_TRANSFORM_REGION_MODE_CLEAN_EDGE:
+        opts.interpolation = DP_MSG_TRANSFORM_REGION_MODE_CLEAN_EDGE;
+        opts.clean_edge = DP_image_transform_options_clean_edge_default();
         break;
     default:
         opts.interpolation = DP_MSG_TRANSFORM_REGION_MODE_BILINEAR;
@@ -358,6 +961,7 @@ static uint8_t get_span_opacity(int interpolation, int coverage)
     switch (interpolation) {
     case DP_MSG_TRANSFORM_REGION_MODE_NEAREST:
     case DP_MSG_TRANSFORM_REGION_MODE_BINARY:
+    case DP_MSG_TRANSFORM_REGION_MODE_CLEAN_EDGE:
         return coverage < 128 ? 0u : 255u;
     default:
         return DP_int_to_uint8(CLAMP(coverage, 0, 255));

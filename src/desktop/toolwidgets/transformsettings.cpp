@@ -98,6 +98,7 @@ void TransformSettings::pushSettings()
 {
 	controller()->setTransformParams({
 		qreal(m_binaryThresholdSlider->value()) / 100.0,
+		qreal(m_cleanEdgeLineWidthSlider->value()),
 		m_interpolationCombo->currentData().toInt(),
 		m_previewGroup->checkedId() != 0,
 	});
@@ -366,9 +367,16 @@ QWidget *TransformSettings::createUiWidget(QWidget *parent)
 
 	m_interpolationCombo = new QComboBox;
 	m_interpolationCombo->addItem(
+		//: The name of an image scaling algorithm, nearest-neighbor.
 		tr("Nearest"), int(DP_MSG_TRANSFORM_REGION_MODE_NEAREST));
 	m_interpolationCombo->addItem(
+		//: The name of an image scaling algorithm, bilinear scaling.
 		tr("Binary"), int(DP_MSG_TRANSFORM_REGION_MODE_BINARY));
+	m_interpolationCombo->addItem(
+		//: The name of an image scaling algorithm, for pixel art artwork.
+		//: CleanEdge is a name, consider leaving that in English.
+		tr("CleanEdge Pixel Art"),
+		int(DP_MSG_TRANSFORM_REGION_MODE_CLEAN_EDGE));
 	m_interpolationCombo->addItem(
 		tr("Bilinear"), int(DP_MSG_TRANSFORM_REGION_MODE_BILINEAR));
 	m_interpolationCombo->setCurrentIndex(m_interpolationCombo->count() - 1);
@@ -395,6 +403,18 @@ QWidget *TransformSettings::createUiWidget(QWidget *parent)
 	connect(
 		m_binaryThresholdSlider,
 		QOverload<int>::of(&KisSliderSpinBox::valueChanged), this,
+		&TransformSettings::pushSettings);
+
+	m_cleanEdgeLineWidthSlider = new KisDoubleSliderSpinBox;
+	m_cleanEdgeLineWidthSlider->setRange(0.0, 2.0, 2);
+	m_cleanEdgeLineWidthSlider->setValue(1.0);
+	m_cleanEdgeLineWidthSlider->setPrefix(tr("Line width: "));
+	m_cleanEdgeLineWidthSlider->setSuffix(strings::px());
+	m_cleanEdgeLineWidthSlider->hide();
+	layout->addRow(m_cleanEdgeLineWidthSlider);
+	connect(
+		m_cleanEdgeLineWidthSlider,
+		QOverload<double>::of(&KisDoubleSliderSpinBox::valueChanged), this,
 		&TransformSettings::pushSettings);
 
 	m_opacitySlider = new KisSliderSpinBox;
@@ -594,10 +614,16 @@ void TransformSettings::updateInterpolationSettings()
 {
 	switch(m_interpolationCombo->currentData().toInt()) {
 	case DP_MSG_TRANSFORM_REGION_MODE_BINARY:
+		m_cleanEdgeLineWidthSlider->hide();
 		m_binaryThresholdSlider->show();
+		break;
+	case DP_MSG_TRANSFORM_REGION_MODE_CLEAN_EDGE:
+		m_binaryThresholdSlider->hide();
+		m_cleanEdgeLineWidthSlider->show();
 		break;
 	default:
 		m_binaryThresholdSlider->hide();
+		m_cleanEdgeLineWidthSlider->hide();
 		break;
 	}
 }

@@ -24,6 +24,7 @@ Unreleased Version 2.3.2-pre
  * Fix: Allow transforming and clearing selected layers even if they're not visible in the current animation frame.
  * Feature: A crop tool. Aside from cropping the canvas, it also lets you select (similar to GIMP's rectangle select tool), crop the active layers, export a cropped image, play the animation on the cropped area and make a timelapse of it. Thanks Bluestrings, Meiren and Tyson Tan for suggesting.
  * Feature: Add threshold setting for binary transform option. You can effectively adjust the line thickness this way.
+ * Feature: Add torcado's CleanEdge as a transform option. It is well-suited for pixel art and one-pixel thick lines. Thanks ramskulls for suggesting.
 
 2026-10-21 Version 2.3.1
  * Fix: Make dock tab icons show up properly on Qt 6.11, they could end up blank there.

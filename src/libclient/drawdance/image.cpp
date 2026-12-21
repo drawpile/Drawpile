@@ -132,6 +132,9 @@ DP_ImageTransformOptions toImageTransformOptions(const TransformParams &params)
 	case DP_MSG_TRANSFORM_REGION_MODE_BINARY:
 		opts.params.binary.threshold = params.binaryThreshold;
 		break;
+	case DP_MSG_TRANSFORM_REGION_MODE_CLEAN_EDGE:
+		opts.params.clean_edge.line_width = float(params.cleanEdgeLineWidth);
+		break;
 	default:
 		break;
 	}

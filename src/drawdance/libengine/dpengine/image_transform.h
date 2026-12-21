@@ -35,11 +35,45 @@ typedef struct DP_ImageTransformOptionsBinary {
 
 DP_ImageTransformOptionsBinary DP_image_transform_options_binary_default(void);
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SDPX—SnippetName: CleanEdge pixel art transform algorithm by torcado
+// SPDX-SnippetCopyrightText: Copyright (c) 2022 torcado
+// SPDX-SnippetComment: Ported from cleanEdge-shadertoy.glsl
+
+typedef struct DP_ImageTransformOptionsCleanEdge {
+    // Enables 2:1 slopes, otherwise only uses 45 degree slopes.
+    bool slope;
+    // Cleans up small detail slope transitions if slop is enabled. If only
+    // using for rotation, cleanup has negligable effect and should be disabled
+    // for speed.
+    bool cleanup;
+    // How close two colors should be to be considered "similar". Can group
+    // shapes of visually similar colors, but creates some artifacting and
+    // should be kept as low as possible.
+    float similar_threshold;
+    // The color with the highest priority. Other colors will be tested based on
+    // distance to this color to determine which colors take priority for
+    // overlaps.
+    float highest_r;
+    float highest_g;
+    float highest_b;
+    // Not documented in the original code, but it's how thick pixel lines are
+    // considered to be.
+    float line_width;
+} DP_ImageTransformOptionsCleanEdge;
+
+DP_ImageTransformOptionsCleanEdge
+DP_image_transform_options_clean_edge_default(void);
+
+// SPDX-SnippetEnd
+
 typedef struct DP_ImageTransformOptions {
     int interpolation;
     union {
         int dummy;
         DP_ImageTransformOptionsBinary binary;
+        DP_ImageTransformOptionsCleanEdge clean_edge;
     } DP_ANONYMOUS(params);
 } DP_ImageTransformOptions;
 

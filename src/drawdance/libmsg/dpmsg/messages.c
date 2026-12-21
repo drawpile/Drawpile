@@ -10211,6 +10211,8 @@ const char *DP_msg_transform_region_mode_variant_name(unsigned int value)
         return "Bilinear";
     case DP_MSG_TRANSFORM_REGION_MODE_BINARY:
         return "Binary";
+    case DP_MSG_TRANSFORM_REGION_MODE_CLEAN_EDGE:
+        return "CleanEdge";
     default:
         return NULL;
     }

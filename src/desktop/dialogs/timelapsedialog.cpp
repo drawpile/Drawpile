@@ -474,14 +474,14 @@ TimelapseDialog::TimelapseDialog(
 		//: The name of an image scaling algorithm, bicubic scaling.
 		{tr("Bicubic", "interpolation"),
 		 int(DP_IMAGE_SCALE_INTERPOLATION_BICUBIC)},
-		//: The name of an image scaling algorithm, bilinear scaling.
-		{tr("Bilinear", "interpolation"),
+		{QCoreApplication::translate("tools::TransformSettings", "Bilinear"),
 		 int(DP_IMAGE_SCALE_INTERPOLATION_BILINEAR)},
-		//: The name of an image scaling algorithm, for binary artwork.
-		{tr("Binary", "interpolation"),
+		{QCoreApplication::translate("tools::TransformSettings", "Binary"),
 		 int(DP_MSG_TRANSFORM_REGION_MODE_BINARY)},
-		//: The name of an image scaling algorithm, nearest-neighbor.
-		{tr("Nearest", "interpolation"),
+		{QCoreApplication::translate(
+			 "tools::TransformSettings", "CleanEdge Pixel Art"),
+		 int(DP_MSG_TRANSFORM_REGION_MODE_CLEAN_EDGE)},
+		{QCoreApplication::translate("tools::TransformSettings", "Nearest"),
 		 int(DP_IMAGE_SCALE_INTERPOLATION_NEAREST)},
 	};
 

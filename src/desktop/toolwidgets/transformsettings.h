@@ -4,6 +4,7 @@
 #include "desktop/toolwidgets/toolsettings.h"
 
 class BlendModeManager;
+class KisDoubleSliderSpinBox;
 class KisSliderSpinBox;
 class QAction;
 class QButtonGroup;
@@ -123,6 +124,7 @@ private:
 	widgets::GroupedToolButton *m_centerButton = nullptr;
 	QComboBox *m_interpolationCombo = nullptr;
 	KisSliderSpinBox *m_binaryThresholdSlider = nullptr;
+	KisDoubleSliderSpinBox *m_cleanEdgeLineWidthSlider = nullptr;
 	KisSliderSpinBox *m_opacitySlider = nullptr;
 	QPushButton *m_applyButton = nullptr;
 	QPushButton *m_cancelButton = nullptr;
