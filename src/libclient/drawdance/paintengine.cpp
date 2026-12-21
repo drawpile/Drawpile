@@ -358,7 +358,8 @@ void PaintEngine::clearCutPreview()
 
 void PaintEngine::previewTransform(
 	int id, int layerId, int blendMode, qreal opacity, int x, int y,
-	const QImage &img, const QPolygon &dstPolygon, int interpolation)
+	const QImage &img, const QPolygon &dstPolygon,
+	const TransformParams &params)
 {
 	if(id >= 0 && id < DP_PREVIEW_TRANSFORM_COUNT) {
 		QPoint p1 = dstPolygon.point(0);
@@ -367,10 +368,11 @@ void PaintEngine::previewTransform(
 		QPoint p4 = dstPolygon.point(3);
 		DP_Quad dstQuad = DP_quad_make(
 			p1.x(), p1.y(), p2.x(), p2.y(), p3.x(), p3.y(), p4.x(), p4.y());
+		DP_ImageTransformOptions opts = toImageTransformOptions(params);
 		DP_paint_engine_preview_transform(
 			m_data, id, layerId, blendMode,
 			DP_channel_float_to_15(qBound(0.0, opacity, 1.0)), x, y,
-			img.width(), img.height(), &dstQuad, interpolation,
+			img.width(), img.height(), &dstQuad, &opts,
 			getTransformPreviewPixels, disposeTransformPreviewPixels,
 			new QImage{img});
 	} else {

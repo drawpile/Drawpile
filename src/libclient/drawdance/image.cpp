@@ -2,9 +2,12 @@
 extern "C" {
 #include <dpcommon/geom.h>
 #include <dpengine/image.h>
+#include <dpengine/image_transform.h>
+#include <dpmsg/message.h>
 }
 #include "libclient/drawdance/global.h"
 #include "libclient/drawdance/image.h"
+#include "libclient/utils/transformparams.h"
 
 static void cleanupImage(void *user)
 {
@@ -81,8 +84,8 @@ QColor sampleColorAt(
 }
 
 QImage transformImage(
-	const QImage &source, const QPolygon &dstQuad, int interpolation,
-	bool checkBounds, QPoint *outOffset)
+	const QImage &source, const QPolygon &dstQuad,
+	const TransformParams &params, bool checkBounds, QPoint *outOffset)
 {
 	if(source.isNull()) {
 		DP_error_set("Source image is null");
@@ -92,12 +95,12 @@ QImage transformImage(
 			dstQuad.point(0).x(), dstQuad.point(0).y(), dstQuad.point(1).x(),
 			dstQuad.point(1).y(), dstQuad.point(2).x(), dstQuad.point(2).y(),
 			dstQuad.point(3).x(), dstQuad.point(3).y());
+		DP_ImageTransformOptions opts = toImageTransformOptions(params);
 		int offsetX, offsetY;
 		DP_Image *img = DP_image_transform_pixels(
 			source.width(), source.height(),
 			reinterpret_cast<const DP_Pixel8 *>(source.constBits()),
-			drawContext.get(), &quad, interpolation, checkBounds, &offsetX,
-			&offsetY);
+			drawContext.get(), &quad, &opts, checkBounds, &offsetX, &offsetY);
 		if(img && outOffset) {
 			outOffset->setX(offsetX);
 			outOffset->setY(offsetY);
@@ -118,6 +121,21 @@ QSize thumbnailDimensions(const QSize &size, const QSize &maxSize)
 			&width, &height);
 		return QSize(width, height);
 	}
+}
+
+DP_ImageTransformOptions toImageTransformOptions(const TransformParams &params)
+{
+	int interpolation = params.interpolation;
+	DP_ImageTransformOptions opts =
+		DP_image_transform_options_default(interpolation);
+	switch(interpolation) {
+	case DP_MSG_TRANSFORM_REGION_MODE_BINARY:
+		opts.params.binary.threshold = params.binaryThreshold;
+		break;
+	default:
+		break;
+	}
+	return opts;
 }
 
 }

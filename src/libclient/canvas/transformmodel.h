@@ -4,6 +4,7 @@
 #include "libclient/drawdance/liquify.h"
 #include "libclient/drawdance/liquifyworker.h"
 #include "libclient/net/message.h"
+#include "libclient/utils/transformparams.h"
 #include "libclient/utils/transformquad.h"
 #include <QHash>
 #include <QImage>
@@ -11,8 +12,6 @@
 #include <QSet>
 #include <QVector>
 #include <functional>
-
-class KisLiquifyTransformWorker;
 
 namespace drawdance {
 class CanvasState;
@@ -95,8 +94,8 @@ public:
 	void applyOffset(int x, int y);
 
 	QVector<net::Message> applyActiveTransform(
-		uint8_t contextId, int layerId, int interpolation, bool stamp,
-		bool *outMovedSelection = nullptr);
+		uint8_t contextId, int layerId, const TransformParams &params,
+		bool stamp, bool *outMovedSelection = nullptr);
 
 	void copyTransform(int handleMode, bool constrain, bool center);
 	void copyLiquify();
@@ -106,7 +105,7 @@ public:
 
 	void endActiveTransform(bool applied);
 
-	int getEffectiveInterpolation(int interpolation) const;
+	TransformParams getEffectiveTransformParams(TransformParams params) const;
 
 	int getSingleLayerMoveId(int layerId) const;
 
@@ -123,7 +122,7 @@ signals:
 
 private:
 	QVector<net::Message> applyFromCanvas(
-		uint8_t contextId, int layerId, int interpolation,
+		uint8_t contextId, int layerId, const TransformParams &params,
 		bool *outMovedSelection);
 
 	void applyMoveRect(
@@ -136,14 +135,14 @@ private:
 		int sourceId, int srcX, int srcY, int srcW, int srcH, int dstTopLeftX,
 		int dstTopLeftY, int dstTopRightX, int dstTopRightY,
 		int dstBottomRightX, int dstBottomRightY, int dstBottomLeftX,
-		int dstBottomLeftY, int interpolation, const QImage &mask,
+		int dstBottomLeftY, const TransformParams &params, const QImage &mask,
 		bool needsCutAndPaste) const;
 
 	void applyTransformRegionSelection(
 		QVector<net::Message> &msgs, unsigned int contextId, int srcX, int srcY,
 		int srcW, int srcH, int dstTopLeftX, int dstTopLeftY, int dstTopRightX,
 		int dstTopRightY, int dstBottomRightX, int dstBottomRightY,
-		int dstBottomLeftX, int dstBottomLeftY, int interpolation,
+		int dstBottomLeftX, int dstBottomLeftY, const TransformParams &params,
 		bool sizeOutOfBounds) const;
 
 	bool isDstQuadBoundingRectAreaSizeOutOfBounds() const;
@@ -153,8 +152,8 @@ private:
 		int srcX, int srcY, int srcW, int srcH, const QImage &mask) const;
 
 	QVector<net::Message> applyFloating(
-		uint8_t contextId, int layerId, int interpolation, bool stamp,
-		bool *outMovedSelection);
+		uint8_t contextId, int layerId, const TransformParams &params,
+		bool stamp, bool *outMovedSelection);
 
 	QVector<net::Message>
 	applyLiquify(uint8_t contextId, int layerId, int interpolation, bool stamp);

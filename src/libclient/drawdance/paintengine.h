@@ -12,6 +12,7 @@ extern "C" {
 class QColor;
 struct DP_PaintEngine;
 struct DP_ProjectWorker;
+struct TransformParams;
 
 namespace drawdance {
 
@@ -129,7 +130,8 @@ public:
 	void clearCutPreview();
 	void previewTransform(
 		int id, int layerId, int blendMode, qreal opacity, int x, int y,
-		const QImage &img, const QPolygon &dstPolygon, int interpolation);
+		const QImage &img, const QPolygon &dstPolygon,
+		const TransformParams &params);
 	void clearTransformPreview(int id);
 	void clearAllTransformPreviews();
 	void previewDabs(int layerId, int count, const net::Message *msgs);

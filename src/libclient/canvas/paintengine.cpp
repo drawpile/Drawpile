@@ -756,10 +756,11 @@ void PaintEngine::clearCutPreview()
 
 void PaintEngine::previewTransform(
 	int id, int layerId, int blendMode, qreal opacity, int x, int y,
-	const QImage &img, const QPolygon &dstPolygon, int interpolation)
+	const QImage &img, const QPolygon &dstPolygon,
+	const TransformParams &params)
 {
 	m_paintEngine.previewTransform(
-		id, layerId, blendMode, opacity, x, y, img, dstPolygon, interpolation);
+		id, layerId, blendMode, opacity, x, y, img, dstPolygon, params);
 }
 
 void PaintEngine::clearTransformPreview(int id)

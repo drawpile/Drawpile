@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #ifndef DRAWDANCE_IMAGE_H
 #define DRAWDANCE_IMAGE_H
+extern "C" {
+#include <dpengine/image_transform.h>
+}
 #include <QImage>
 
-typedef struct DP_Image DP_Image;
-typedef union DP_Pixel8 DP_Pixel8;
+struct DP_Image;
+union DP_Pixel8;
+struct TransformParams;
 
 namespace drawdance {
 
@@ -17,10 +21,13 @@ QColor sampleColorAt(
 	bool opaque, int &lastDiameter);
 
 QImage transformImage(
-	const QImage &source, const QPolygon &dstQuad, int interpolation,
-	bool checkBounds, QPoint *outOffset = nullptr);
+	const QImage &source, const QPolygon &dstQuad,
+	const TransformParams &params, bool checkBounds,
+	QPoint *outOffset = nullptr);
 
 QSize thumbnailDimensions(const QSize &size, const QSize &maxSize);
+
+DP_ImageTransformOptions toImageTransformOptions(const TransformParams &params);
 
 }
 

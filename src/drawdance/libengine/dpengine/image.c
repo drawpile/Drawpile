@@ -326,11 +326,14 @@ DP_Image *DP_image_new_subimage(DP_Image *img, int x, int y, int width,
 DP_Image *DP_image_transform_pixels(int src_width, int src_height,
                                     const DP_Pixel8 *src_pixels,
                                     DP_DrawContext *dc, const DP_Quad *dst_quad,
-                                    int interpolation, bool check_bounds,
-                                    int *out_offset_x, int *out_offset_y)
+                                    const DP_ImageTransformOptions *opts,
+                                    bool check_bounds, int *out_offset_x,
+                                    int *out_offset_y)
 {
     DP_ASSERT(src_pixels);
     DP_ASSERT(dst_quad);
+    DP_ASSERT(opts);
+
     DP_Quad src_quad =
         DP_quad_make(0, 0, src_width, 0, src_width, src_height, 0, src_height);
 
@@ -360,7 +363,7 @@ DP_Image *DP_image_transform_pixels(int src_width, int src_height,
 
     DP_Image *dst_img = DP_image_new(dst_width, dst_height);
     if (!DP_image_transform_draw(src_width, src_height, src_pixels, dc, dst_img,
-                                 mtf.tf, interpolation)) {
+                                 mtf.tf, *opts)) {
         DP_image_free(dst_img);
         return NULL;
     }
@@ -375,14 +378,16 @@ DP_Image *DP_image_transform_pixels(int src_width, int src_height,
 }
 
 DP_Image *DP_image_transform(DP_Image *img, DP_DrawContext *dc,
-                             const DP_Quad *dst_quad, int interpolation,
+                             const DP_Quad *dst_quad,
+                             const DP_ImageTransformOptions *opts,
                              int *out_offset_x, int *out_offset_y)
 {
     DP_ASSERT(img);
     DP_ASSERT(dst_quad);
-    return DP_image_transform_pixels(
-        DP_image_width(img), DP_image_height(img), DP_image_pixels(img), dc,
-        dst_quad, interpolation, true, out_offset_x, out_offset_y);
+    DP_ASSERT(opts);
+    return DP_image_transform_pixels(DP_image_width(img), DP_image_height(img),
+                                     DP_image_pixels(img), dc, dst_quad, opts,
+                                     true, out_offset_x, out_offset_y);
 }
 
 void DP_image_thumbnail_dimensions(int width, int height, int max_width,
@@ -716,8 +721,9 @@ DP_Image *DP_image_scale_pixels(int src_width, int src_height,
             DP_int_to_double(width) / DP_int_to_double(src_width),
             DP_int_to_double(height) / DP_int_to_double(src_height));
         DP_Image *result = DP_image_new(width, height);
-        if (DP_image_transform_draw(src_width, src_height, src_pixels, dc,
-                                    result, tf, interpolation)) {
+        if (DP_image_transform_draw(
+                src_width, src_height, src_pixels, dc, result, tf,
+                DP_image_transform_options_default(interpolation))) {
             return result;
         }
         else {

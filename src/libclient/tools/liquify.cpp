@@ -6,6 +6,7 @@
 #include "libclient/net/client.h"
 #include "libclient/tools/toolcontroller.h"
 #include "libclient/utils/cursors.h"
+#include "libclient/utils/transformparams.h"
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QTransform>
@@ -450,9 +451,10 @@ bool LiquifyTool::apply(bool stamp)
 		}
 
 		net::Client *client = m_owner.client();
+		TransformParams params;
+		params.interpolation = m_owner.liquifyInterpolation();
 		net::MessageList msgs = transform->applyActiveTransform(
-			client->myId(), m_owner.activeLayer(),
-			m_owner.liquifyInterpolation(), stamp);
+			client->myId(), m_owner.activeLayer(), params, stamp);
 
 		int count = msgs.size();
 		bool haveMessages = count != 0;

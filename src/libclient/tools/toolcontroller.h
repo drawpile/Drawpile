@@ -5,6 +5,7 @@
 #include "libclient/canvas/acl.h"
 #include "libclient/tools/tool.h"
 #include "libclient/utils/kis_cubic_curve.h"
+#include "libclient/utils/transformparams.h"
 #include <QColor>
 #include <QObject>
 #include <QPainterPath>
@@ -186,8 +187,8 @@ public:
 
 	void setCancelDeselects(bool cancelDeselects);
 
-	void setTransformParams(bool accurate, int interpolation);
-	int transformInterpolation() const { return m_transformInterpolation; }
+	const TransformParams &transformParams() const { return m_transformParams; }
+	void setTransformParams(const TransformParams &params);
 
 	void setLiquifyParams(int interpolation);
 	int liquifyInterpolation() const { return m_liquifyInterpolation; }
@@ -431,12 +432,11 @@ private:
 	bool m_stabilizerUseBrushSampleCount;
 	bool m_stabilizerVelocityEnabled = false;
 
-	bool m_transformPreviewAccurate;
-	int m_transformInterpolation;
 	int m_liquifyInterpolation;
 	int m_transformPreviewIdsUsed;
 	Tool::BeginParams m_hotSwapParams;
 	SelectionParams m_selectionParams;
+	TransformParams m_transformParams;
 
 	QThreadPool m_threadPool;
 	QAtomicInt m_taskCount;

@@ -88,6 +88,7 @@ private:
 	void updateEnabledFrom(canvas::CanvasModel *canvas);
 	void updateHandles(int mode);
 	void showHandles();
+	void updateInterpolationSettings();
 
 	void updateConstrain(bool constrain);
 	void updateCenter(bool center);
@@ -112,7 +113,6 @@ private:
 	widgets::GroupedToolButton *m_fastButton = nullptr;
 	widgets::GroupedToolButton *m_accurateButton = nullptr;
 	widgets::GroupedToolButton *m_pseudoFastButton = nullptr;
-	QButtonGroup *m_interpolationGroup = nullptr;
 	widgets::GroupedToolButton *m_showHandlesButton = nullptr;
 	widgets::GroupedToolButton *m_scaleButton = nullptr;
 	widgets::GroupedToolButton *m_distortButton = nullptr;
@@ -121,6 +121,8 @@ private:
 	QComboBox *m_blendModeCombo = nullptr;
 	widgets::GroupedToolButton *m_constrainButton = nullptr;
 	widgets::GroupedToolButton *m_centerButton = nullptr;
+	QComboBox *m_interpolationCombo = nullptr;
+	KisSliderSpinBox *m_binaryThresholdSlider = nullptr;
 	KisSliderSpinBox *m_opacitySlider = nullptr;
 	QPushButton *m_applyButton = nullptr;
 	QPushButton *m_cancelButton = nullptr;

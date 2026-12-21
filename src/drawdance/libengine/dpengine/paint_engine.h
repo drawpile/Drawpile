@@ -85,7 +85,8 @@ typedef void (*DP_PaintEngineSelectionsChangedFn)(void *user,
 typedef void (*DP_PaintEngineCursorMovedFn)(void *user, unsigned int flags,
                                             unsigned int context_id,
                                             int layer_id, int x, int y);
-typedef void (*DP_PaintEngineViewStateSetFn)(void *user, const DP_ViewState *vs);
+typedef void (*DP_PaintEngineViewStateSetFn)(void *user,
+                                             const DP_ViewState *vs);
 typedef unsigned int (*DP_PaintEngineFilterMessageFn)(void *user,
                                                       DP_Message *msg);
 typedef void (*DP_PaintEnginePushMessageFn)(void *user, DP_Message *msg);
@@ -235,7 +236,8 @@ void DP_paint_engine_preview_cut(DP_PaintEngine *pe, int x, int y, int width,
 void DP_paint_engine_preview_transform(
     DP_PaintEngine *pe, int id, int layer_id, int blend_mode, uint16_t opacity,
     int x, int y, int width, int height, const DP_Quad *dst_quad,
-    int interpolation, DP_PreviewTransformGetPixelsFn get_pixels,
+    const DP_ImageTransformOptions *opts,
+    DP_PreviewTransformGetPixelsFn get_pixels,
     DP_PreviewTransformDisposePixelsFn dispose_pixels, void *user);
 
 void DP_paint_engine_preview_dabs_inc(DP_PaintEngine *pe, int layer_id,

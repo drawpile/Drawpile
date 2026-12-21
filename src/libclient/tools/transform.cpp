@@ -184,8 +184,8 @@ void TransformTool::finishMultipart()
 		net::Client *client = m_owner.client();
 		bool movedSelection = false;
 		net::MessageList msgs = transform->applyActiveTransform(
-			client->myId(), m_owner.activeLayer(),
-			m_owner.transformInterpolation(), false, &movedSelection);
+			client->myId(), m_owner.activeLayer(), m_owner.transformParams(),
+			false, &movedSelection);
 		allowed = checkAndSend(client, msgs);
 		if(allowed) {
 			endTransform(transform, !msgs.isEmpty() && movedSelection);
@@ -445,15 +445,16 @@ void TransformTool::stamp()
 			net::Client *client = m_owner.client();
 			net::MessageList msgs = transform->applyActiveTransform(
 				client->myId(), m_owner.activeLayer(),
-				m_owner.transformInterpolation(), true);
+				m_owner.transformParams(), true);
 			allowed = checkAndSend(client, msgs);
 		}
 	}
 
 	if(!allowed) {
-		emit m_owner.showMessageRequested(QCoreApplication::translate(
-			"tools::TransformSettings",
-			"You don't have permission to stamp selections."));
+		emit m_owner.showMessageRequested(
+			QCoreApplication::translate(
+				"tools::TransformSettings",
+				"You don't have permission to stamp selections."));
 	}
 }
 

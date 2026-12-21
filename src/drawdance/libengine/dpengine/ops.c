@@ -26,6 +26,7 @@
 #include "document_metadata.h"
 #include "draw_context.h"
 #include "image.h"
+#include "image_transform.h"
 #include "key_frame.h"
 #include "layer_content.h"
 #include "layer_group.h"
@@ -845,8 +846,10 @@ DP_CanvasState *DP_ops_transform_region(
         dst_img = src_img;
     }
     else {
-        dst_img = DP_image_transform(src_img, dc, dst_quad, interpolation,
-                                     &offset_x, &offset_y);
+        DP_ImageTransformOptions opts =
+            DP_image_transform_options_default(interpolation);
+        dst_img = DP_image_transform(src_img, dc, dst_quad, &opts, &offset_x,
+                                     &offset_y);
         if (!dst_img) {
             DP_free(src_img);
             return NULL;

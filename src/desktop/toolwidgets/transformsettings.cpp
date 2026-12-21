@@ -13,6 +13,7 @@
 #include "libclient/tools/toolproperties.h"
 #include "libclient/tools/transform.h"
 #include "libclient/utils/icons.h"
+#include "libclient/utils/strings.h"
 #include <QAction>
 #include <QButtonGroup>
 #include <QComboBox>
@@ -95,8 +96,12 @@ void TransformSettings::restoreToolSettings(const ToolProperties &cfg)
 
 void TransformSettings::pushSettings()
 {
-	controller()->setTransformParams(
-		m_previewGroup->checkedId() != 0, m_interpolationGroup->checkedId());
+	controller()->setTransformParams({
+		qreal(m_binaryThresholdSlider->value()) / 100.0,
+		m_interpolationCombo->currentData().toInt(),
+		m_previewGroup->checkedId() != 0,
+	});
+
 	TransformTool *tt = tool();
 	if(tt->mode() != tools::TransformTool::Mode::Move) {
 		tt->setMode(tools::TransformTool::Mode(m_handlesGroup->checkedId()));
@@ -250,57 +255,6 @@ QWidget *TransformSettings::createUiWidget(QWidget *parent)
 		QOverload<QAbstractButton *>::of(&QButtonGroup::buttonClicked), this,
 		&TransformSettings::pushSettings);
 
-	widgets::GroupedToolButton *nearestButton =
-		new widgets::GroupedToolButton(widgets::GroupedToolButton::GroupLeft);
-	nearestButton->setToolButtonStyle(Qt::ToolButtonTextOnly);
-	nearestButton->setText(tr("Nearest"));
-	nearestButton->setStatusTip(
-		tr("Nearest-neighbor interpolation, no smoothing"));
-	nearestButton->setToolTip(nearestButton->statusTip());
-	nearestButton->setCheckable(true);
-
-	widgets::GroupedToolButton *binaryButton =
-		new widgets::GroupedToolButton(widgets::GroupedToolButton::GroupCenter);
-	binaryButton->setToolButtonStyle(Qt::ToolButtonTextOnly);
-	binaryButton->setText(tr("Binary"));
-	binaryButton->setStatusTip(
-		tr("Smoothed interpolation while retaining hard edges"));
-	binaryButton->setToolTip(binaryButton->statusTip());
-	binaryButton->setCheckable(true);
-
-	widgets::GroupedToolButton *bilinearButton =
-		new widgets::GroupedToolButton(widgets::GroupedToolButton::GroupRight);
-	bilinearButton->setToolButtonStyle(Qt::ToolButtonTextOnly);
-	bilinearButton->setText(tr("Bilinear"));
-	bilinearButton->setStatusTip(tr("Smoothed interpolation"));
-	bilinearButton->setToolTip(bilinearButton->statusTip());
-	bilinearButton->setCheckable(true);
-	bilinearButton->setChecked(true);
-
-	QHBoxLayout *interpolationLayout = new QHBoxLayout;
-	interpolationLayout->setContentsMargins(0, 0, 0, 0);
-	interpolationLayout->setSpacing(0);
-	interpolationLayout->addWidget(nearestButton);
-	interpolationLayout->addWidget(binaryButton);
-	interpolationLayout->addWidget(bilinearButton);
-	//: Refers to the transform interpolation, but "interpolation" is
-	//: uncomfortably long in English, it causes a lot of blank space and the
-	//: tool settings to get wider. Try to take that into account if possible.
-	QLabel *interpolationLabel = new QLabel(tr("Sampling:"));
-	layout->addRow(interpolationLabel, interpolationLayout);
-
-	m_interpolationGroup = new QButtonGroup(this);
-	m_interpolationGroup->addButton(
-		nearestButton, DP_MSG_TRANSFORM_REGION_MODE_NEAREST);
-	m_interpolationGroup->addButton(
-		binaryButton, DP_MSG_TRANSFORM_REGION_MODE_BINARY);
-	m_interpolationGroup->addButton(
-		bilinearButton, DP_MSG_TRANSFORM_REGION_MODE_BILINEAR);
-	connect(
-		m_interpolationGroup,
-		QOverload<QAbstractButton *>::of(&QButtonGroup::buttonClicked), this,
-		&TransformSettings::pushSettings);
-
 	m_showHandlesButton =
 		new widgets::GroupedToolButton(widgets::GroupedToolButton::NotGrouped);
 	m_showHandlesButton->setToolButtonStyle(Qt::ToolButtonTextOnly);
@@ -410,10 +364,43 @@ QWidget *TransformSettings::createUiWidget(QWidget *parent)
 		m_centerButton, &widgets::GroupedToolButton::clicked, this,
 		&TransformSettings::updateCenter);
 
+	m_interpolationCombo = new QComboBox;
+	m_interpolationCombo->addItem(
+		tr("Nearest"), int(DP_MSG_TRANSFORM_REGION_MODE_NEAREST));
+	m_interpolationCombo->addItem(
+		tr("Binary"), int(DP_MSG_TRANSFORM_REGION_MODE_BINARY));
+	m_interpolationCombo->addItem(
+		tr("Bilinear"), int(DP_MSG_TRANSFORM_REGION_MODE_BILINEAR));
+	m_interpolationCombo->setCurrentIndex(m_interpolationCombo->count() - 1);
+	//: Refers to the transform interpolation, but "interpolation" is
+	//: uncomfortably long in English, it causes a lot of blank space and the
+	//: tool settings to get wider. Try to take that into account if possible.
+	layout->addRow(tr("Sampling:"), m_interpolationCombo);
+	connect(
+		m_interpolationCombo,
+		QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+		&TransformSettings::pushSettings);
+	connect(
+		m_interpolationCombo,
+		QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+		&TransformSettings::updateInterpolationSettings);
+
+	m_binaryThresholdSlider = new KisSliderSpinBox;
+	m_binaryThresholdSlider->setRange(0, 100);
+	m_binaryThresholdSlider->setValue(33);
+	m_binaryThresholdSlider->setPrefix(tr("Threshold: "));
+	m_binaryThresholdSlider->setSuffix(strings::percent());
+	m_binaryThresholdSlider->hide();
+	layout->addRow(m_binaryThresholdSlider);
+	connect(
+		m_binaryThresholdSlider,
+		QOverload<int>::of(&KisSliderSpinBox::valueChanged), this,
+		&TransformSettings::pushSettings);
+
 	m_opacitySlider = new KisSliderSpinBox;
 	m_opacitySlider->setRange(1, 100);
 	m_opacitySlider->setPrefix(tr("Opacity: "));
-	m_opacitySlider->setSuffix(tr("%"));
+	m_opacitySlider->setSuffix(strings::percent());
 	m_opacitySlider->setValue(100);
 	layout->addRow(m_opacitySlider);
 	connect(
@@ -601,6 +588,18 @@ void TransformSettings::updateHandles(int mode)
 void TransformSettings::showHandles()
 {
 	tool()->setMode(TransformTool::Mode::Scale);
+}
+
+void TransformSettings::updateInterpolationSettings()
+{
+	switch(m_interpolationCombo->currentData().toInt()) {
+	case DP_MSG_TRANSFORM_REGION_MODE_BINARY:
+		m_binaryThresholdSlider->show();
+		break;
+	default:
+		m_binaryThresholdSlider->hide();
+		break;
+	}
 }
 
 void TransformSettings::updateConstrain(bool constrain)

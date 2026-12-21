@@ -26,6 +26,7 @@
 
 typedef struct DP_CanvasState DP_CanvasState;
 typedef struct DP_DrawContext DP_DrawContext;
+typedef struct DP_ImageTransformOptions DP_ImageTransformOptions;
 typedef struct DP_Input DP_Input;
 typedef struct DP_Output DP_Output;
 typedef struct DP_Quad DP_Quad;
@@ -111,11 +112,13 @@ void DP_image_upixel_at_set(DP_Image *img, int x, int y, DP_UPixel8 pixel);
 DP_Image *DP_image_transform_pixels(int src_width, int src_height,
                                     const DP_Pixel8 *src_pixels,
                                     DP_DrawContext *dc, const DP_Quad *dst_quad,
-                                    int interpolation, bool check_bounds,
-                                    int *out_offset_x, int *out_offset_y);
+                                    const DP_ImageTransformOptions *opts,
+                                    bool check_bounds, int *out_offset_x,
+                                    int *out_offset_y);
 
 DP_Image *DP_image_transform(DP_Image *img, DP_DrawContext *dc,
-                             const DP_Quad *dst_quad, int interpolation,
+                             const DP_Quad *dst_quad,
+                             const DP_ImageTransformOptions *opts,
                              int *out_offset_x, int *out_offset_y);
 
 void DP_image_thumbnail_dimensions(int width, int height, int max_width,

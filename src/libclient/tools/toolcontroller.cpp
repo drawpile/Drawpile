@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 extern "C" {
+#include <dpengine/image_transform.h>
 #include <dpmsg/ids.h>
 }
 #include "libclient/canvas/blendmodes.h"
@@ -63,13 +64,13 @@ ToolController::ToolController(net::Client *client, QObject *parent)
 	, m_effectiveSmoothing(0)
 	, m_finishStrokes(true)
 	, m_stabilizerUseBrushSampleCount(true)
-	, m_transformPreviewAccurate(true)
-	, m_transformInterpolation{DP_MSG_TRANSFORM_REGION_MODE_BILINEAR}
 	, m_transformPreviewIdsUsed(0)
 	, m_threadPool{this}
 	, m_taskCount{0}
 {
 	Q_ASSERT(client);
+	m_transformParams.accurate = true;
+	m_transformParams.interpolation = DP_MSG_TRANSFORM_REGION_MODE_BILINEAR;
 
 #if !defined(QT_NO_DEBUG) || defined(QT_FORCE_ASSERTS)
 	for(int i = 0; i < Tool::_LASTTOOL; ++i) {
@@ -447,8 +448,8 @@ void ToolController::setModel(canvas::CanvasModel *model)
 	connect(
 		transform, &canvas::TransformModel::liquifyCancelRequested, this,
 		&ToolController::cancelLiquify, Qt::QueuedConnection);
-	m_model->setTransformInterpolation(m_transformInterpolation);
-	transform->setPreviewAccurate(m_transformPreviewAccurate);
+	m_model->setTransformInterpolation(m_transformParams.interpolation);
+	transform->setPreviewAccurate(m_transformParams.accurate);
 	transform->setLiquifyInterpolation(m_liquifyInterpolation);
 
 	updateSelection();
@@ -485,8 +486,9 @@ void ToolController::updateTransformPreview()
 			int x = point.x();
 			int y = point.y();
 			QPolygon dstPolygon = transform->dstQuad().polygon().toPolygon();
-			int interpolation =
-				transform->getEffectiveInterpolation(m_transformInterpolation);
+			TransformParams params =
+				transform->getEffectiveTransformParams(m_transformParams);
+
 			int idsUsed = 0;
 			if(transform->isMovedFromCanvas()) {
 				int singleLayerMoveId =
@@ -497,7 +499,7 @@ void ToolController::updateTransformPreview()
 					if(!layerImage.isNull()) {
 						paintEngine->previewTransform(
 							idsUsed++, m_activeLayer, blendMode, opacity, x, y,
-							layerImage, dstPolygon, interpolation);
+							layerImage, dstPolygon, params);
 					}
 				} else {
 					for(int layerId : transform->layerIds()) {
@@ -505,7 +507,7 @@ void ToolController::updateTransformPreview()
 						if(!layerImage.isNull()) {
 							paintEngine->previewTransform(
 								idsUsed++, layerId, blendMode, opacity, x, y,
-								layerImage, dstPolygon, interpolation);
+								layerImage, dstPolygon, params);
 						}
 					}
 				}
@@ -517,7 +519,7 @@ void ToolController::updateTransformPreview()
 						? canvas::blendmode::toAlphaPreserving(blendMode)
 						: blendMode,
 					opacity, x, y, transform->floatingImage(), dstPolygon,
-					interpolation);
+					params);
 			}
 
 			for(int i = idsUsed; i < m_transformPreviewIdsUsed; ++i) {
@@ -614,14 +616,12 @@ void ToolController::updateSmoothing()
 	m_effectiveSmoothing = qBound(0, strength, MAX_SMOOTHING);
 }
 
-void ToolController::setTransformParams(bool accurate, int interpolation)
+void ToolController::setTransformParams(const TransformParams &params)
 {
-	if(accurate != m_transformPreviewAccurate ||
-	   interpolation != m_transformInterpolation) {
-		m_transformPreviewAccurate = accurate;
-		m_transformInterpolation = interpolation;
+	if(params != m_transformParams) {
+		m_transformParams = params;
 		if(m_model) {
-			m_model->transform()->setPreviewAccurate(accurate);
+			m_model->transform()->setPreviewAccurate(params.accurate);
 		}
 		updateTransformPreview();
 	}

@@ -1625,10 +1625,12 @@ liquify_transformer_apply_tile(DP_TileIterator *ti, DP_LiquifyTile *lt,
                               liquify_image_get_checked(source, sx, sy));
         }
         else {
+            DP_ImageTransformOptions opts;
+            opts.interpolation = interpolation;
             liquify_image_set(
                 target, tx, ty,
                 DP_image_transform_fetch_blank(
-                    interpolation, source->width, source->height, source->data,
+                    opts, source->width, source->height, source->data,
                     DP_int_to_double(sx) - DP_float_to_double(dx),
                     DP_int_to_double(sy) - DP_float_to_double(dy)));
         }

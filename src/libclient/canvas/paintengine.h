@@ -20,6 +20,7 @@ extern "C" {
 struct DP_Mutex;
 struct DP_ProjectWorker;
 struct DP_Semaphore;
+struct TransformParams;
 
 namespace drawdance {
 class LayerPropsList;
@@ -261,7 +262,8 @@ public:
 	void clearCutPreview();
 	void previewTransform(
 		int id, int layerId, int blendMode, qreal opacity, int x, int y,
-		const QImage &img, const QPolygon &dstPolygon, int interpolation);
+		const QImage &img, const QPolygon &dstPolygon,
+		const TransformParams &params);
 	void clearTransformPreview(int id);
 	void clearAllTransformPreviews();
 	void previewDabs(int layerId, const net::MessageList &msgs);

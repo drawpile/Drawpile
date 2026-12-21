@@ -292,16 +292,17 @@ void TransformModel::applyOffset(int x, int y)
 }
 
 QVector<net::Message> TransformModel::applyActiveTransform(
-	uint8_t contextId, int layerId, int interpolation, bool stamp,
+	uint8_t contextId, int layerId, const TransformParams &params, bool stamp,
 	bool *outMovedSelection)
 {
 	if(m_active && m_dstQuadValid) {
 		utils::ScopedOverrideCursor waitCursor;
 		if(isLiquify()) {
-			return applyLiquify(contextId, layerId, interpolation, stamp);
+			return applyLiquify(
+				contextId, layerId, params.interpolation, stamp);
 		} else if(m_pasted) {
 			return applyFloating(
-				contextId, layerId, interpolation, stamp, outMovedSelection);
+				contextId, layerId, params, stamp, outMovedSelection);
 		} else {
 			if(stamp) {
 				if(isStampable()) {
@@ -314,7 +315,7 @@ QVector<net::Message> TransformModel::applyActiveTransform(
 				}
 			}
 			return applyFromCanvas(
-				contextId, layerId, interpolation, outMovedSelection);
+				contextId, layerId, params, outMovedSelection);
 		}
 	} else {
 		return {};
@@ -406,9 +407,10 @@ void TransformModel::endActiveTransform(bool applied)
 	}
 }
 
-int TransformModel::getEffectiveInterpolation(int interpolation) const
+TransformParams
+TransformModel::getEffectiveTransformParams(TransformParams params) const
 {
-	if(interpolation != DP_MSG_TRANSFORM_REGION_MODE_NEAREST &&
+	if(params.interpolation != DP_MSG_TRANSFORM_REGION_MODE_NEAREST &&
 	   m_dstQuadValid) {
 		QTransform t;
 		if(QTransform::quadToQuad(srcPolygon(), m_dstQuad.polygon(), t)) {
@@ -416,11 +418,11 @@ int TransformModel::getEffectiveInterpolation(int interpolation) const
 				t.m11(), t.m12(), t.m13(), t.m21(), t.m22(), t.m23(), 0.0, 0.0,
 				t.m33());
 			if(isRightAngleRotationOrReflection(t)) {
-				return DP_MSG_TRANSFORM_REGION_MODE_NEAREST;
+				params.interpolation = DP_MSG_TRANSFORM_REGION_MODE_NEAREST;
 			}
 		}
 	}
-	return interpolation;
+	return params;
 }
 
 int TransformModel::getSingleLayerMoveId(int layerId) const
@@ -437,7 +439,8 @@ int TransformModel::getSingleLayerMoveId(int layerId) const
 }
 
 QVector<net::Message> TransformModel::applyFromCanvas(
-	uint8_t contextId, int layerId, int interpolation, bool *outMovedSelection)
+	uint8_t contextId, int layerId, const TransformParams &params,
+	bool *outMovedSelection)
 {
 	Q_ASSERT(m_active);
 	Q_ASSERT(!m_pasted || m_stamped);
@@ -508,17 +511,17 @@ QVector<net::Message> TransformModel::applyFromCanvas(
 			int dstBottomRightY = qRound(m_dstQuad.bottomRight().y());
 			int dstBottomLeftX = qRound(m_dstQuad.bottomLeft().x());
 			int dstBottomLeftY = qRound(m_dstQuad.bottomLeft().y());
-			int effectiveInterpolation =
-				getEffectiveInterpolation(interpolation);
+			TransformParams effectiveParams =
+				getEffectiveTransformParams(params);
 			bool needsCutAndPaste =
-				sizeOutOfBounds ||
-				effectiveInterpolation == DP_MSG_TRANSFORM_REGION_MODE_BINARY;
+				sizeOutOfBounds || effectiveParams.interpolation ==
+									   DP_MSG_TRANSFORM_REGION_MODE_BINARY;
 			if(moveSelection && !identity) {
 				applyTransformRegionSelection(
 					msgs, contextId, srcX, srcY, srcW, srcH, dstTopLeftX,
 					dstTopLeftY, dstTopRightX, dstTopRightY, dstBottomRightX,
 					dstBottomRightY, dstBottomLeftX, dstBottomLeftY,
-					effectiveInterpolation, needsCutAndPaste);
+					effectiveParams, needsCutAndPaste);
 			}
 			if(moveContents) {
 				if(singleLayerSourceId > 0) {
@@ -528,8 +531,7 @@ QVector<net::Message> TransformModel::applyFromCanvas(
 							srcY, srcW, srcH, dstTopLeftX, dstTopLeftY,
 							dstTopRightX, dstTopRightY, dstBottomRightX,
 							dstBottomRightY, dstBottomLeftX, dstBottomLeftY,
-							effectiveInterpolation,
-							needsMask ? m_mask : QImage(),
+							effectiveParams, needsMask ? m_mask : QImage(),
 							needsCutAndPaste ||
 								(compatibilityMode && adjustsImage));
 					}
@@ -541,8 +543,7 @@ QVector<net::Message> TransformModel::applyFromCanvas(
 								srcX, srcY, srcW, srcH, dstTopLeftX,
 								dstTopLeftY, dstTopRightX, dstTopRightY,
 								dstBottomRightX, dstBottomRightY,
-								dstBottomLeftX, dstBottomLeftY,
-								effectiveInterpolation,
+								dstBottomLeftX, dstBottomLeftY, effectiveParams,
 								needsMask ? m_mask : QImage(),
 								needsCutAndPaste ||
 									(compatibilityMode && adjustsImage));
@@ -623,14 +624,17 @@ void TransformModel::applyTransformRegion(
 	int sourceId, int srcX, int srcY, int srcW, int srcH, int dstTopLeftX,
 	int dstTopLeftY, int dstTopRightX, int dstTopRightY, int dstBottomRightX,
 	int dstBottomRightY, int dstBottomLeftX, int dstBottomLeftY,
-	int interpolation, const QImage &mask, bool needsCutAndPaste) const
+	const TransformParams &params, const QImage &mask,
+	bool needsCutAndPaste) const
 {
+	TransformParams effectiveParams = getEffectiveTransformParams(params);
+
 	if(!needsCutAndPaste) {
 		net::Message msg = net::makeTransformRegionMessageCompat(
 			contextId, layerId, sourceId, srcX, srcY, srcW, srcH, dstTopLeftX,
 			dstTopLeftY, dstTopRightX, dstTopRightY, dstBottomRightX,
 			dstBottomRightY, dstBottomLeftX, dstBottomLeftY,
-			getEffectiveInterpolation(interpolation),
+			effectiveParams.interpolation,
 			uint8_t(getEffectiveBlendModeForLayer(layerId)), getUint8Opacity(),
 			mask, m_canvas->isCompatibilityMode());
 		// The message may be null if it ends up too large. Fall back to cutting
@@ -646,8 +650,7 @@ void TransformModel::applyTransformRegion(
 		QPoint offset;
 		QImage img = drawdance::transformImage(
 			getLayerImageWithMask(sourceId, mask),
-			m_dstQuad.polygon().toPolygon(),
-			getEffectiveInterpolation(interpolation), false, &offset);
+			m_dstQuad.polygon().toPolygon(), effectiveParams, false, &offset);
 		if(img.isNull()) {
 			qCWarning(
 				lcDpTransformModel,
@@ -665,7 +668,7 @@ void TransformModel::applyTransformRegionSelection(
 	QVector<net::Message> &msgs, unsigned int contextId, int srcX, int srcY,
 	int srcW, int srcH, int dstTopLeftX, int dstTopLeftY, int dstTopRightX,
 	int dstTopRightY, int dstBottomRightX, int dstBottomRightY,
-	int dstBottomLeftX, int dstBottomLeftY, int interpolation,
+	int dstBottomLeftX, int dstBottomLeftY, const TransformParams &params,
 	bool sizeOutOfBounds) const
 {
 	if(sizeOutOfBounds) {
@@ -674,7 +677,7 @@ void TransformModel::applyTransformRegionSelection(
 			QPoint offset;
 			QImage img = drawdance::transformImage(
 				selection->image(), m_dstQuad.polygon().toPolygon(),
-				getEffectiveInterpolation(interpolation), false, &offset);
+				getEffectiveTransformParams(params), false, &offset);
 			if(img.isNull()) {
 				qCWarning(
 					lcDpTransformModel,
@@ -697,7 +700,8 @@ void TransformModel::applyTransformRegionSelection(
 				contextId, selectionId, selectionId, srcX, srcY, srcW, srcH,
 				dstTopLeftX, dstTopLeftY, dstTopRightX, dstTopRightY,
 				dstBottomRightX, dstBottomRightY, dstBottomLeftX,
-				dstBottomLeftY, getEffectiveInterpolation(interpolation),
+				dstBottomLeftY,
+				getEffectiveTransformParams(params).interpolation,
 				uint8_t(DP_BLEND_MODE_NORMAL), 255, QImage(),
 				m_canvas->isCompatibilityMode()));
 	}
@@ -744,15 +748,18 @@ void TransformModel::applyCut(
 }
 
 QVector<net::Message> TransformModel::applyFloating(
-	uint8_t contextId, int layerId, int interpolation, bool stamp,
+	uint8_t contextId, int layerId, const TransformParams &params, bool stamp,
 	bool *outMovedSelection)
 {
 	Q_ASSERT(m_active);
 	Q_ASSERT(m_pasted);
+
+	TransformParams effectiveParams = getEffectiveTransformParams(params);
+
 	QPoint offset;
 	QImage transformedImage = drawdance::transformImage(
-		m_floatingImage, m_dstQuad.polygon().toPolygon(),
-		getEffectiveInterpolation(interpolation), false, &offset);
+		m_floatingImage, m_dstQuad.polygon().toPolygon(), effectiveParams,
+		false, &offset);
 	if(transformedImage.isNull()) {
 		qCWarning(
 			lcDpTransformModel, "applyFloating: could not transform image: %s",
@@ -765,7 +772,7 @@ QVector<net::Message> TransformModel::applyFloating(
 	QVector<net::Message> msgs;
 	if(m_stamped && !stamp) {
 		msgs = applyFromCanvas(
-			contextId, layerId, interpolation, outMovedSelection);
+			contextId, layerId, effectiveParams, outMovedSelection);
 	}
 
 	// May be empty either if the transform wasn't stamped or if there was

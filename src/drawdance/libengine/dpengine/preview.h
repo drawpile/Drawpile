@@ -5,6 +5,7 @@
 
 typedef struct DP_CanvasState DP_CanvasState;
 typedef struct DP_DrawContext DP_DrawContext;
+typedef struct DP_ImageTransformOptions DP_ImageTransformOptions;
 typedef struct DP_Message DP_Message;
 typedef struct DP_Quad DP_Quad;
 typedef union DP_Pixel8 DP_Pixel8;
@@ -23,8 +24,8 @@ typedef enum DP_PreviewType {
     // selects that many layers, we force the "fast" preview mode instead, which
     // is just a merged image in a QGraphicsItem rendered on top of the canvas.
     DP_PREVIEW_TRANSFORM_FIRST,
-    DP_PREVIEW_TRANSFORM_LAST =
-        DP_PREVIEW_TRANSFORM_FIRST + DP_PREVIEW_TRANSFORM_COUNT - 1,
+    DP_PREVIEW_TRANSFORM_LAST = DP_PREVIEW_TRANSFORM_FIRST
+        + DP_PREVIEW_TRANSFORM_COUNT - 1,
     DP_PREVIEW_COUNT,
 } DP_PreviewType;
 
@@ -68,7 +69,7 @@ DP_Preview *DP_preview_new_cut(int initial_offset_x, int initial_offset_y,
 DP_Preview *DP_preview_new_transform(
     int id, int initial_offset_x, int initial_offset_y, int layer_id,
     int blend_mode, uint16_t opacity, int x, int y, int width, int height,
-    const DP_Quad *dst_quad, int interpolation,
+    const DP_Quad *dst_quad, const DP_ImageTransformOptions *opts,
     DP_PreviewTransformGetPixelsFn get_pixels,
     DP_PreviewTransformDisposePixelsFn dispose_pixels, void *user);
 

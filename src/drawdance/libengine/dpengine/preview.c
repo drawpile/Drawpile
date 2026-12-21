@@ -3,6 +3,7 @@
 #include "canvas_state.h"
 #include "draw_context.h"
 #include "image.h"
+#include "image_transform.h"
 #include "layer_content.h"
 #include "layer_props.h"
 #include "layer_routes.h"
@@ -385,7 +386,7 @@ typedef struct DP_PreviewTransform {
     int layer_id;
     int x, y, width, height;
     DP_Quad dst_quad;
-    int interpolation;
+    DP_ImageTransformOptions opts;
     DP_Image *img;
     struct {
         DP_PreviewTransformGetPixelsFn get;
@@ -417,9 +418,9 @@ static bool preview_transform_prepare_image(DP_PreviewTransform *pvtf,
     void *user = pvtf->pixels.user;
     const DP_Pixel8 *pixels = get_pixels(user);
     pvtf->pixels.get = NULL;
-    DP_Image *img = DP_image_transform_pixels(
-        pvtf->width, pvtf->height, pixels, dc, &pvtf->dst_quad,
-        pvtf->interpolation, false, NULL, NULL);
+    DP_Image *img = DP_image_transform_pixels(pvtf->width, pvtf->height, pixels,
+                                              dc, &pvtf->dst_quad, &pvtf->opts,
+                                              false, NULL, NULL);
     pvtf->pixels.dispose(user);
     pvtf->pixels.dispose = NULL;
 
@@ -461,7 +462,7 @@ static void preview_transform_dispose(DP_Preview *pv)
 DP_Preview *DP_preview_new_transform(
     int id, int initial_offset_x, int initial_offset_y, int layer_id,
     int blend_mode, uint16_t opacity, int x, int y, int width, int height,
-    const DP_Quad *dst_quad, int interpolation,
+    const DP_Quad *dst_quad, const DP_ImageTransformOptions *opts,
     DP_PreviewTransformGetPixelsFn get_pixels,
     DP_PreviewTransformDisposePixelsFn dispose_pixels, void *user)
 {
@@ -470,6 +471,7 @@ DP_Preview *DP_preview_new_transform(
     DP_ASSERT(width > 0);
     DP_ASSERT(height > 0);
     DP_ASSERT(dst_quad);
+    DP_ASSERT(opts);
     DP_ASSERT(get_pixels);
     DP_ASSERT(dispose_pixels);
     DP_PreviewTransform *pvtf = DP_malloc(sizeof(*pvtf));
@@ -483,7 +485,7 @@ DP_Preview *DP_preview_new_transform(
     pvtf->width = width;
     pvtf->height = height;
     pvtf->dst_quad = *dst_quad;
-    pvtf->interpolation = interpolation;
+    pvtf->opts = *opts;
     pvtf->pixels.get = get_pixels;
     pvtf->pixels.dispose = dispose_pixels;
     pvtf->pixels.user = user;

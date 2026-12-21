@@ -39,7 +39,7 @@ struct DP_RenderSpansData {
     int dst_width, dst_height;
     DP_Pixel8 *dst_pixels;
     DP_Transform tf;
-    int interpolation;
+    DP_ImageTransformOptions opts;
     DP_Pixel8 *buffer;
 };
 
@@ -133,6 +133,11 @@ static float lerpf(float a, float b, float t)
     return a + t * (b - a);
 }
 
+DP_ImageTransformOptionsBinary DP_image_transform_options_binary_default(void)
+{
+    return (DP_ImageTransformOptionsBinary){1.0f / 3.0f};
+}
+
 static DP_UPixelFloat interpolate_pixel_binary(DP_UPixelFloat x,
                                                DP_UPixelFloat y, float t)
 {
@@ -193,7 +198,8 @@ static void find_closest_color(DP_UPixelFloat candidate, DP_UPixelFloat ip,
 
 static uint32_t fetch_transformed_pixel_binary(
     int width, int height, const DP_Pixel8 *pixels, double px, double py,
-    DP_Pixel8 (*get_pixel)(int, int, const DP_Pixel8 *, int, int))
+    DP_Pixel8 (*get_pixel)(int, int, const DP_Pixel8 *, int, int),
+    DP_ImageTransformOptionsBinary opts)
 {
     int x1, y1;
     DP_Pixel8 tl, tr, bl, br;
@@ -210,10 +216,9 @@ static uint32_t fetch_transformed_pixel_binary(
     DP_UPixelFloat ip =
         interpolate_4_pixels_binary(utl, utr, ubl, ubr, distx, disty);
 
-    float threshold = 1.0f / 3.0f;
     float max_a =
         DP_max_float(utl.a, DP_max_float(utr.a, DP_max_float(ubl.a, ubr.a)));
-    if (ip.a >= threshold * max_a) {
+    if (ip.a >= opts.threshold * max_a) {
         float alpha_distance = HUGE_VALF;
         float color_distance = HUGE_VALF;
         DP_UPixelFloat result = ip;
@@ -230,39 +235,57 @@ static uint32_t fetch_transformed_pixel_binary(
 }
 
 static uint32_t fetch_transformed_pixel(
-    int interpolation, int width, int height, const DP_Pixel8 *pixels,
-    double px, double py,
+    DP_ImageTransformOptions opts, int width, int height,
+    const DP_Pixel8 *pixels, double px, double py,
     DP_Pixel8 (*get_pixel)(int, int, const DP_Pixel8 *, int, int))
 {
-    switch (interpolation) {
+    switch (opts.interpolation) {
     case DP_MSG_TRANSFORM_REGION_MODE_NEAREST:
         return fetch_transformed_pixel_nearest(width, height, pixels, px, py,
                                                get_pixel);
     case DP_MSG_TRANSFORM_REGION_MODE_BINARY:
         return fetch_transformed_pixel_binary(width, height, pixels, px, py,
-                                              get_pixel);
+                                              get_pixel, opts.binary);
     default:
         return fetch_transformed_pixel_bilinear(width, height, pixels, px, py,
                                                 get_pixel);
     }
 }
 
-static uint32_t fetch_transformed_pixel_clamp(int interpolation, int width,
-                                              int height,
+static uint32_t fetch_transformed_pixel_clamp(DP_ImageTransformOptions opts,
+                                              int width, int height,
                                               const DP_Pixel8 *pixels,
                                               double px, double py)
 {
-    return fetch_transformed_pixel(interpolation, width, height, pixels, px, py,
+    return fetch_transformed_pixel(opts, width, height, pixels, px, py,
                                    get_pixel_clamp);
 }
 
-static uint32_t fetch_transformed_pixel_blank(int interpolation, int width,
-                                              int height,
+static uint32_t fetch_transformed_pixel_blank(DP_ImageTransformOptions opts,
+                                              int width, int height,
                                               const DP_Pixel8 *pixels,
                                               double px, double py)
 {
-    return fetch_transformed_pixel(interpolation, width, height, pixels, px, py,
+    return fetch_transformed_pixel(opts, width, height, pixels, px, py,
                                    get_pixel_blank);
+}
+
+DP_ImageTransformOptions DP_image_transform_options_default(int interpolation)
+{
+    DP_ImageTransformOptions opts;
+    switch (interpolation) {
+    case DP_MSG_TRANSFORM_REGION_MODE_NEAREST:
+        opts.interpolation = DP_MSG_TRANSFORM_REGION_MODE_NEAREST;
+        break;
+    case DP_MSG_TRANSFORM_REGION_MODE_BINARY:
+        opts.interpolation = DP_MSG_TRANSFORM_REGION_MODE_BINARY;
+        opts.binary = DP_image_transform_options_binary_default();
+        break;
+    default:
+        opts.interpolation = DP_MSG_TRANSFORM_REGION_MODE_BILINEAR;
+        break;
+    }
+    return opts;
 }
 
 float DP_image_transform_epsilon(int interpolation)
@@ -275,27 +298,28 @@ float DP_image_transform_epsilon(int interpolation)
     }
 }
 
-uint32_t DP_image_transform_fetch_clamp(int interpolation, int width,
-                                        int height, const uint32_t *pixels,
-                                        double px, double py)
+uint32_t DP_image_transform_fetch_clamp(DP_ImageTransformOptions opts,
+                                        int width, int height,
+                                        const uint32_t *pixels, double px,
+                                        double py)
 {
-    return fetch_transformed_pixel_clamp(interpolation, width, height,
+    return fetch_transformed_pixel_clamp(opts, width, height,
                                          (const DP_Pixel8 *)pixels, px, py);
 }
 
-uint32_t DP_image_transform_fetch_blank(int interpolation, int width,
-                                        int height, const uint32_t *pixels,
-                                        double px, double py)
+uint32_t DP_image_transform_fetch_blank(DP_ImageTransformOptions opts,
+                                        int width, int height,
+                                        const uint32_t *pixels, double px,
+                                        double py)
 {
-    return fetch_transformed_pixel_blank(interpolation, width, height,
+    return fetch_transformed_pixel_blank(opts, width, height,
                                          (const DP_Pixel8 *)pixels, px, py);
 }
 
-static DP_Pixel8 *fetch_transformed_pixels(int width, int height,
-                                           const DP_Pixel8 *pixels,
-                                           DP_Transform tf, int interpolation,
-                                           int x, int y, int length,
-                                           DP_Pixel8 *out_buffer)
+static DP_Pixel8 *
+fetch_transformed_pixels(int width, int height, const DP_Pixel8 *pixels,
+                         DP_Transform tf, DP_ImageTransformOptions opts, int x,
+                         int y, int length, DP_Pixel8 *out_buffer)
 {
     double *m = tf.matrix;
     double fdx = m[0];
@@ -313,8 +337,8 @@ static DP_Pixel8 *fetch_transformed_pixels(int width, int height,
         double iw = fw == 0.0 ? 1.0 : 1.0 / fw;
         double px = fx * iw - 0.5;
         double py = fy * iw - 0.5;
-        b->color = fetch_transformed_pixel_clamp(interpolation, width, height,
-                                                 pixels, px, py);
+        b->color =
+            fetch_transformed_pixel_clamp(opts, width, height, pixels, px, py);
 
         fx += fdx;
         fy += fdy;
@@ -349,7 +373,7 @@ static void render_spans(int count, const DP_FT_Span *spans, void *user)
     int dst_width = rsd->dst_width;
     DP_Pixel8 *dst_pixels = rsd->dst_pixels;
     DP_Transform tf = rsd->tf;
-    int interpolation = rsd->interpolation;
+    DP_ImageTransformOptions opts = rsd->opts;
     DP_Pixel8 *buffer = rsd->buffer;
 
     int coverage = 0;
@@ -375,9 +399,8 @@ static void render_spans(int count, const DP_FT_Span *spans, void *user)
             length -= l;
 
             DP_Pixel8 *dst = dst_pixels + y * dst_width + x;
-            DP_Pixel8 *src =
-                fetch_transformed_pixels(src_width, src_height, src_pixels, tf,
-                                         interpolation, x, y, l, buffer);
+            DP_Pixel8 *src = fetch_transformed_pixels(
+                src_width, src_height, src_pixels, tf, opts, x, y, l, buffer);
             int offset = 0;
             while (l > 0) {
                 if (x == spans->x) { // new span?
@@ -387,7 +410,7 @@ static void render_spans(int count, const DP_FT_Span *spans, void *user)
                 int pr = spans->x + spans->len;
                 int pl = DP_min_int(l, pr - x);
                 uint8_t span_opacity =
-                    get_span_opacity(interpolation, coverage);
+                    get_span_opacity(opts.interpolation, coverage);
                 DP_blend_pixels8(dst + offset, src + offset, pl, span_opacity);
 
                 l -= pl;
@@ -414,7 +437,7 @@ static DP_FT_Vector transform_outline_point(DP_Transform tf, double x, double y)
 bool DP_image_transform_draw(int src_width, int src_height,
                              const DP_Pixel8 *src_pixels, DP_DrawContext *dc,
                              DP_Image *dst_img, DP_Transform tf,
-                             int interpolation)
+                             DP_ImageTransformOptions opts)
 {
     DP_Transform delta = DP_transform_make(1.0, 0.0, 0.0, 0.0, 1.0, 0.0,
                                            1.0 / 65536.0, 1.0 / 65536.0, 1.0);
@@ -439,7 +462,7 @@ bool DP_image_transform_draw(int src_width, int src_height,
                                      dst_height,
                                      DP_image_pixels(dst_img),
                                      DP_transform_transpose(mtf.tf),
-                                     interpolation,
+                                     opts,
                                      DP_draw_context_transform_buffer(dc)};
 
     DP_FT_Vector points[5];

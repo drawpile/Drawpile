@@ -298,6 +298,7 @@ target_sources(dpclient PRIVATE
 	utils/statedatabase.h
 	utils/strings.cpp
 	utils/strings.h
+	utils/transformparams.h
 	utils/transformquad.h
 	utils/usernamevalidator.cpp
 	utils/usernamevalidator.h
