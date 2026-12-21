@@ -523,7 +523,6 @@ public:
                         // hold modifiers to circumvent the guessing.
                         bool ctrlHeld = e->modifiers().testFlag(Qt::ControlModifier);
                         bool shiftHeld = e->modifiers().testFlag(Qt::ShiftModifier);
-                        qWarning() << e->modifiers();
                         bool shouldStartEditing;
                         if (ctrlHeld && !shiftHeld) {
                             shouldStartEditing = true;
