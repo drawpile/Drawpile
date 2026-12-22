@@ -1,0 +1,12 @@
+# Reduced randomly generated test that hit a problem with stale redo states.
+reset 500x500 3
+local fill 0,0 100x100 ff0000
+receive 1
+local resize 1,0,0,0
+local undo
+remote undo 1
+remote fill 0,400 100x100 0000ff
+local fill 150,150 100x100 ff0000
+remote redo 1
+local fill 300,300 100x100 ff0000
+receive 4

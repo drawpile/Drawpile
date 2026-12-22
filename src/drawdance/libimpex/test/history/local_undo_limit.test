@@ -1,0 +1,9 @@
+# Local undo that has to be rolled back.
+reset 500x500 3
+local fill 0,0 10x10 ff0000
+receive 1
+local undo
+remote fill 20,20 10x10 0000ff
+remote fill 40,40 10x10 0000ff
+remote fill 60,60 10x10 0000ff
+receive 1

@@ -1,0 +1,6 @@
+# Simple local undo with remote messages pending.
+reset 500x500 3
+local fill 0,0 10x10 ff0000
+remote fill 5,5 10x10 0000ff
+local undo
+receive 2

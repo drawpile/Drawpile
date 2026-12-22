@@ -1,0 +1,5 @@
+# Override undo that has nothing to undo.
+reset 500x500 3
+local undo 2
+remote fill 200,200 10x10 0000ff
+receive 1

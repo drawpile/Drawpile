@@ -1,0 +1,6 @@
+# Simple local undo and redo.
+reset 500x500 3
+local resize 0,1,0,0
+local undo
+local redo
+receive 3

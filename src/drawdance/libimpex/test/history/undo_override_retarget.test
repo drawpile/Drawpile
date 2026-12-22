@@ -1,0 +1,7 @@
+# Override undo then redo, retargeted by remote command.
+reset 500x500 3
+remote fill 200,200 10x10 0000ff
+local undo 2
+local redo 2
+remote fill 300,300 10x10 0000ff
+receive 2

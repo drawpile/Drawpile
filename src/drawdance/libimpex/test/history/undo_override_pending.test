@@ -1,0 +1,8 @@
+# Remote override against pending local override.
+reset 500x500 3
+local fill 0,0 10x10 ff0000
+receive 1
+remote fill 200,200 10x10 0000ff
+local undo 2
+remote undo 1
+receive 1

@@ -1,0 +1,12 @@
+# Hits replay cases for local undos and redos.
+reset 500x500 3
+local fill 0,0 10x10 ff0000
+local fill 20,20 10x10 ff0000
+receive 2
+local undo
+local redo
+remote fill 200,200 10x10 0000ff
+local undo
+receive 3
+remote undo
+remote redo
