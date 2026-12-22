@@ -58,6 +58,11 @@ typedef enum DP_ForkAction {
     DP_FORK_ACTION_ROLLBACK,
 } DP_ForkAction;
 
+typedef struct DP_ForkOverlayOp {
+    DP_Message *undo_msg;
+    DP_Message *start_msg;
+} DP_ForkOverlayOp;
+
 struct DP_CanvasHistory {
     DP_Mutex *mutex;
     DP_CanvasState *current_state;
@@ -76,6 +81,18 @@ struct DP_CanvasHistory {
         int fallbehind;
         DP_Queue queue;
     } fork;
+    struct {
+        DP_Undo *hist_undo;
+        DP_Undo *undos;
+        DP_Message **msgs;
+        DP_ForkOverlayOp *ops;
+        int hist_undo_capacity;
+        int undos_msgs_ops_capacity;
+        int ops_count;
+        int used;
+        int count;
+        int min_changed;
+    } overlay;
     struct {
         DP_CanvasHistorySavePointFn fn;
         void *user;
@@ -346,6 +363,7 @@ static void clear_fork_entries(DP_CanvasHistory *ch)
 {
     DP_ASSERT(ch);
     HISTORY_DEBUG("Clear %zu fork entries", ch->fork.queue.used);
+    ch->overlay.ops_count = 0;
     DP_queue_clear(&ch->fork.queue, sizeof(DP_ForkEntry), dispose_fork_entry);
 }
 
@@ -507,6 +525,7 @@ canvas_history_new(DP_CanvasState *cs_or_null, DP_Mutex *mutex,
         {0},
         true,
         {false, 0, 0, DP_QUEUE_NULL},
+        {NULL, NULL, NULL, NULL, 0, 0, 0, 0, 0, 0},
         {save_point_fn, save_point_user},
         {0, {0}},
         DP_ATOMIC_INIT(0),
@@ -599,6 +618,10 @@ void DP_canvas_history_free(DP_CanvasHistory *ch)
 {
     if (ch) {
         clear_fork_entries(ch);
+        DP_free(ch->overlay.ops);
+        DP_free(ch->overlay.msgs);
+        DP_free(ch->overlay.undos);
+        DP_free(ch->overlay.hist_undo);
         DP_queue_dispose(&ch->fork.queue);
         truncate_history(ch, ch->used);
         DP_free(ch->entries);
@@ -808,18 +831,264 @@ static int search_save_point_index(DP_CanvasHistory *ch, int target_index)
     return -1;
 }
 
+static unsigned int get_undo_context_id(DP_Message *msg, DP_MsgUndo *mu)
+{
+    unsigned int override_id = DP_msg_undo_override_user(mu);
+    return override_id == 0 ? DP_message_context_id(msg) : override_id;
+}
+
+struct DP_ForkEntryReplayContext {
+    DP_CanvasHistory *ch;
+    DP_CanvasState *cs;
+    DP_DrawContext *dc;
+};
+
 static void replay_fork_entry(void *element, void *user)
 {
     DP_ForkEntry *fe = element;
     DP_Message *msg = fe->msg;
     DP_MessageType type = DP_message_type(msg);
     if (type != DP_MSG_UNDO && type != DP_MSG_UNDO_POINT) {
-        DP_CanvasHistory *ch = ((void **)user)[0];
-        DP_CanvasState **cs = ((void **)user)[1];
-        DP_DrawContext *dc = ((void **)user)[2];
-        *cs = replay_drawing_command_dec(ch, *cs, dc, msg, type);
+        struct DP_ForkEntryReplayContext *c = user;
+        DP_CanvasHistory *ch = c->ch;
+        c->cs = replay_drawing_command_dec(ch, c->cs, c->dc, msg, type);
         validate_history(ch, true);
     }
+}
+
+static void overlay_init(DP_CanvasHistory *ch, size_t fork_count, int used)
+{
+    if (ch->overlay.hist_undo_capacity < used) {
+        DP_free(ch->overlay.hist_undo);
+        ch->overlay.hist_undo =
+            DP_malloc(sizeof(DP_Undo) * DP_int_to_size(used));
+        ch->overlay.hist_undo_capacity = used;
+    }
+
+    int ifork_count = DP_size_to_int(fork_count);
+    if (ch->overlay.undos_msgs_ops_capacity < ifork_count) {
+        DP_free(ch->overlay.ops);
+        DP_free(ch->overlay.msgs);
+        DP_free(ch->overlay.undos);
+        ch->overlay.undos = DP_malloc(sizeof(DP_Undo) * fork_count);
+        ch->overlay.msgs = DP_malloc(sizeof(DP_Message *) * fork_count);
+        ch->overlay.ops = DP_malloc(sizeof(DP_ForkOverlayOp) * fork_count);
+        ch->overlay.undos_msgs_ops_capacity = ifork_count;
+    }
+
+    ch->overlay.used = used;
+    ch->overlay.count = 0;
+    ch->overlay.min_changed = INT_MAX;
+}
+
+static DP_Message *overlay_msg(DP_CanvasHistory *ch, int i)
+{
+    return i < ch->overlay.used ? ch->entries[i].msg
+                                : ch->overlay.msgs[i - ch->overlay.used];
+}
+
+static DP_Undo overlay_get(DP_CanvasHistory *ch, int i)
+{
+    return i < ch->overlay.used ? ch->overlay.hist_undo[i]
+                                : ch->overlay.undos[i - ch->overlay.used];
+}
+
+static void overlay_set(DP_CanvasHistory *ch, int i, DP_Undo undo)
+{
+    if (i < ch->overlay.used) {
+        ch->overlay.hist_undo[i] = undo;
+        if (i < ch->overlay.min_changed) {
+            ch->overlay.min_changed = i;
+        }
+    }
+    else {
+        ch->overlay.undos[i - ch->overlay.used] = undo;
+    }
+}
+
+static DP_Message *overlay_apply_undo(DP_CanvasHistory *ch,
+                                      unsigned int context_id)
+{
+    int total = ch->overlay.used + ch->overlay.count;
+    int limit = ch->undo_depth_limit;
+    int depth = 0;
+    int i;
+    for (i = total - 1; i >= 0 && depth <= limit; --i) {
+        DP_Message *msg = overlay_msg(ch, i);
+        if (DP_message_type(msg) == DP_MSG_UNDO_POINT) {
+            ++depth;
+            if (overlay_get(ch, i) == DP_UNDO_DONE
+                && DP_message_context_id(msg) == context_id) {
+                break;
+            }
+        }
+    }
+
+    DP_Message *start_msg = NULL;
+    if (depth <= limit && i >= 0) {
+        start_msg = overlay_msg(ch, i);
+        for (int j = i; j < total; ++j) {
+            DP_Message *msg = overlay_msg(ch, j);
+            if (overlay_get(ch, j) == DP_UNDO_DONE
+                && DP_message_context_id(msg) == context_id
+                && DP_message_type(msg) != DP_MSG_SYNC_SELECTION_TILE) {
+                overlay_set(ch, j, DP_UNDO_UNDONE);
+            }
+        }
+    }
+    return start_msg;
+}
+
+static DP_Message *overlay_apply_redo(DP_CanvasHistory *ch,
+                                      unsigned int context_id)
+{
+    int total = ch->overlay.used + ch->overlay.count;
+    int limit = ch->undo_depth_limit;
+    int depth = 0;
+    int redo_start = -1;
+    for (int i = total - 1; i >= 0 && depth <= limit; --i) {
+        DP_Message *msg = overlay_msg(ch, i);
+        if (DP_message_type(msg) == DP_MSG_UNDO_POINT) {
+            ++depth;
+            if (DP_message_context_id(msg) == context_id) {
+                DP_Undo undo = overlay_get(ch, i);
+                if (undo == DP_UNDO_UNDONE) {
+                    redo_start = i;
+                }
+                else if (undo == DP_UNDO_DONE) {
+                    break;
+                }
+            }
+        }
+    }
+
+    DP_Message *start_msg = NULL;
+    if (depth <= limit && redo_start >= 0) {
+        start_msg = overlay_msg(ch, redo_start);
+        overlay_set(ch, redo_start, DP_UNDO_DONE);
+        for (int j = redo_start + 1; j < total; ++j) {
+            DP_Message *msg = overlay_msg(ch, j);
+            if (DP_message_context_id(msg) == context_id) {
+                DP_Undo undo = overlay_get(ch, j);
+                if (DP_message_type(msg) == DP_MSG_UNDO_POINT
+                    && undo != DP_UNDO_GONE) {
+                    break;
+                }
+                else if (undo == DP_UNDO_UNDONE) {
+                    overlay_set(ch, j, DP_UNDO_DONE);
+                }
+            }
+        }
+    }
+    return start_msg;
+}
+
+static void overlay_add_fork_entry(void *element, void *user)
+{
+    DP_ForkEntry *fe = element;
+    DP_CanvasHistory *ch = user;
+    DP_Message *msg = fe->msg;
+    if (DP_message_type(msg) == DP_MSG_UNDO) {
+        DP_MsgUndo *mu = DP_message_internal(msg);
+        unsigned int context_id = get_undo_context_id(msg, mu);
+        DP_Message *start_msg;
+        if (context_id == 0) {
+            start_msg = NULL;
+        }
+        else if (DP_msg_undo_redo(mu)) {
+            start_msg = overlay_apply_redo(ch, context_id);
+        }
+        else {
+            start_msg = overlay_apply_undo(ch, context_id);
+        }
+        ch->overlay.ops[ch->overlay.ops_count++] =
+            (DP_ForkOverlayOp){msg, start_msg};
+    }
+    else {
+        int i = ch->overlay.count++;
+        ch->overlay.msgs[i] = msg;
+        ch->overlay.undos[i] = DP_UNDO_DONE;
+    }
+}
+
+static void overlay_compute(DP_CanvasHistory *ch)
+{
+    int used = ch->overlay.used;
+    for (int i = 0; i < used; ++i) {
+        ch->overlay.hist_undo[i] = ch->entries[i].undo;
+    }
+    ch->overlay.ops_count = 0;
+    DP_queue_each(&ch->fork.queue, sizeof(DP_ForkEntry), overlay_add_fork_entry,
+                  ch);
+}
+
+static DP_CanvasState *overlay_replay_dec(DP_CanvasHistory *ch,
+                                          DP_DrawContext *dc,
+                                          DP_CanvasState *cs, int history_start)
+{
+    if (history_start >= 0) {
+        int used = ch->overlay.used;
+        for (int i = history_start + 1; i < used; ++i) {
+            if (ch->overlay.hist_undo[i] == DP_UNDO_DONE) {
+                DP_Message *msg = ch->entries[i].msg;
+                DP_MessageType type = DP_message_type(msg);
+                if (type != DP_MSG_UNDO_POINT) {
+                    cs = replay_drawing_command_dec(ch, cs, dc, msg, type);
+                }
+            }
+        }
+    }
+
+    int count = ch->overlay.count;
+    for (int i = 0; i < count; ++i) {
+        if (ch->overlay.undos[i] == DP_UNDO_DONE) {
+            DP_Message *msg = ch->overlay.msgs[i];
+            DP_MessageType type = DP_message_type(msg);
+            if (type != DP_MSG_UNDO_POINT) {
+                cs = replay_drawing_command_dec(ch, cs, dc, msg, type);
+            }
+        }
+    }
+    return cs;
+}
+
+static bool fork_entry_is_undo(void *element, DP_UNUSED void *user)
+{
+    DP_ForkEntry *fe = element;
+    return DP_message_type(fe->msg) == DP_MSG_UNDO;
+}
+
+static bool fork_has_undo(DP_CanvasHistory *ch)
+{
+
+    return DP_queue_any(&ch->fork.queue, sizeof(DP_ForkEntry),
+                        fork_entry_is_undo, NULL);
+}
+
+static DP_CanvasState *replay_fork_overlay_dec(DP_CanvasHistory *ch,
+                                               DP_CanvasState *cs,
+                                               DP_DrawContext *dc)
+{
+    int used = ch->used;
+    overlay_init(ch, ch->fork.queue.used, used);
+    overlay_compute(ch);
+
+    int history_start = -1;
+    int min_changed = ch->overlay.min_changed;
+    if (min_changed < used) {
+        int start = search_save_point_index(ch, min_changed);
+        if (start >= 0) {
+            ch->replay.used = 0;
+            DP_canvas_state_decref(cs);
+            cs = DP_canvas_state_incref(ch->entries[start].state);
+            history_start = start;
+        }
+        else {
+            DP_warn("Can't find save point at or before %d for local undo",
+                    min_changed);
+        }
+    }
+    return overlay_replay_dec(ch, dc, cs, history_start);
 }
 
 static DP_CanvasState *replay_fork_dec(DP_CanvasHistory *ch, DP_CanvasState *cs,
@@ -828,9 +1097,16 @@ static DP_CanvasState *replay_fork_dec(DP_CanvasHistory *ch, DP_CanvasState *cs,
     bool starts_at_undo_point =
         DP_message_type(peek_fork_entry_message(ch)) == DP_MSG_UNDO_POINT;
     set_fork_start(ch, starts_at_undo_point);
-    DP_queue_each(&ch->fork.queue, sizeof(DP_ForkEntry), replay_fork_entry,
-                  (void *[]){ch, &cs, dc});
-    return cs;
+    if (fork_has_undo(ch)) {
+        return replay_fork_overlay_dec(ch, cs, dc);
+    }
+    else {
+        ch->overlay.ops_count = 0;
+        struct DP_ForkEntryReplayContext c = {ch, cs, dc};
+        DP_queue_each(&ch->fork.queue, sizeof(DP_ForkEntry), replay_fork_entry,
+                      &c);
+        return c.cs;
+    }
 }
 
 static void finish_replay(DP_CanvasHistory *ch, DP_CanvasState *cs,
@@ -894,6 +1170,46 @@ static bool search_and_replay_from(DP_CanvasHistory *ch, DP_DrawContext *dc,
     else {
         DP_error_set("Can't find save point at or before %d", target_index);
         return false;
+    }
+}
+
+static bool replay_fork_effective(DP_CanvasHistory *ch, DP_DrawContext *dc)
+{
+    DP_ASSERT(have_local_fork(ch));
+    int used = ch->used;
+    overlay_init(ch, ch->fork.queue.used, used);
+    overlay_compute(ch);
+
+    int target =
+        DP_min_int(ch->fork.start - ch->offset, ch->overlay.min_changed);
+    int start = search_save_point_index(ch, target);
+    if (start < 0) {
+        DP_error_set("Can't find save point at or before %d", target);
+        return false;
+    }
+
+    DP_CanvasState *cs = DP_canvas_state_incref(ch->entries[start].state);
+    cs = overlay_replay_dec(ch, dc, cs, start);
+    bool starts_at_undo_point =
+        DP_message_type(peek_fork_entry_message(ch)) == DP_MSG_UNDO_POINT;
+    set_fork_start(ch, starts_at_undo_point);
+    finish_replay(ch, cs, dc);
+    return true;
+}
+
+static bool replay_with_local_fork(DP_CanvasHistory *ch, DP_DrawContext *dc)
+{
+    if (have_local_fork(ch)) {
+        if (fork_has_undo(ch)) {
+            return replay_fork_effective(ch, dc);
+        }
+        else {
+            return search_and_replay_from(ch, dc, ch->fork.start - ch->offset,
+                                          true);
+        }
+    }
+    else {
+        return search_and_replay_from(ch, dc, ch->used - 1, true);
     }
 }
 
@@ -1362,12 +1678,6 @@ static bool redo(DP_CanvasHistory *ch, DP_DrawContext *dc,
 }
 
 
-static unsigned int get_undo_context_id(DP_Message *msg, DP_MsgUndo *mu)
-{
-    unsigned int override_id = DP_msg_undo_override_user(mu);
-    return override_id == 0 ? DP_message_context_id(msg) : override_id;
-}
-
 static bool handle_undo(DP_CanvasHistory *ch, DP_DrawContext *dc,
                         DP_Message *msg)
 {
@@ -1375,6 +1685,61 @@ static bool handle_undo(DP_CanvasHistory *ch, DP_DrawContext *dc,
     bool is_redo = DP_msg_undo_redo(mu);
     unsigned int context_id = get_undo_context_id(msg, mu);
     return is_redo ? redo(ch, dc, context_id) : undo(ch, dc, context_id);
+}
+
+static bool overlay_find_op(DP_CanvasHistory *ch, DP_Message *undo_msg,
+                            DP_Message **out_start_msg)
+{
+    for (int i = 0; i < ch->overlay.ops_count; ++i) {
+        if (ch->overlay.ops[i].undo_msg == undo_msg) {
+            *out_start_msg = ch->overlay.ops[i].start_msg;
+            return true;
+        }
+    }
+    return false;
+}
+
+static void drop_save_points_after(DP_CanvasHistory *ch, int start)
+{
+    for (int i = start + 1; i < ch->used; ++i) {
+        DP_CanvasHistoryEntry *entry = &ch->entries[i];
+        if (entry->state) {
+            DP_canvas_state_decref(entry->state);
+            entry->state = NULL;
+        }
+    }
+}
+
+static bool confirm_local_undo(DP_CanvasHistory *ch, DP_Message *msg,
+                               DP_Message *expected_start_msg)
+{
+    // Try to figure out whether the local undo/redo state is still valid. If
+    // yes, this just updates undo states and returns true. Otherwise it returns
+    // false and we go the long way round by doing a full replay.
+    DP_MsgUndo *mu = DP_message_internal(msg);
+    bool is_redo = DP_msg_undo_redo(mu);
+    unsigned int context_id = get_undo_context_id(msg, mu);
+    int depth;
+    int start = is_redo ? find_oldest_redo_point(ch, context_id, &depth)
+                        : find_first_undo_point(ch, context_id, &depth);
+    if (start < 0 || depth > ch->undo_depth_limit
+        || ch->entries[start].msg != expected_start_msg
+        || search_save_point_index(ch, start) < 0) {
+        return false;
+    }
+
+    if (is_redo) {
+        mark_entries_redone(ch, context_id, start);
+    }
+    else {
+        mark_entries_undone(ch, context_id, start);
+    }
+
+    // Save points after the start have invalid undo states and updating them
+    // would require replaying commands, which we want to avoid. So just drop
+    // them, replays can start from an earlier point instead.
+    drop_save_points_after(ch, start);
+    return true;
 }
 
 
@@ -1480,7 +1845,8 @@ static DP_ForkAction reconcile_remote_command(DP_CanvasHistory *ch,
             }
 
             if (type == DP_MSG_UNDO || type == DP_MSG_UNDO_POINT) {
-                // Undo operations aren't handled locally.
+                // Undos and redos are applied locally, but their undo state is
+                // not updated in the history yet. Handle those normally now.
                 return DP_FORK_ACTION_CONCURRENT;
             }
             else {
@@ -1541,6 +1907,17 @@ static bool handle_remote_command(DP_CanvasHistory *ch, DP_DrawContext *dc,
     HISTORY_DEBUG("Handle remote %s command from user %u",
                   DP_message_type_enum_name_unprefixed(type),
                   DP_message_context_id(msg));
+
+    size_t fork_before = ch->fork.queue.used;
+    bool op_found = false;
+    DP_Message *op_start_msg = NULL;
+    if (type == DP_MSG_UNDO && fork_before != 0) {
+        DP_Message *head = peek_fork_entry_message(ch);
+        if (DP_message_type(head) == DP_MSG_UNDO) {
+            op_found = overlay_find_op(ch, head, &op_start_msg);
+        }
+    }
+
     int index;
     DP_ForkAction fork_action;
     if (append_to_history) {
@@ -1555,7 +1932,22 @@ static bool handle_remote_command(DP_CanvasHistory *ch, DP_DrawContext *dc,
 
     switch (fork_action) {
     case DP_FORK_ACTION_CONCURRENT: {
-        return handle_command(ch, dc, msg, type, index);
+        // If the fork shrank from an undo, it matched our own.
+        bool matched_local_undo =
+            type == DP_MSG_UNDO && ch->fork.queue.used < fork_before;
+        if (matched_local_undo && op_found && op_start_msg
+            && confirm_local_undo(ch, msg, op_start_msg)) {
+            return true;
+        }
+
+        bool ok = handle_command(ch, dc, msg, type, index);
+        bool took_effect_locally = !op_found || op_start_msg;
+        if (matched_local_undo && !ok && took_effect_locally) {
+            // The actual undo failed, for example because it hit the depth
+            // limit. Purge the stale local state.
+            replay_with_local_fork(ch, dc);
+        }
+        return ok;
     }
     case DP_FORK_ACTION_ROLLBACK:
         if (!search_and_replay_from(ch, dc, ch->fork.start - ch->offset,
@@ -1653,8 +2045,18 @@ bool DP_canvas_history_handle_local(DP_CanvasHistory *ch, DP_DrawContext *dc,
     }
     push_fork_entry_inc(ch, msg);
 
-    bool ok = type == DP_MSG_UNDO || type == DP_MSG_UNDO_POINT
-           || handle_drawing_command(ch, dc, msg);
+    bool ok;
+    switch (type) {
+    case DP_MSG_UNDO_POINT:
+        ok = true;
+        break;
+    case DP_MSG_UNDO:
+        ok = replay_fork_effective(ch, dc);
+        break;
+    default:
+        ok = handle_drawing_command(ch, dc, msg);
+        break;
+    }
     validate_history(ch, true);
 
     DP_PERF_END(fn);

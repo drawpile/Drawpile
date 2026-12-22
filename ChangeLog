@@ -26,6 +26,7 @@ Unreleased Version 2.3.2-pre
  * Feature: Add threshold setting for binary transform option. You can effectively adjust the line thickness this way.
  * Feature: Add torcado's CleanEdge as a transform option. It is well-suited for pixel art and one-pixel thick lines. Thanks ramskulls for suggesting.
  * Fix: Some cases where the canvas could desynchronize. Seems to have been pretty rare in practice. Thanks Bluestrins for reporting one of these cases.
+ * Feature: Make undos and redos apply immediately locally, instead of waiting for a round-trip to the server.
 
 2026-10-21 Version 2.3.1
  * Fix: Make dock tab icons show up properly on Qt 6.11, they could end up blank there.
