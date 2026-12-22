@@ -89,7 +89,7 @@ are also used to determine whether a session recording is compatible with the us
 Protocol stability promises:
 
  * No breaking changes between patch releases (e.g. 2.0.0 and 2.0.1)
- * Client compatability may only be broken between minor number bumps (e.g. 2.0.0 and 2.1.0)
+ * Client compatibility may only be broken between minor number bumps (e.g. 2.0.0 and 2.1.0)
  * Server compatibility may only be broken between major number bumps (e.g. 2.0.0 and 3.0.0)
  * New server features may be added at any time, but they should not break older clients,
    nor should a missing feature break newer clients.
@@ -189,7 +189,7 @@ Protocol stability promises:
  * Increased UserAttr::attrs length to 16 bits to make room for more future attributes
  * Added MOD and AUTH UserAttr attributes
  * Use int32 coordinates in PutImage, CanvasResize and FillRect
- * Breaks compatiblity with previous version
+ * Breaks compatibility with previous version
  * First version to support session hibernation
 
 ### Protocol 10.2 (0.9.0)
