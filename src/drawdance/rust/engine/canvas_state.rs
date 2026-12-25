@@ -13,7 +13,7 @@ use crate::{
     DP_canvas_state_layer_props_noinc, DP_canvas_state_layers_noinc,
     DP_canvas_state_metadata_noinc, DP_canvas_state_to_flat_separated_urgba8,
     DP_canvas_state_transient, DP_canvas_state_width, DP_load_canvas, DP_load_context_dispose_take,
-    DP_load_context_make, DP_save, DP_tile_incref,
+    DP_load_context_make, DP_save_canvas, DP_save_context_make, DP_tile_incref,
     DP_transient_canvas_state_background_tile_set_noinc, DP_transient_canvas_state_decref,
     DP_transient_canvas_state_height_set, DP_transient_canvas_state_incref,
     DP_transient_canvas_state_layer_routes_reindex, DP_transient_canvas_state_new,
@@ -105,15 +105,14 @@ pub trait BaseCanvasState {
     fn save(&self, dc: &mut DrawContext, save_type: DP_SaveImageType, path: String) -> Result<()> {
         let cpath = CString::new(path)?;
         let result = unsafe {
-            DP_save(
+            let mut sc = DP_save_context_make(
                 self.persistent_ptr(),
                 dc.as_ptr(),
                 save_type,
                 cpath.as_ptr(),
-                null(),
-                None,
-                null_mut(),
-            )
+            );
+            DP_save_canvas(&mut sc);
+            sc.out.result
         };
         if result == DP_SAVE_RESULT_SUCCESS {
             Ok(())

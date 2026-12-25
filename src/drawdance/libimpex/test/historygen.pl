@@ -523,9 +523,8 @@ sub generate_tests ($path, @states) {
                           DP_DrawContext *dc)
     {
         DP_CanvasState *cs = DP_canvas_history_get_noinc_nolock(ch);
-        DP_SaveResult result =
-            DP_save(cs, dc, DP_SAVE_IMAGE_PNG, path, NULL, NULL, NULL);
-        if (result != DP_SAVE_RESULT_SUCCESS) {
+        DP_SaveContext sc = DP_save_context_make(cs, dc, DP_SAVE_IMAGE_PNG, path);
+        if (!DP_save_canvas(&sc)) {
             DP_panic("Error saving to %s: %s", path, DP_error());
         }
     }

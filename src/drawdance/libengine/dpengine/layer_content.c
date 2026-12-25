@@ -2052,6 +2052,43 @@ void DP_transient_layer_content_merge(DP_TransientLayerContent *tlc,
     DP_transient_tile_decref_nullable(tmp_tt);
 }
 
+void DP_transient_layer_content_mask_with(DP_TransientLayerContent *tlc,
+                                          unsigned int context_id,
+                                          DP_LayerContent *lc)
+{
+    DP_ASSERT(tlc);
+    DP_ASSERT(DP_atomic_get(&tlc->refcount) > 0);
+    DP_ASSERT(tlc->transient);
+    DP_ASSERT(lc);
+    DP_ASSERT(DP_atomic_get(&lc->refcount) > 0);
+    DP_ASSERT(tlc->width == lc->width);
+    DP_ASSERT(tlc->height == lc->height);
+
+    int count = DP_tile_total_round(lc->width, lc->height);
+    for (int i = 0; i < count; ++i) {
+        DP_Tile *source_tile = tlc->elements[i].tile;
+        if (source_tile) {
+            DP_Tile *mask_tile = lc->elements[i].tile;
+            if (!mask_tile) {
+                DP_tile_decref(source_tile);
+                tlc->elements[i].tile = NULL;
+            }
+            else if (!DP_tile_opaque_ident(mask_tile)) {
+                if (DP_tile_transient(source_tile)) {
+                    DP_transient_tile_mask_in_place(
+                        (DP_TransientTile *)source_tile, mask_tile);
+                }
+                else {
+                    tlc->elements[i].transient_tile =
+                        DP_transient_tile_new_masked(source_tile, mask_tile,
+                                                     context_id);
+                    DP_tile_decref(source_tile);
+                }
+            }
+        }
+    }
+}
+
 
 static DP_TransientLayerList *
 get_transient_sub_contents(DP_TransientLayerContent *tlc, int reserve)
@@ -2560,6 +2597,14 @@ void DP_transient_layer_content_sublayer_insert_inc(
     int index = DP_transient_layer_list_count(tll) - 1;
     DP_transient_layer_list_set_content_inc(tll, sub_lc, index);
     DP_transient_layer_props_list_set_inc(tlpl, sub_lp, index);
+}
+
+bool DP_transient_layer_content_has_sublayers(DP_TransientLayerContent *tlc)
+{
+    DP_ASSERT(tlc);
+    DP_ASSERT(DP_atomic_get(&tlc->refcount) > 0);
+    DP_ASSERT(tlc->transient);
+    return DP_layer_content_has_sublayers((DP_LayerContent *)tlc);
 }
 
 void DP_transient_layer_content_merge_sublayer_at(DP_TransientLayerContent *tlc,

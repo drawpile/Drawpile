@@ -9,9 +9,9 @@ use crate::{
     DP_paint_engine_handle_inc, DP_paint_engine_new_inc, DP_paint_engine_playback_begin,
     DP_paint_engine_playback_play, DP_paint_engine_playback_skip_by, DP_paint_engine_playback_step,
     DP_paint_engine_render_everything, DP_paint_engine_reveal_censored_set, DP_paint_engine_tick,
-    DP_paint_engine_view_canvas_state_inc, DP_pixel15_unpremultiply, DP_save, DP_tile_same_pixel,
-    DP_upixel15_to_8, DP_write_bigendian_uint32, DP_MSG_INTERVAL,
-    DP_MSG_LOCAL_CHANGE_TYPE_BACKGROUND_TILE, DP_MSG_UNDO,
+    DP_paint_engine_view_canvas_state_inc, DP_pixel15_unpremultiply, DP_save_canvas,
+    DP_save_context_make, DP_tile_same_pixel, DP_upixel15_to_8, DP_write_bigendian_uint32,
+    DP_MSG_INTERVAL, DP_MSG_LOCAL_CHANGE_TYPE_BACKGROUND_TILE, DP_MSG_UNDO,
     DP_PAINT_ENGINE_FILTER_MESSAGE_FLAG_NO_TIME, DP_PLAYER_RECORDING_END, DP_PLAYER_SUCCESS,
     DP_SAVE_RESULT_SUCCESS, DP_TILE_SIZE,
 };
@@ -409,15 +409,9 @@ impl PaintEngine {
         let cpath = CString::new(path)?;
         let cs = unsafe { DP_paint_engine_view_canvas_state_inc(self.paint_engine) };
         let result = unsafe {
-            DP_save(
-                cs,
-                self.main_dc.as_ptr(),
-                save_type,
-                cpath.as_ptr(),
-                ptr::null(),
-                None,
-                ptr::null_mut(),
-            )
+            let mut sc = DP_save_context_make(cs, self.main_dc.as_ptr(), save_type, cpath.as_ptr());
+            DP_save_canvas(&mut sc);
+            sc.out.result
         };
         unsafe { DP_canvas_state_decref(cs) }
         if result == DP_SAVE_RESULT_SUCCESS {

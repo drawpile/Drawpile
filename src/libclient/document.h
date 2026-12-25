@@ -108,7 +108,7 @@ public:
 		const drawdance::CanvasState &canvasState, bool isCurrentState,
 		bool exported, bool append, bool copyPrevious);
 	void exportTemplate(const QString &path);
-	bool saveSelection(const QString &path);
+	bool saveSelection(const QString &path, DP_SaveImageType type);
 	bool isSaveInProgress() const { return m_saveInProgress; }
 	bool isProjectRecording() const;
 
@@ -118,7 +118,8 @@ public:
 	void downloadCanvasState(
 		const QString &fileName, DP_SaveImageType type, bool isCurrentState,
 		QTemporaryDir *tempDir, const drawdance::CanvasState &canvasState);
-	void downloadSelection(const QString &fileName);
+	void downloadSelection(
+		const QString &fileName, DP_SaveImageType type, QTemporaryDir *tempDir);
 #endif
 
 	// Saves the current state appended to the last project file, if any, to a
@@ -328,8 +329,7 @@ public slots:
 
 	QRect selectedLayerBounds() const;
 
-	void copyVisible();
-	void copyMerged();
+	void copyMerged(bool includeBackground);
 	void copyLayer();
 	void cutLayer();
 
@@ -393,7 +393,6 @@ private:
 		QObject *saver, QTemporaryDir *tempDir, const QString &errorMessage);
 	void cleanUpDownload(QObject *saver, QTemporaryDir *tempDir);
 #endif
-	QImage cropOrSelectionToImage();
 	void setCurrentPath(const QString &path, DP_SaveImageType type);
 	void setExportPath(const QString &path, DP_SaveImageType type);
 	void setProjectPath(const QString &path);
@@ -422,10 +421,12 @@ private:
 	void setServerSupportsInviteCodes(bool serverSupportsInviteCodes);
 
 	bool copyFromLayer(int layer);
-	void fillBackground(QImage &img);
+	void putImageOnClipboard(const QImage &img, QPoint pos) const;
 	void selectLayer(bool includeMask);
 	void selectAllOp(int op);
 	void selectOp(int op, const QRect &bounds, const QImage &mask = QImage());
+
+	bool getSaveCropParameters(QRect &outCrop, int &outSelectionId) const;
 
 	QRect selectedLayerBoundsWith(
 		const drawdance::CanvasState &canvasState,

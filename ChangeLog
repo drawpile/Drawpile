@@ -31,6 +31,8 @@ Unreleased Version 2.3.2-pre
  * Fix: Make fill and selection feathering look less discontinuous. This was especially visible at larger feather values. The new way should also be significantly faster.
  * Feature: Selection and fill expansion and shrinking by using a smarter algorithm. The results should be the same as before. Thanks TGS for suggesting.
  * Fix: Properly shift annotations on canvas resize.
+ * Feature: Exporting a selection or crop now supports ora and dpcs formats.
+ * Feature: Export selected, export cropped, copy merged and copy without background now all include rasterized annotations and properly handle partially transparent backgrounds.
 
 2026-10-21 Version 2.3.1
  * Fix: Make dock tab icons show up properly on Qt 6.11, they could end up blank there.

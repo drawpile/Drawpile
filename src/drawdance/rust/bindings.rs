@@ -9,6 +9,11 @@ pub const DP_LITTLE_ENDIAN: u32 = 1;
 pub const DP_BIG_ENDIAN: u32 = 2;
 pub const DP_BYTE_ORDER: u32 = 1;
 pub const DP_BYTE_ORDER_LITTLE_ENDIAN: u32 = 1;
+pub const DP_OUTPUT_CONTROL_QIODEVICE: u32 = 1;
+pub const DP_OUTPUT_CONTROL_CLEAR: u32 = 2;
+pub const DP_OUTPUT_CONTROL_BUFFER: u32 = 3;
+pub const DP_OUTPUT_CONTROL_BUFFER_SIZE: u32 = 4;
+pub const DP_OUTPUT_CONTROL_FREE_ON_CLOSE_SET: u32 = 5;
 pub const DP_PERF_VERSION: &[u8; 2] = b"2\0";
 pub const DP_PERF_INVALID_HANDLE: i32 = -1;
 pub const DP_BIT15: u32 = 32768;
@@ -310,7 +315,8 @@ pub const DP_MSG_TRANSFORM_REGION_MATCH_LENGTH: u32 = 59;
 pub const DP_MSG_TRANSFORM_REGION_MODE_NEAREST: u32 = 0;
 pub const DP_MSG_TRANSFORM_REGION_MODE_BILINEAR: u32 = 1;
 pub const DP_MSG_TRANSFORM_REGION_MODE_BINARY: u32 = 2;
-pub const DP_MSG_TRANSFORM_REGION_NUM_MODE: u32 = 3;
+pub const DP_MSG_TRANSFORM_REGION_MODE_CLEAN_EDGE: u32 = 3;
+pub const DP_MSG_TRANSFORM_REGION_NUM_MODE: u32 = 4;
 pub const DP_MSG_TRANSFORM_REGION_MASK_MIN_SIZE: u32 = 0;
 pub const DP_MSG_TRANSFORM_REGION_MASK_MAX_SIZE: u32 = 65478;
 pub const DP_MSG_TRACK_CREATE_STATIC_LENGTH: u32 = 6;
@@ -875,6 +881,12 @@ extern "C" {
         size: usize,
     ) -> *mut DP_Input;
 }
+extern "C" {
+    pub fn DP_zstd_stream_input_new(
+        buffer: *const ::std::os::raw::c_void,
+        size: usize,
+    ) -> *mut DP_Input;
+}
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct DP_BufferedInput {
@@ -943,8 +955,6 @@ pub struct DP_OutputMethods {
             size: usize,
         ) -> usize,
     >,
-    pub clear:
-        ::std::option::Option<unsafe extern "C" fn(internal: *mut ::std::os::raw::c_void) -> bool>,
     pub flush:
         ::std::option::Option<unsafe extern "C" fn(internal: *mut ::std::os::raw::c_void) -> bool>,
     pub tell: ::std::option::Option<
@@ -953,8 +963,12 @@ pub struct DP_OutputMethods {
     pub seek: ::std::option::Option<
         unsafe extern "C" fn(internal: *mut ::std::os::raw::c_void, offset: usize) -> bool,
     >,
-    pub qiodevice: ::std::option::Option<
-        unsafe extern "C" fn(internal: *mut ::std::os::raw::c_void) -> *mut QIODevice,
+    pub control: ::std::option::Option<
+        unsafe extern "C" fn(
+            internal: *mut ::std::os::raw::c_void,
+            command: ::std::os::raw::c_int,
+            param: *mut ::std::os::raw::c_void,
+        ) -> bool,
     >,
     pub dispose: ::std::option::Option<
         unsafe extern "C" fn(internal: *mut ::std::os::raw::c_void, discard: bool) -> bool,
@@ -966,7 +980,7 @@ fn bindgen_test_layout_DP_OutputMethods() {
     let ptr = UNINIT.as_ptr();
     assert_eq!(
         ::std::mem::size_of::<DP_OutputMethods>(),
-        56usize,
+        48usize,
         "Size of DP_OutputMethods"
     );
     assert_eq!(
@@ -980,33 +994,28 @@ fn bindgen_test_layout_DP_OutputMethods() {
         "Offset of field: DP_OutputMethods::write"
     );
     assert_eq!(
-        unsafe { ::std::ptr::addr_of!((*ptr).clear) as usize - ptr as usize },
-        8usize,
-        "Offset of field: DP_OutputMethods::clear"
-    );
-    assert_eq!(
         unsafe { ::std::ptr::addr_of!((*ptr).flush) as usize - ptr as usize },
-        16usize,
+        8usize,
         "Offset of field: DP_OutputMethods::flush"
     );
     assert_eq!(
         unsafe { ::std::ptr::addr_of!((*ptr).tell) as usize - ptr as usize },
-        24usize,
+        16usize,
         "Offset of field: DP_OutputMethods::tell"
     );
     assert_eq!(
         unsafe { ::std::ptr::addr_of!((*ptr).seek) as usize - ptr as usize },
-        32usize,
+        24usize,
         "Offset of field: DP_OutputMethods::seek"
     );
     assert_eq!(
-        unsafe { ::std::ptr::addr_of!((*ptr).qiodevice) as usize - ptr as usize },
-        40usize,
-        "Offset of field: DP_OutputMethods::qiodevice"
+        unsafe { ::std::ptr::addr_of!((*ptr).control) as usize - ptr as usize },
+        32usize,
+        "Offset of field: DP_OutputMethods::control"
     );
     assert_eq!(
         unsafe { ::std::ptr::addr_of!((*ptr).dispose) as usize - ptr as usize },
-        48usize,
+        40usize,
         "Offset of field: DP_OutputMethods::dispose"
     );
 }
@@ -1047,9 +1056,6 @@ extern "C" {
     ) -> bool;
 }
 extern "C" {
-    pub fn DP_output_clear(output: *mut DP_Output) -> bool;
-}
-extern "C" {
     pub fn DP_output_flush(output: *mut DP_Output) -> bool;
 }
 extern "C" {
@@ -1059,7 +1065,23 @@ extern "C" {
     pub fn DP_output_seek(output: *mut DP_Output, offset: usize) -> bool;
 }
 extern "C" {
-    pub fn DP_output_qiodevice(output: *mut DP_Output) -> *mut QIODevice;
+    pub fn DP_output_control(
+        output: *mut DP_Output,
+        command: ::std::os::raw::c_int,
+        param: *mut ::std::os::raw::c_void,
+    ) -> bool;
+}
+extern "C" {
+    pub fn DP_output_clear(output: *mut DP_Output) -> bool;
+}
+extern "C" {
+    pub fn DP_output_buffer(output: *mut DP_Output) -> *mut ::std::os::raw::c_void;
+}
+extern "C" {
+    pub fn DP_output_buffer_size(output: *mut DP_Output) -> usize;
+}
+extern "C" {
+    pub fn DP_output_free_on_close_set(output: *mut DP_Output, free_on_close: bool) -> bool;
 }
 extern "C" {
     pub fn DP_file_output_new_from_stdout(close: bool) -> *mut DP_Output;
@@ -1078,11 +1100,19 @@ extern "C" {
     pub fn DP_gzip_output_new_from_path(path: *const ::std::os::raw::c_char) -> *mut DP_Output;
 }
 extern "C" {
-    pub fn DP_mem_output_new(
-        initial_capacity: usize,
-        free_on_close: bool,
-        out_buffer: *mut *mut *mut ::std::os::raw::c_void,
-        out_size: *mut *mut usize,
+    pub fn DP_mem_output_new(initial_capacity: usize, free_on_close: bool) -> *mut DP_Output;
+}
+pub type DP_OutputStreamWriteFn = ::std::option::Option<
+    unsafe extern "C" fn(
+        user: *mut ::std::os::raw::c_void,
+        data: *mut ::std::os::raw::c_void,
+        size: usize,
+    ),
+>;
+extern "C" {
+    pub fn DP_zstd_stream_output_new(
+        write: DP_OutputStreamWriteFn,
+        user: *mut ::std::os::raw::c_void,
     ) -> *mut DP_Output;
 }
 pub const DP_OUTPUT_BINARY_TYPE_END: DP_OutputBinaryType = 0;
@@ -1767,6 +1797,9 @@ extern "C" {
 }
 extern "C" {
     pub fn DP_blend_pixel8(dst: DP_Pixel8, src: DP_Pixel8, opacity: u8) -> DP_Pixel8;
+}
+extern "C" {
+    pub fn DP_lerp_pixel8(a: DP_Pixel8, b: DP_Pixel8, t: u8) -> DP_Pixel8;
 }
 extern "C" {
     pub fn DP_rgb_to_spectral(r: f32, g: f32, b: f32) -> DP_Spectral;
@@ -2663,6 +2696,11 @@ extern "C" {
 extern "C" {
     pub fn DP_draw_context_zstd_dctx(dc: *mut DP_DrawContext) -> *mut *mut ZSTD_DCtx;
 }
+#[repr(C)]
+#[derive(Debug)]
+pub struct DP_ImageTransformOptions {
+    _unused: [u8; 0],
+}
 pub const DP_IMAGE_FILE_TYPE_GUESS: DP_ImageFileType = 0;
 pub const DP_IMAGE_FILE_TYPE_PNG: DP_ImageFileType = 1;
 pub const DP_IMAGE_FILE_TYPE_JPEG: DP_ImageFileType = 2;
@@ -2785,7 +2823,7 @@ extern "C" {
         src_pixels: *const DP_Pixel8,
         dc: *mut DP_DrawContext,
         dst_quad: *const DP_Quad,
-        interpolation: ::std::os::raw::c_int,
+        opts: *const DP_ImageTransformOptions,
         check_bounds: bool,
         out_offset_x: *mut ::std::os::raw::c_int,
         out_offset_y: *mut ::std::os::raw::c_int,
@@ -2796,7 +2834,7 @@ extern "C" {
         img: *mut DP_Image,
         dc: *mut DP_DrawContext,
         dst_quad: *const DP_Quad,
-        interpolation: ::std::os::raw::c_int,
+        opts: *const DP_ImageTransformOptions,
         out_offset_x: *mut ::std::os::raw::c_int,
         out_offset_y: *mut ::std::os::raw::c_int,
     ) -> *mut DP_Image;
@@ -3453,6 +3491,13 @@ extern "C" {
     );
 }
 extern "C" {
+    pub fn DP_transient_layer_content_mask_with(
+        tlc: *mut DP_TransientLayerContent,
+        context_id: ::std::os::raw::c_uint,
+        lc: *mut DP_LayerContent,
+    );
+}
+extern "C" {
     pub fn DP_transient_layer_content_pixel_at_put(
         tlc: *mut DP_TransientLayerContent,
         context_id: ::std::os::raw::c_uint,
@@ -3578,6 +3623,9 @@ extern "C" {
     );
 }
 extern "C" {
+    pub fn DP_transient_layer_content_has_sublayers(tlc: *mut DP_TransientLayerContent) -> bool;
+}
+extern "C" {
     pub fn DP_transient_layer_content_merge_sublayer_at(
         tlc: *mut DP_TransientLayerContent,
         context_id: ::std::os::raw::c_uint,
@@ -3586,7 +3634,7 @@ extern "C" {
 }
 extern "C" {
     pub fn DP_transient_layer_content_merge_all_sublayers(
-        tl: *mut DP_TransientLayerContent,
+        tlc: *mut DP_TransientLayerContent,
         context_id: ::std::os::raw::c_uint,
     );
 }
@@ -5475,6 +5523,9 @@ extern "C" {
     );
 }
 extern "C" {
+    pub fn DP_canvas_history_local_fork_count(ch: *mut DP_CanvasHistory) -> ::std::os::raw::c_int;
+}
+extern "C" {
     pub fn DP_canvas_history_local_fork_clear(
         ch: *mut DP_CanvasHistory,
         dc: *mut DP_DrawContext,
@@ -6769,7 +6820,7 @@ extern "C" {
         width: ::std::os::raw::c_int,
         height: ::std::os::raw::c_int,
         dst_quad: *const DP_Quad,
-        interpolation: ::std::os::raw::c_int,
+        opts: *const DP_ImageTransformOptions,
         get_pixels: DP_PreviewTransformGetPixelsFn,
         dispose_pixels: DP_PreviewTransformDisposePixelsFn,
         user: *mut ::std::os::raw::c_void,
@@ -7376,7 +7427,7 @@ extern "C" {
         width: ::std::os::raw::c_int,
         height: ::std::os::raw::c_int,
         dst_quad: *const DP_Quad,
-        interpolation: ::std::os::raw::c_int,
+        opts: *const DP_ImageTransformOptions,
         get_pixels: DP_PreviewTransformGetPixelsFn,
         dispose_pixels: DP_PreviewTransformDisposePixelsFn,
         user: *mut ::std::os::raw::c_void,
@@ -8803,9 +8854,146 @@ extern "C" {
 pub struct DP_Annotation {
     _unused: [u8; 0],
 }
+pub type DP_SaveBakeAnnotationFn = ::std::option::Option<
+    unsafe extern "C" fn(
+        user: *mut ::std::os::raw::c_void,
+        a: *mut DP_Annotation,
+        out: *mut ::std::os::raw::c_uchar,
+    ) -> bool,
+>;
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct DP_SaveContextIn {
+    pub cs: *mut DP_CanvasState,
+    pub dc: *mut DP_DrawContext,
+    pub type_: DP_SaveImageType,
+    pub mask_selection_id: ::std::os::raw::c_int,
+    pub path: *const ::std::os::raw::c_char,
+    pub crop_or_null: *mut DP_Rect,
+    pub vmf_or_null: *const DP_ViewModeFilter,
+    pub bake_annotation: DP_SaveBakeAnnotationFn,
+    pub user: *mut ::std::os::raw::c_void,
+}
+#[test]
+fn bindgen_test_layout_DP_SaveContextIn() {
+    const UNINIT: ::std::mem::MaybeUninit<DP_SaveContextIn> = ::std::mem::MaybeUninit::uninit();
+    let ptr = UNINIT.as_ptr();
+    assert_eq!(
+        ::std::mem::size_of::<DP_SaveContextIn>(),
+        64usize,
+        "Size of DP_SaveContextIn"
+    );
+    assert_eq!(
+        ::std::mem::align_of::<DP_SaveContextIn>(),
+        8usize,
+        "Alignment of DP_SaveContextIn"
+    );
+    assert_eq!(
+        unsafe { ::std::ptr::addr_of!((*ptr).cs) as usize - ptr as usize },
+        0usize,
+        "Offset of field: DP_SaveContextIn::cs"
+    );
+    assert_eq!(
+        unsafe { ::std::ptr::addr_of!((*ptr).dc) as usize - ptr as usize },
+        8usize,
+        "Offset of field: DP_SaveContextIn::dc"
+    );
+    assert_eq!(
+        unsafe { ::std::ptr::addr_of!((*ptr).type_) as usize - ptr as usize },
+        16usize,
+        "Offset of field: DP_SaveContextIn::type_"
+    );
+    assert_eq!(
+        unsafe { ::std::ptr::addr_of!((*ptr).mask_selection_id) as usize - ptr as usize },
+        20usize,
+        "Offset of field: DP_SaveContextIn::mask_selection_id"
+    );
+    assert_eq!(
+        unsafe { ::std::ptr::addr_of!((*ptr).path) as usize - ptr as usize },
+        24usize,
+        "Offset of field: DP_SaveContextIn::path"
+    );
+    assert_eq!(
+        unsafe { ::std::ptr::addr_of!((*ptr).crop_or_null) as usize - ptr as usize },
+        32usize,
+        "Offset of field: DP_SaveContextIn::crop_or_null"
+    );
+    assert_eq!(
+        unsafe { ::std::ptr::addr_of!((*ptr).vmf_or_null) as usize - ptr as usize },
+        40usize,
+        "Offset of field: DP_SaveContextIn::vmf_or_null"
+    );
+    assert_eq!(
+        unsafe { ::std::ptr::addr_of!((*ptr).bake_annotation) as usize - ptr as usize },
+        48usize,
+        "Offset of field: DP_SaveContextIn::bake_annotation"
+    );
+    assert_eq!(
+        unsafe { ::std::ptr::addr_of!((*ptr).user) as usize - ptr as usize },
+        56usize,
+        "Offset of field: DP_SaveContextIn::user"
+    );
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct DP_SaveContextOut {
+    pub result: DP_SaveResult,
+}
+#[test]
+fn bindgen_test_layout_DP_SaveContextOut() {
+    const UNINIT: ::std::mem::MaybeUninit<DP_SaveContextOut> = ::std::mem::MaybeUninit::uninit();
+    let ptr = UNINIT.as_ptr();
+    assert_eq!(
+        ::std::mem::size_of::<DP_SaveContextOut>(),
+        4usize,
+        "Size of DP_SaveContextOut"
+    );
+    assert_eq!(
+        ::std::mem::align_of::<DP_SaveContextOut>(),
+        4usize,
+        "Alignment of DP_SaveContextOut"
+    );
+    assert_eq!(
+        unsafe { ::std::ptr::addr_of!((*ptr).result) as usize - ptr as usize },
+        0usize,
+        "Offset of field: DP_SaveContextOut::result"
+    );
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct DP_SaveContext {
+    pub in_: DP_SaveContextIn,
+    pub out: DP_SaveContextOut,
+}
+#[test]
+fn bindgen_test_layout_DP_SaveContext() {
+    const UNINIT: ::std::mem::MaybeUninit<DP_SaveContext> = ::std::mem::MaybeUninit::uninit();
+    let ptr = UNINIT.as_ptr();
+    assert_eq!(
+        ::std::mem::size_of::<DP_SaveContext>(),
+        72usize,
+        "Size of DP_SaveContext"
+    );
+    assert_eq!(
+        ::std::mem::align_of::<DP_SaveContext>(),
+        8usize,
+        "Alignment of DP_SaveContext"
+    );
+    assert_eq!(
+        unsafe { ::std::ptr::addr_of!((*ptr).in_) as usize - ptr as usize },
+        0usize,
+        "Offset of field: DP_SaveContext::in_"
+    );
+    assert_eq!(
+        unsafe { ::std::ptr::addr_of!((*ptr).out) as usize - ptr as usize },
+        64usize,
+        "Offset of field: DP_SaveContext::out"
+    );
+}
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct DP_SaveFormat {
+    pub type_: DP_SaveImageType,
     pub title: *const ::std::os::raw::c_char,
     pub extensions: *mut *const ::std::os::raw::c_char,
 }
@@ -8815,7 +9003,7 @@ fn bindgen_test_layout_DP_SaveFormat() {
     let ptr = UNINIT.as_ptr();
     assert_eq!(
         ::std::mem::size_of::<DP_SaveFormat>(),
-        16usize,
+        24usize,
         "Size of DP_SaveFormat"
     );
     assert_eq!(
@@ -8824,26 +9012,24 @@ fn bindgen_test_layout_DP_SaveFormat() {
         "Alignment of DP_SaveFormat"
     );
     assert_eq!(
-        unsafe { ::std::ptr::addr_of!((*ptr).title) as usize - ptr as usize },
+        unsafe { ::std::ptr::addr_of!((*ptr).type_) as usize - ptr as usize },
         0usize,
+        "Offset of field: DP_SaveFormat::type_"
+    );
+    assert_eq!(
+        unsafe { ::std::ptr::addr_of!((*ptr).title) as usize - ptr as usize },
+        8usize,
         "Offset of field: DP_SaveFormat::title"
     );
     assert_eq!(
         unsafe { ::std::ptr::addr_of!((*ptr).extensions) as usize - ptr as usize },
-        8usize,
+        16usize,
         "Offset of field: DP_SaveFormat::extensions"
     );
 }
 extern "C" {
     pub fn DP_save_supported_formats() -> *const DP_SaveFormat;
 }
-pub type DP_SaveBakeAnnotationFn = ::std::option::Option<
-    unsafe extern "C" fn(
-        user: *mut ::std::os::raw::c_void,
-        a: *mut DP_Annotation,
-        out: *mut ::std::os::raw::c_uchar,
-    ) -> bool,
->;
 extern "C" {
     pub fn DP_save_image_type_guess(path: *const ::std::os::raw::c_char) -> DP_SaveImageType;
 }
@@ -8873,15 +9059,24 @@ extern "C" {
     pub fn DP_save_image_type_is_flat_image(type_: DP_SaveImageType) -> bool;
 }
 extern "C" {
-    pub fn DP_save(
+    pub fn DP_save_context_make(
         cs: *mut DP_CanvasState,
         dc: *mut DP_DrawContext,
         type_: DP_SaveImageType,
         path: *const ::std::os::raw::c_char,
-        vmf_or_null: *const DP_ViewModeFilter,
-        bake_annotation: DP_SaveBakeAnnotationFn,
-        user: *mut ::std::os::raw::c_void,
-    ) -> DP_SaveResult;
+    ) -> DP_SaveContext;
+}
+extern "C" {
+    pub fn DP_save_flatten_context_make(
+        cs: *mut DP_CanvasState,
+        dc: *mut DP_DrawContext,
+    ) -> DP_SaveContext;
+}
+extern "C" {
+    pub fn DP_save_flatten(sc: *mut DP_SaveContext, include_background: bool) -> *mut DP_Image;
+}
+extern "C" {
+    pub fn DP_save_canvas(sc: *mut DP_SaveContext) -> bool;
 }
 pub type DP_SaveProgressFn = ::std::option::Option<
     unsafe extern "C" fn(user: *mut ::std::os::raw::c_void, progress: f64) -> bool,

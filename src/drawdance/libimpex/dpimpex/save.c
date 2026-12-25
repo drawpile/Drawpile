@@ -25,12 +25,16 @@
 #include <dpengine/layer_list.h>
 #include <dpengine/layer_props.h>
 #include <dpengine/layer_props_list.h>
+#include <dpengine/ops.h>
 #include <dpengine/project.h>
+#include <dpengine/selection.h>
 #include <dpengine/tile.h>
+#include <dpengine/tile_iterator.h>
 #include <dpengine/timeline.h>
 #include <dpengine/track.h>
 #include <dpengine/view_mode.h>
 #include <dpmsg/blend_mode.h>
+#include <dpmsg/ids.h>
 #include <dpmsg/messages.h>
 #include <uthash_inc.h>
 
@@ -48,15 +52,15 @@ const DP_SaveFormat *DP_save_supported_formats(void)
     static const char *webp_ext[] = {"webp", NULL};
     static const char *psd_ext[] = {"psd", NULL};
     static const DP_SaveFormat formats[] = {
-        {"Drawpile Project", dppr_ext},
-        {"Drawpile Canvas", dpcs_ext},
-        {"OpenRaster", ora_ext},
-        {"PNG", png_ext},
-        {"JPEG", jpeg_ext},
-        {"QOI", qoi_ext},
-        {"WEBP", webp_ext},
-        {"Photoshop Document", psd_ext},
-        {NULL, NULL},
+        {DP_SAVE_IMAGE_PROJECT, "Drawpile Project", dppr_ext},
+        {DP_SAVE_IMAGE_PROJECT_CANVAS, "Drawpile Canvas", dpcs_ext},
+        {DP_SAVE_IMAGE_ORA, "OpenRaster", ora_ext},
+        {DP_SAVE_IMAGE_PNG, "PNG", png_ext},
+        {DP_SAVE_IMAGE_JPEG, "JPEG", jpeg_ext},
+        {DP_SAVE_IMAGE_QOI, "QOI", qoi_ext},
+        {DP_SAVE_IMAGE_WEBP, "WEBP", webp_ext},
+        {DP_SAVE_IMAGE_PSD, "Photoshop Document", psd_ext},
+        {DP_SAVE_IMAGE_UNKNOWN, NULL, NULL},
     };
     return formats;
 }
@@ -210,6 +214,181 @@ bool DP_save_image_type_is_flat_image(DP_SaveImageType type)
     }
     DP_warn("Unknown save format %d", type);
     return true;
+}
+
+
+DP_SaveContext DP_save_context_make(DP_CanvasState *cs, DP_DrawContext *dc,
+                                    DP_SaveImageType type, const char *path)
+{
+    return (DP_SaveContext){
+        {
+            cs,
+            dc,
+            type,
+            0,
+            path,
+            NULL,
+            NULL,
+            NULL,
+            NULL,
+        },
+        {
+            DP_SAVE_RESULT_BAD_ARGUMENTS,
+        },
+    };
+}
+
+DP_SaveContext DP_save_flatten_context_make(DP_CanvasState *cs,
+                                            DP_DrawContext *dc)
+{
+    return DP_save_context_make(cs, dc, DP_SAVE_IMAGE_UNKNOWN, NULL);
+}
+
+
+static DP_CanvasState *crop_canvas(DP_CanvasState *cs, DP_Rect crop)
+{
+    DP_Rect canvas_area = DP_rect_make(0, 0, DP_canvas_state_width(cs),
+                                       DP_canvas_state_height(cs));
+    int top = DP_rect_top(canvas_area) - DP_rect_top(crop);
+    int right = -(DP_rect_right(canvas_area) - DP_rect_right(crop));
+    int bottom = -(DP_rect_bottom(canvas_area) - DP_rect_bottom(crop));
+    int left = DP_rect_left(canvas_area) - DP_rect_left(crop);
+    if (top == 0 && right == 0 && bottom == 0 && left == 0) {
+        return cs; // Nothing to do.
+    }
+
+    // This doesn't handle non-solid-color background tiles correctly, but
+    // that's a really wonky feature that only exists in MyPaint to begin with.
+    // Drawpile doesn't let you set them and nobody uses it, so whatever.
+    DP_CanvasState *next_cs =
+        DP_ops_canvas_resize(cs, 0, top, right, bottom, left);
+    DP_canvas_state_decref(cs);
+    return next_cs;
+}
+
+static bool is_annotation_on_canvas(DP_CanvasState *cs, DP_Annotation *a)
+{
+    int canvas_width = DP_canvas_state_width(cs);
+    int canvas_height = DP_canvas_state_height(cs);
+    DP_Rect canvas_rect = DP_rect_make(0, 0, canvas_width, canvas_height);
+
+    int annotation_x = DP_annotation_x(a);
+    int annotation_y = DP_annotation_y(a);
+    int annotation_width = DP_annotation_width(a);
+    int annotation_height = DP_annotation_height(a);
+    DP_Rect annotation_rect = DP_rect_make(annotation_x, annotation_y,
+                                           annotation_width, annotation_height);
+
+    return DP_rect_intersects(canvas_rect, annotation_rect);
+}
+
+static DP_CanvasState *delete_cropped_annotations(DP_CanvasState *cs)
+{
+    DP_TransientCanvasState *tcs = NULL;
+    DP_TransientAnnotationList *tal = NULL;
+
+    DP_AnnotationList *al = DP_canvas_state_annotations_noinc(cs);
+    int count = DP_annotation_list_count(al);
+    int target_index = 0;
+    for (int i = 0; i < count; ++i) {
+        DP_Annotation *a = DP_annotation_list_at_noinc(al, i);
+        if (is_annotation_on_canvas(cs, a)) {
+            ++target_index;
+        }
+        else {
+            if (!tcs) {
+                tcs = DP_transient_canvas_state_new(cs);
+                tal = DP_transient_canvas_state_transient_annotations(tcs, 0);
+            }
+            DP_transient_annotation_list_delete_at(tal, target_index);
+        }
+    }
+
+    if (tcs) {
+        DP_canvas_state_decref(cs);
+        return DP_transient_canvas_state_persist(tcs);
+    }
+    else {
+        return cs;
+    }
+}
+
+static DP_LayerContent *get_selection_content(DP_CanvasState *cs,
+                                              int selection_id)
+{
+    unsigned int context_id;
+    int element_id;
+    if (DP_layer_id_selection_ids(selection_id, &context_id, &element_id)) {
+        DP_Selection *sel =
+            DP_canvas_state_selection_search_noinc(cs, context_id, element_id);
+        if (sel) {
+            return DP_selection_content_noinc(sel);
+        }
+    }
+    return NULL;
+}
+
+static void mask_layers_recursive(DP_TransientLayerList *tll,
+                                  DP_LayerContent *sel_lc)
+{
+    int count = DP_transient_layer_list_count(tll);
+    for (int i = 0; i < count; ++i) {
+        DP_LayerListEntry *lle = DP_transient_layer_list_at_noinc(tll, i);
+        if (DP_layer_list_entry_is_group(lle)) {
+            DP_TransientLayerGroup *tlg =
+                DP_transient_layer_list_transient_group_at_noinc(tll, i);
+            mask_layers_recursive(
+                DP_transient_layer_group_transient_children(tlg, 0), sel_lc);
+        }
+        else {
+            DP_TransientLayerContent *tlc =
+                DP_transient_layer_list_transient_content_at_noinc(tll, i);
+            if (DP_transient_layer_content_has_sublayers(tlc)) {
+                DP_transient_layer_content_merge_all_sublayers(tlc, 0u);
+            }
+            DP_transient_layer_content_mask_with(tlc, 0u, sel_lc);
+        }
+    }
+}
+
+static DP_CanvasState *mask_canvas(DP_CanvasState *cs, DP_LayerContent *sel_lc)
+{
+    DP_TransientCanvasState *tcs = DP_transient_canvas_state_new(cs);
+    mask_layers_recursive(DP_transient_canvas_state_transient_layers(tcs, 0),
+                          sel_lc);
+    return DP_transient_canvas_state_persist(tcs);
+}
+
+static DP_CanvasState *crop_mask_canvas(DP_SaveContext *sc)
+{
+    DP_CanvasState *cs = DP_canvas_state_incref(sc->in.cs);
+
+    DP_Rect *crop = sc->in.crop_or_null;
+    bool should_crop = crop && !DP_rect_empty(*crop);
+    if (should_crop) {
+        cs = crop_canvas(cs, *crop);
+        if (!cs) {
+            return NULL;
+        }
+
+        // The user probably doesn't want a bunch of annotations floating in the
+        // void beyond the cropped area, so delete those.
+        cs = delete_cropped_annotations(cs);
+        if (!cs) {
+            return NULL;
+        }
+    }
+
+    DP_LayerContent *sel_lc =
+        get_selection_content(cs, sc->in.mask_selection_id);
+    if (sel_lc) {
+        cs = mask_canvas(cs, sel_lc);
+        if (!cs) {
+            return NULL;
+        }
+    }
+
+    return cs;
 }
 
 
@@ -890,13 +1069,13 @@ static bool ora_store_xml(DP_SaveOraContext *c, DP_CanvasState *cs)
     return DP_zip_writer_add_file(c->zw, "stack.xml", buffer, size, true, true);
 }
 
-static DP_SaveResult save_ora(DP_CanvasState *cs, const char *path,
-                              DP_DrawContext *dc)
+static DP_SaveResult save_ora(DP_SaveContext *sc, DP_CanvasState *cs)
 {
     if (!DP_save_check_type_dimensions(cs, DP_SAVE_IMAGE_ORA)) {
         return false;
     }
 
+    const char *path = sc->in.path;
     DP_ZipWriter *zw = DP_zip_writer_new(path);
     if (!zw) {
         DP_warn("Save '%s': %s", path, DP_error());
@@ -916,7 +1095,7 @@ static DP_SaveResult save_ora(DP_CanvasState *cs, const char *path,
     bool content_ok =
         ora_store_layers(&c, &next_index, DP_canvas_state_layers_noinc(cs),
                          DP_canvas_state_layer_props_noinc(cs))
-        && ora_store_background(&c, cs) && ora_store_merged(&c, cs, dc)
+        && ora_store_background(&c, cs) && ora_store_merged(&c, cs, sc->in.dc)
         && ora_store_xml(&c, cs);
     save_ora_context_dispose(&c);
     if (!content_ok) {
@@ -982,9 +1161,63 @@ static DP_SaveResult save_qoi(DP_Image *img, DP_Output *output)
     }
 }
 
+
+static DP_Pixel8 get_background_pixel(DP_CanvasState *cs)
+{
+    DP_Tile *t = DP_canvas_state_background_tile_noinc(cs);
+    DP_Pixel15 p;
+    if (DP_tile_same_pixel(t, &p)) {
+        return DP_pixel15_to_8(p);
+    }
+    else {
+        return (DP_Pixel8){0};
+    }
+}
+
+static void fill_outside_image(DP_CanvasState *cs, DP_Image *img, DP_Rect area,
+                               DP_Pixel8 background_pixel)
+{
+    int canvas_width = DP_canvas_state_width(cs);
+    int canvas_height = DP_canvas_state_height(cs);
+    int area_width = DP_rect_width(area);
+    int area_height = DP_rect_height(area);
+
+    int left = DP_clamp_int(-DP_rect_left(area), 0, area_width);
+    int right = DP_clamp_int(canvas_width - DP_rect_left(area), 0, area_width);
+    int top = DP_clamp_int(-DP_rect_top(area), 0, area_height);
+    int bottom =
+        DP_clamp_int(canvas_height - DP_rect_top(area), 0, area_height);
+
+    for (int y = 0; y < top; ++y) {
+        for (int x = 0; x < area_width; ++x) {
+            DP_image_pixel_at_set(img, x, y, background_pixel);
+        }
+    }
+
+    for (int y = top; y < bottom; ++y) {
+        for (int x = 0; x < left; ++x) {
+            DP_image_pixel_at_set(img, x, y, background_pixel);
+        }
+    }
+
+    for (int y = top; y < bottom; ++y) {
+        for (int x = right; x < area_width; ++x) {
+            DP_image_pixel_at_set(img, x, y, background_pixel);
+        }
+    }
+
+    for (int y = bottom; y < area_height; ++y) {
+        for (int x = 0; x < area_width; ++x) {
+            DP_image_pixel_at_set(img, x, y, background_pixel);
+        }
+    }
+}
+
 static void blend_annotation(DP_Pixel8 *restrict dst, DP_Rect dst_rect,
                              const DP_Pixel8 *restrict src, DP_Rect src_rect)
 {
+    int dst_x = DP_rect_x(dst_rect);
+    int dst_y = DP_rect_y(dst_rect);
     int dst_width = DP_rect_width(dst_rect);
     int src_x = DP_rect_x(src_rect);
     int src_y = DP_rect_y(src_rect);
@@ -992,78 +1225,199 @@ static void blend_annotation(DP_Pixel8 *restrict dst, DP_Rect dst_rect,
     DP_Rect rect = DP_rect_intersection(dst_rect, src_rect);
     int stride = DP_rect_width(rect);
     for (int y = rect.y1; y <= rect.y2; ++y) {
-        DP_blend_pixels8(dst + dst_width * y + rect.x1,
+        DP_blend_pixels8(dst + (y - dst_y) * dst_width + (rect.x1 - dst_x),
                          src + (y - src_y) * src_width + (rect.x1 - src_x),
                          stride, 255);
     }
 }
 
 static void bake_annotations(DP_AnnotationList *al, DP_DrawContext *dc,
-                             DP_Image *img,
+                             DP_Image *img, DP_Rect area,
                              DP_SaveBakeAnnotationFn bake_annotation,
                              void *user)
 {
     int annotation_count = DP_annotation_list_count(al);
-    DP_Rect img_rect =
-        DP_rect_make(0, 0, DP_image_width(img), DP_image_height(img));
     for (int i = 0; i < annotation_count; ++i) {
         DP_Annotation *a = DP_annotation_list_at_noinc(al, i);
         int width = DP_annotation_width(a);
         int height = DP_annotation_height(a);
         DP_Rect annotation_rect =
             DP_rect_make(DP_annotation_x(a), DP_annotation_y(a), width, height);
-        if (DP_rect_intersects(img_rect, annotation_rect)) {
+        if (DP_rect_intersects(area, annotation_rect)) {
             size_t size = DP_int_to_size(width) * DP_int_to_size(height)
                         * sizeof(DP_Pixel8);
             void *buffer = DP_draw_context_pool_require(dc, size);
             if (bake_annotation(user, a, buffer)) {
-                blend_annotation(DP_image_pixels(img), img_rect, buffer,
+                blend_annotation(DP_image_pixels(img), area, buffer,
                                  annotation_rect);
             }
         }
     }
 }
 
-static DP_SaveResult
-save_flat_image(DP_CanvasState *cs, DP_DrawContext *dc, DP_Rect *crop,
-                DP_SaveImageType type, const char *path,
-                DP_SaveResult (*save_fn)(DP_Image *, DP_Output *),
-                const DP_ViewModeFilter *vmf_or_null,
-                DP_SaveBakeAnnotationFn bake_annotation, void *user)
+static void mask_image(DP_Image *img, DP_LayerContent *sel_lc, DP_Rect area,
+                       DP_Pixel8 background_pixel)
 {
-    if (!DP_save_check_type_dimensions(cs, type)) {
+    DP_TileIterator ti = DP_tile_iterator_make(
+        DP_layer_content_width(sel_lc), DP_layer_content_height(sel_lc), area);
+    while (DP_tile_iterator_next(&ti)) {
+        DP_Tile *t = DP_layer_content_tile_at_noinc(sel_lc, ti.col, ti.row);
+        if (!t) {
+            // Blank selection tile, clear everything in the image here.
+            DP_TileIntoDstIterator tidi = DP_tile_into_dst_iterator_make(&ti);
+            while (DP_tile_into_dst_iterator_next(&tidi)) {
+                DP_image_pixel_at_set(img, tidi.dst_x, tidi.dst_y,
+                                      background_pixel);
+            }
+        }
+        else if (!DP_tile_opaque_ident(t)) {
+            // Apply the selection mask to the image by interpolating between it
+            // and the background. The background may be fully or partially
+            // transparent, so it's not just a matter of putting it on top.
+            DP_TileIntoDstIterator tidi = DP_tile_into_dst_iterator_make(&ti);
+            while (DP_tile_into_dst_iterator_next(&tidi)) {
+                uint8_t k = DP_channel15_to_8(
+                    DP_tile_pixel_at(t, tidi.tile_x, tidi.tile_y).a);
+                switch (k) {
+                case 0:
+                    DP_image_pixel_at_set(img, tidi.dst_x, tidi.dst_y,
+                                          background_pixel);
+                    break;
+                case 255:
+                    break;
+                default:
+                    DP_image_pixel_at_set(
+                        img, tidi.dst_x, tidi.dst_y,
+                        DP_lerp_pixel8(
+                            DP_image_pixel_at(img, tidi.dst_x, tidi.dst_y),
+                            background_pixel, k));
+                    break;
+                }
+            }
+        }
+    }
+}
+
+static void bake_mask_image(DP_CanvasState *cs, DP_DrawContext *dc,
+                            DP_Image *img, DP_Rect area, int mask_selection_id,
+                            DP_SaveBakeAnnotationFn bake_annotation, void *user,
+                            bool include_background)
+{
+    // We only handle single background colors here. Nobody actually uses
+    // the wonky 64x64 MyPaint background textures and Drawpile gives no
+    // interface to set them, so we don't really care that much.
+    DP_Pixel8 background_pixel =
+        include_background ? get_background_pixel(cs) : (DP_Pixel8){0};
+
+    // The crop area may extend outside of the image, which causes it to end up
+    // blank. Fill it with the background color if that's not also blank.
+    if (background_pixel.color != 0u) {
+        fill_outside_image(cs, img, area, background_pixel);
+    }
+
+    if (bake_annotation && dc) {
+        bake_annotations(DP_canvas_state_annotations_noinc(cs), dc, img, area,
+                         bake_annotation, user);
+    }
+
+    DP_LayerContent *sel_lc = get_selection_content(cs, mask_selection_id);
+    if (sel_lc) {
+        mask_image(img, sel_lc, area, background_pixel);
+    }
+}
+
+static DP_SaveResult flatten(DP_SaveContext *sc, bool include_background,
+                             bool check_type, DP_Image **out_img)
+{
+    DP_CanvasState *cs = sc->in.cs;
+    DP_Rect *crop = sc->in.crop_or_null;
+    DP_Rect area;
+    if (crop && !DP_rect_empty(*crop)) {
+        area = *crop;
+    }
+    else {
+        area = DP_rect_make(0, 0, DP_canvas_state_width(cs),
+                            DP_canvas_state_height(cs));
+    }
+
+    if (!DP_rect_valid(area)
+        || (check_type
+            && !DP_save_check_width_height(
+                DP_rect_width(area), DP_rect_height(area),
+                DP_save_image_type_max_dimension(sc->in.type)))) {
         return DP_SAVE_RESULT_BAD_DIMENSIONS;
     }
 
-    DP_Image *img = DP_canvas_state_to_flat_image(
-        cs, DP_FLAT_IMAGE_RENDER_FLAGS, crop, vmf_or_null);
+    unsigned int flags = DP_FLAT_IMAGE_RENDER_FLAGS;
+    if (!include_background) {
+        flags &= ~DP_FLAT_IMAGE_INCLUDE_BACKGROUND;
+    }
+
+    DP_Image *img =
+        DP_canvas_state_to_flat_image(cs, flags, crop, sc->in.vmf_or_null);
     if (!img) {
-        DP_warn("Save: %s", DP_error());
         return DP_SAVE_RESULT_FLATTEN_ERROR;
     }
 
-    if (bake_annotation) {
-        DP_ASSERT(dc);
-        DP_AnnotationList *al = DP_canvas_state_annotations_noinc(cs);
-        bake_annotations(al, dc, img, bake_annotation, user);
+    // The image should always have the same dimensions as we asked for, but
+    // let's make sure. If it doesn't, we'll keep going with the save, but skip
+    // the size-dependent annotation baking and selection masking.
+    bool img_dimensions_ok = DP_image_width(img) == DP_rect_width(area)
+                          && DP_image_height(img) == DP_rect_height(area);
+    if (img_dimensions_ok) {
+        bake_mask_image(cs, sc->in.dc, img, area, sc->in.mask_selection_id,
+                        sc->in.bake_annotation, sc->in.user,
+                        include_background);
+    }
+    else {
+        DP_warn("Flat image has the wrong dimensions");
     }
 
-    DP_Output *output = DP_file_output_save_new_from_path(path);
-    if (!output) {
+    *out_img = img;
+    return DP_SAVE_RESULT_SUCCESS;
+}
+
+DP_Image *DP_save_flatten(DP_SaveContext *sc, bool include_background)
+{
+    if (sc && sc->in.cs) {
+        DP_Image *img = NULL;
+        sc->out.result = flatten(sc, include_background, false, &img);
+        return img;
+    }
+    else {
+        sc->out.result = DP_SAVE_RESULT_BAD_DIMENSIONS;
+        return NULL;
+    }
+}
+
+static DP_SaveResult save_flat_image(DP_SaveContext *sc,
+                                     DP_SaveResult (*save_fn)(DP_Image *,
+                                                              DP_Output *))
+{
+    DP_Image *img = NULL;
+    DP_SaveResult result = flatten(sc, true, true, &img);
+    if (!img) {
+        return result;
+    }
+
+    DP_Output *output = DP_file_output_save_new_from_path(sc->in.path);
+    if (output) {
+        result = save_fn(img, output);
+        DP_output_free(output);
+    }
+    else {
         DP_warn("Save: %s", DP_error());
-        return DP_SAVE_RESULT_OPEN_ERROR;
+        result = DP_SAVE_RESULT_OPEN_ERROR;
     }
 
-    DP_SaveResult result = save_fn(img, output);
-    DP_output_free(output);
     DP_image_free(img);
     return result;
 }
 
 
-static DP_SaveResult save_project_canvas(DP_CanvasState *cs, const char *path)
+static DP_SaveResult save_project_canvas(DP_SaveContext *sc, DP_CanvasState *cs)
 {
-    int result = DP_project_canvas_save(cs, path,
+    int result = DP_project_canvas_save(cs, sc->in.path,
                                         DP_image_write_project_thumbnail, NULL);
     switch (result) {
     case 0:
@@ -1083,31 +1437,44 @@ static DP_SaveResult save_project_canvas(DP_CanvasState *cs, const char *path)
     }
 }
 
-
-static DP_SaveResult save(DP_CanvasState *cs, DP_DrawContext *dc,
-                          DP_SaveImageType type, const char *path,
-                          const DP_ViewModeFilter *vmf_or_null,
-                          DP_SaveBakeAnnotationFn bake_annotation, void *user)
+static DP_SaveResult save_psd(DP_SaveContext *sc, DP_CanvasState *cs)
 {
-    switch (type) {
+    return DP_save_psd(cs, sc->in.path, sc->in.dc);
+}
+
+
+static DP_SaveResult
+save_layered_image(DP_SaveContext *sc,
+                   DP_SaveResult (*save_fn)(DP_SaveContext *, DP_CanvasState *))
+{
+    DP_CanvasState *cs = crop_mask_canvas(sc);
+    if (!cs) {
+        return DP_SAVE_RESULT_FLATTEN_ERROR;
+    }
+
+    DP_SaveResult result = save_fn(sc, cs);
+    DP_canvas_state_decref(cs);
+    return result;
+}
+
+
+static DP_SaveResult save(DP_SaveContext *sc)
+{
+    switch (sc->in.type) {
     case DP_SAVE_IMAGE_ORA:
-        return save_ora(cs, path, dc);
+        return save_layered_image(sc, save_ora);
     case DP_SAVE_IMAGE_PNG:
-        return save_flat_image(cs, dc, NULL, type, path, save_png, vmf_or_null,
-                               bake_annotation, user);
+        return save_flat_image(sc, save_png);
     case DP_SAVE_IMAGE_JPEG:
-        return save_flat_image(cs, dc, NULL, type, path, save_jpeg, vmf_or_null,
-                               bake_annotation, user);
+        return save_flat_image(sc, save_jpeg);
     case DP_SAVE_IMAGE_WEBP:
-        return save_flat_image(cs, dc, NULL, type, path, save_webp, vmf_or_null,
-                               bake_annotation, user);
+        return save_flat_image(sc, save_webp);
     case DP_SAVE_IMAGE_QOI:
-        return save_flat_image(cs, dc, NULL, type, path, save_qoi, vmf_or_null,
-                               bake_annotation, user);
+        return save_flat_image(sc, save_qoi);
     case DP_SAVE_IMAGE_PSD:
-        return DP_save_psd(cs, path, dc);
+        return save_layered_image(sc, save_psd);
     case DP_SAVE_IMAGE_PROJECT_CANVAS:
-        return save_project_canvas(cs, path);
+        return save_layered_image(sc, save_project_canvas);
     case DP_SAVE_IMAGE_PROJECT:
         DP_error_set("Programming error: can't DP_save dppr file");
         return DP_SAVE_RESULT_BAD_ARGUMENTS;
@@ -1117,17 +1484,14 @@ static DP_SaveResult save(DP_CanvasState *cs, DP_DrawContext *dc,
     }
 }
 
-DP_SaveResult DP_save(DP_CanvasState *cs, DP_DrawContext *dc,
-                      DP_SaveImageType type, const char *path,
-                      const DP_ViewModeFilter *vmf_or_null,
-                      DP_SaveBakeAnnotationFn bake_annotation, void *user)
+bool DP_save_canvas(DP_SaveContext *sc)
 {
-    if (cs && path) {
-        DP_PERF_BEGIN_DETAIL(fn, "image", "path=%s", path);
-        DP_SaveResult result =
-            save(cs, dc, type, path, vmf_or_null, bake_annotation, user);
+    if (sc && sc->in.cs && sc->in.path) {
+        DP_PERF_BEGIN_DETAIL(fn, "image", "path=%s", sc->in.path);
+        DP_SaveResult result = save(sc);
         DP_PERF_END(fn);
-        return result;
+        sc->out.result = result;
+        return result == DP_SAVE_RESULT_SUCCESS;
     }
     else {
         return DP_SAVE_RESULT_BAD_ARGUMENTS;
@@ -1759,18 +2123,6 @@ static bool calculate_spritesheet_dimensions(int width, int height,
     return true;
 }
 
-static DP_Pixel8 spritesheet_background_pixel(DP_CanvasState *cs)
-{
-    DP_Tile *t = DP_canvas_state_background_tile_noinc(cs);
-    DP_Pixel15 p;
-    if (DP_tile_same_pixel(t, &p)) {
-        return DP_pixel15_to_8(p);
-    }
-    else {
-        return (DP_Pixel8){0};
-    }
-}
-
 static DP_SaveResult
 save_animation_spritesheet(DP_CanvasState *cs, DP_DrawContext *dc,
                            const char *path, DP_SaveProgressFn progress_fn,
@@ -1862,7 +2214,7 @@ save_animation_spritesheet(DP_CanvasState *cs, DP_DrawContext *dc,
     // Fill the blank slots with the background color if we got either one.
     int slots_available = cols * rows;
     if (slots_available > frame_index_count) {
-        DP_Pixel8 background_pixel = spritesheet_background_pixel(cs);
+        DP_Pixel8 background_pixel = get_background_pixel(cs);
         if (background_pixel.a != 0) {
             for (int i = frame_index_count; i < slots_available; ++i) {
                 write_spritesheet_background(&c, background_pixel, i);

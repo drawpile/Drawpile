@@ -3,6 +3,7 @@ extern "C" {
 #include <dpengine/project.h>
 #include <dpengine/snapshots.h>
 #include <dpimpex/load.h>
+#include <dpmsg/ids.h>
 #include <dpmsg/reset_stream.h>
 }
 #include "libclient/canvas/blendmodes.h"
@@ -1260,7 +1261,7 @@ void Document::saveCanvasState(
 
 	} else {
 		CanvasSaverRunnable *canvasSaver = new CanvasSaverRunnable(
-			canvasState, type, path,
+			canvasState, type, path, QRect(), 0,
 			m_canvas ? m_canvas->paintEngine() : nullptr);
 		connect(
 			canvasSaver, &CanvasSaverRunnable::saveSucceeded, this,
@@ -1914,6 +1915,35 @@ void Document::selectOp(int op, const QRect &bounds, const QImage &mask)
 	}
 }
 
+bool Document::getSaveCropParameters(QRect &outCrop, int &outSelectionId) const
+{
+	if(!m_canvas) {
+		return false;
+	}
+
+	QRect crop;
+	int selectionId = 0;
+	if(m_canvas->hasCrop()) {
+		crop = m_canvas->cropArea();
+	} else {
+		canvas::SelectionModel *sel = m_canvas->selection();
+		if(sel) {
+			crop = sel->bounds();
+			selectionId = DP_selection_id_make(
+				m_canvas->localUserId(),
+				canvas::CanvasModel::MAIN_SELECTION_ID);
+		}
+	}
+
+	if(crop.isEmpty()) {
+		return false;
+	}
+
+	outCrop = crop;
+	outSelectionId = selectionId;
+	return true;
+}
+
 QRect Document::selectedLayerBoundsWith(
 	const drawdance::CanvasState &canvasState,
 	QHash<int, QRect> *boundsByLayerId) const
@@ -1938,59 +1968,66 @@ QRect Document::selectedLayerBoundsWith(
 bool Document::copyFromLayer(int layer)
 {
 	if(!m_canvas || m_canvas->transform()->isActive() ||
-	   (!m_canvas->selection()->isValid() && !m_canvas->hasCrop())) {
+	   (!m_canvas->selection()->isValid() && !m_canvas->hasCrop()) ||
+	   layer < 0) {
 		return false;
 	}
 
 	bool found;
 	QRect bounds;
 	QImage img = m_canvas->cropOrSelectionToImage(layer, &found, &bounds);
-	if(!img.isNull() && layer == 0) {
-		fillBackground(img);
-	}
-
-	io::clip::EditableMimeData edit;
-	edit.setImageData(img);
-
-	// Store also original coordinates
-	QPoint srcpos =
-		bounds.topLeft() + QPoint(img.width() / 2, img.height() / 2);
-	QByteArray srcbuf = QByteArray::number(srcpos.x()) + "," +
-						QByteArray::number(srcpos.y()) + "," +
-						QByteArray::number(qApp->applicationPid()) + "," +
-						QByteArray::number(pasteId());
-	edit.setData(QStringLiteral("x-drawpile/pastesrc"), srcbuf);
-
+	putImageOnClipboard(img, bounds.topLeft());
 	return found;
 }
 
-bool Document::saveSelection(const QString &path)
+void Document::putImageOnClipboard(const QImage &img, QPoint pos) const
 {
-	QImage img = cropOrSelectionToImage();
-	if(img.isNull()) {
-		return false;
-	} else {
-		fillBackground(img);
-		return img.save(path);
+	if(!img.isNull()) {
+		io::clip::EditableMimeData edit;
+		edit.setImageData(img);
+
+		QPoint srcpos = pos + QPoint(img.width() / 2, img.height() / 2);
+		QByteArray srcbuf =
+			QByteArray::number(srcpos.x()) + QByteArrayLiteral(",") +
+			QByteArray::number(srcpos.y()) + QByteArrayLiteral(",") +
+			QByteArray::number(qApp->applicationPid()) +
+			QByteArrayLiteral(",") + QByteArray::number(pasteId());
+		edit.setData(QStringLiteral("x-drawpile/pastesrc"), srcbuf);
 	}
+}
+
+bool Document::saveSelection(const QString &path, DP_SaveImageType type)
+{
+	QRect crop;
+	int selectionId;
+	if(!getSaveCropParameters(crop, selectionId)) {
+		return false;
+	}
+
+	m_saveInProgress = true;
+	Q_EMIT canvasSaveStarted();
+
+	drawdance::CanvasState canvasState =
+		m_canvas->paintEngine()->viewCanvasState();
+	CanvasSaverRunnable *canvasSaver = new CanvasSaverRunnable(
+		canvasState, type, path, crop, selectionId, m_canvas->paintEngine());
+	connect(
+		canvasSaver, &CanvasSaverRunnable::saveSucceeded, this,
+		&Document::onSaveSucceeded);
+	connect(
+		canvasSaver, &CanvasSaverRunnable::saveCancelled, this,
+		&Document::onSaveCancelled);
+	connect(
+		canvasSaver, &CanvasSaverRunnable::saveFailed, this,
+		&Document::onSaveFailed);
+	QThreadPool::globalInstance()->start(canvasSaver);
+
+	return true;
 }
 
 bool Document::isProjectRecording() const
 {
 	return m_canvas && m_canvas->isProjectRecording();
-}
-
-void Document::fillBackground(QImage &img)
-{
-	// Fill transparent pixels (i.e. area outside the selection)
-	// with the canvas background color.
-	// TODO background pattern support
-	QColor bg = m_canvas->paintEngine()->viewBackgroundColor();
-	if(bg.isValid()) {
-		QPainter p(&img);
-		p.setCompositionMode(QPainter::CompositionMode_DestinationOver);
-		p.fillRect(0, 0, img.width(), img.height(), bg);
-	}
 }
 
 #ifdef __EMSCRIPTEN__
@@ -2056,7 +2093,7 @@ void Document::downloadCanvasState(
 
 	} else {
 		CanvasSaverRunnable *saver = new CanvasSaverRunnable(
-			canvasState, type, path,
+			canvasState, type, path, QRect(), 0,
 			m_canvas ? m_canvas->paintEngine() : nullptr);
 		saver->setAutoDelete(false);
 		connect(
@@ -2083,25 +2120,45 @@ void Document::downloadCanvasState(
 	}
 }
 
-void Document::downloadSelection(const QString &fileName)
+void Document::downloadSelection(
+	const QString &fileName, DP_SaveImageType type, QTemporaryDir *tempDir)
 {
-	QImage img = cropOrSelectionToImage();
-	if(img.isNull()) {
+	QRect crop;
+	int selectionId;
+	if(!getSaveCropParameters(crop, selectionId)) {
+		delete tempDir;
 		return;
 	}
 
-	emit canvasDownloadStarted();
-	QFileInfo fileInfo(fileName);
-	QByteArray bytes;
-	QBuffer buffer(&bytes);
-	buffer.open(DP_QT_WRITE_FLAGS);
-	bool ok = img.save(&buffer, qUtf8Printable(fileInfo.completeSuffix()));
-	buffer.close();
-	if(ok) {
-		emit canvasDownloadReady(fileName, bytes, 0);
-	} else {
-		emit canvasDownloadError(tr("Error saving image"));
-	}
+	drawdance::CanvasState canvasState =
+		m_canvas->paintEngine()->viewCanvasState();
+	QString path = tempDir->filePath(fileName);
+
+	CanvasSaverRunnable *saver = new CanvasSaverRunnable(
+		canvasState, type, path, crop, selectionId, m_canvas->paintEngine());
+
+	saver->setAutoDelete(false);
+	connect(
+		saver, &CanvasSaverRunnable::saveSucceeded, this,
+		[this, saver, tempDir, fileName, path](qint64 elapsedMsec) {
+			onDownloadSucceeded(saver, tempDir, fileName, path, elapsedMsec);
+		},
+		Qt::QueuedConnection);
+	connect(
+		saver, &CanvasSaverRunnable::saveCancelled, this,
+		[this, saver, tempDir] {
+			onDownloadCancelled(saver, tempDir);
+		},
+		Qt::QueuedConnection);
+	connect(
+		saver, &CanvasSaverRunnable::saveFailed, this,
+		[this, saver, tempDir](const QString &errorMessage) {
+			onDownloadFailed(saver, tempDir, errorMessage);
+		},
+		Qt::QueuedConnection);
+
+	Q_EMIT canvasDownloadStarted();
+	QThreadPool::globalInstance()->start(saver);
 }
 
 void Document::onDownloadSucceeded(
@@ -2175,31 +2232,20 @@ void Document::saveToTemporaryProjectFile(
 	}
 }
 
-QImage Document::cropOrSelectionToImage()
+void Document::copyMerged(bool includeBackground)
 {
-	if(m_canvas) {
-		if(m_canvas->hasCrop()) {
-			return m_canvas->cropToImage(0);
-		} else {
-			QImage img = m_canvas->selectionToImage(0);
-			fillBackground(img);
-			return img;
-		}
-	} else {
-		return QImage();
+	QRect crop;
+	int selectionId;
+	if(!getSaveCropParameters(crop, selectionId)) {
+		return;
 	}
-}
 
-void Document::copyVisible()
-{
-	copyFromLayer(0);
+	canvas::PaintEngine *paintEngine = m_canvas->paintEngine();
+	drawdance::CanvasState canvasState = paintEngine->viewCanvasState();
+	QImage img = CanvasSaverRunnable::flattenCanvas(
+		canvasState, crop, selectionId, paintEngine, includeBackground);
+	putImageOnClipboard(img, crop.topLeft());
 }
-
-void Document::copyMerged()
-{
-	copyFromLayer(-1);
-}
-
 
 void Document::copyLayer()
 {

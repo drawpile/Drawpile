@@ -272,6 +272,8 @@ void DP_blend_pixels8(DP_Pixel8 *DP_RESTRICT dst,
 
 DP_Pixel8 DP_blend_pixel8(DP_Pixel8 dst, DP_Pixel8 src, uint8_t opacity);
 
+DP_Pixel8 DP_lerp_pixel8(DP_Pixel8 a, DP_Pixel8 b, uint8_t t);
+
 
 DP_Spectral DP_rgb_to_spectral(float r, float g, float b);
 

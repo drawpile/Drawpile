@@ -6328,10 +6328,26 @@ void DP_posterize_mask(DP_Pixel15 *dst, int posterize_num, const uint16_t *mask,
 // SPDX-SnippetBegin
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SDPX—SnippetName: 8 bit multiplication adapted from Krita
+static uint8_t pixel8_div255(unsigned int c)
+{
+    c += 0x80u;
+    return DP_uint_to_uint8(((c >> 8u) + c) >> 8u);
+}
+
 uint8_t DP_pixel8_mul(unsigned int a, unsigned int b)
 {
-    unsigned int c = a * b + 0x80u;
-    return DP_uint_to_uint8(((c >> 8u) + c) >> 8u);
+    return pixel8_div255(a * b);
+}
+
+static uint8_t pixel8_sumprods(unsigned int a1, unsigned int a2,
+                               unsigned int b1, unsigned int b2)
+{
+    return pixel8_div255((a1 * a2) + (b1 * b2));
+}
+
+static uint8_t pixel8_lerp(unsigned int a, unsigned int b, unsigned int t)
+{
+    return pixel8_sumprods(a, (255u - t), b, t);
 }
 // SPDX-SnippetEnd
 
@@ -6418,6 +6434,17 @@ DP_Pixel8 DP_blend_pixel8(DP_Pixel8 dst, DP_Pixel8 src, uint8_t opacity)
 {
     DP_blend_pixels8(&dst, &src, 1, opacity);
     return dst;
+}
+
+
+DP_Pixel8 DP_lerp_pixel8(DP_Pixel8 a, DP_Pixel8 b, uint8_t t)
+{
+    return (DP_Pixel8){
+        .b = pixel8_lerp(a.b, b.b, t),
+        .g = pixel8_lerp(a.g, b.g, t),
+        .r = pixel8_lerp(a.r, b.r, t),
+        .a = pixel8_lerp(a.a, b.a, t),
+    };
 }
 
 

@@ -255,6 +255,10 @@ void DP_transient_layer_content_merge(DP_TransientLayerContent *tlc,
                                       DP_LayerContent *lc, uint16_t opacity,
                                       int blend_mode, bool censored);
 
+void DP_transient_layer_content_mask_with(DP_TransientLayerContent *tlc,
+                                          unsigned int context_id,
+                                          DP_LayerContent *lc);
+
 void DP_transient_layer_content_pixel_at_put(DP_TransientLayerContent *tlc,
                                              unsigned int context_id,
                                              int blend_mode, int x, int y,
@@ -315,12 +319,14 @@ void DP_transient_layer_content_sublayer_insert_inc(
     DP_TransientLayerContent *tlc, DP_LayerContent *sub_lc,
     DP_LayerProps *sub_lp);
 
+bool DP_transient_layer_content_has_sublayers(DP_TransientLayerContent *tlc);
+
 void DP_transient_layer_content_merge_sublayer_at(DP_TransientLayerContent *tlc,
                                                   unsigned int context_id,
                                                   int index);
 
 void DP_transient_layer_content_merge_all_sublayers(
-    DP_TransientLayerContent *tl, unsigned int context_id);
+    DP_TransientLayerContent *tlc, unsigned int context_id);
 
 DP_TransientTile *
 DP_transient_layer_content_render_tile(DP_TransientLayerContent *tlc,

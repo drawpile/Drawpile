@@ -4,7 +4,9 @@ extern "C" {
 }
 #include "libclient/canvas/paintengine.h"
 #include "libclient/drawdance/annotation.h"
+#include "libclient/drawdance/geom.h"
 #include "libclient/drawdance/global.h"
+#include "libclient/drawdance/image.h"
 #include "libclient/export/canvassaverrunnable.h"
 #include "libclient/io/files.h"
 #include "libclient/utils/annotations.h"
@@ -19,12 +21,14 @@ extern "C" {
 
 CanvasSaverRunnable::CanvasSaverRunnable(
 	const drawdance::CanvasState &canvasState, DP_SaveImageType type,
-	const QString &path, const canvas::PaintEngine *paintEngine,
-	QObject *parent)
+	const QString &path, QRect crop, int selectionId,
+	const canvas::PaintEngine *paintEngine, QObject *parent)
 	: QObject(parent)
 	, m_canvasState(canvasState)
 	, m_type(type)
 	, m_path(path)
+	, m_crop(crop)
+	, m_selectionId(selectionId)
 {
 	if(paintEngine && DP_save_image_type_is_flat_image(type)) {
 		m_vmb = new drawdance::ViewModeBuffer;
@@ -57,23 +61,37 @@ void CanvasSaverRunnable::run()
 
 	const char *path = pathBytes.constData();
 	drawdance::DrawContext dc = drawdance::DrawContextPool::acquire();
-	DP_SaveResult result = DP_save(
-		m_canvasState.get(), dc.get(), m_type, path, m_vmb ? &m_vmf : nullptr,
-		bakeAnnotation, this);
+	DP_SaveContext sc =
+		DP_save_context_make(m_canvasState.get(), dc.get(), m_type, path);
+	sc.in.mask_selection_id = m_selectionId;
+	sc.in.bake_annotation = bakeAnnotation;
+
+	DP_Rect r;
+	if(!m_crop.isEmpty() && drawdance::rectQtToDp(m_crop, r)) {
+		sc.in.crop_or_null = &r;
+	}
+
+	if(m_vmb) {
+		sc.in.vmf_or_null = &m_vmf;
+	}
+
+	bool ok = DP_save_canvas(&sc);
 
 #ifdef Q_OS_ANDROID
 	QFile tempFile(tempPath);
-	if(result == DP_SAVE_RESULT_SUCCESS) {
-		result = copyToTargetFile(tempFile);
+	if(ok) {
+		sc.out.result = copyToTargetFile(tempFile);
 	}
 	if(!tempFile.remove()) {
 		qWarning(
 			"Error removing temporary file '%s': %s", path,
 			qUtf8Printable(tempFile.errorString()));
 	}
+#else
+	Q_UNUSED(ok);
 #endif
 
-	switch(result) {
+	switch(sc.out.result) {
 	case DP_SAVE_RESULT_SUCCESS:
 		Q_EMIT saveSucceeded(timer.elapsed());
 		break;
@@ -81,9 +99,37 @@ void CanvasSaverRunnable::run()
 		Q_EMIT saveCancelled();
 		break;
 	default:
-		Q_EMIT saveFailed(saveResultToErrorString(result, m_type));
+		Q_EMIT saveFailed(saveResultToErrorString(sc.out.result, m_type));
 		break;
 	}
+}
+
+QImage CanvasSaverRunnable::flattenCanvas(
+	const drawdance::CanvasState &canvasState, QRect crop, int selectionId,
+	const canvas::PaintEngine *paintEngine, bool includeBackground)
+{
+	drawdance::DrawContext dc = drawdance::DrawContextPool::acquire();
+	DP_SaveContext sc =
+		DP_save_flatten_context_make(canvasState.get(), dc.get());
+	sc.in.mask_selection_id = selectionId;
+	sc.in.bake_annotation = bakeAnnotation;
+
+	DP_Rect r;
+	if(!crop.isEmpty() && drawdance::rectQtToDp(crop, r)) {
+		sc.in.crop_or_null = &r;
+	}
+
+	DP_Image *img;
+	if(paintEngine) {
+		drawdance::ViewModeBuffer vmb;
+		DP_ViewModeFilter vmf = paintEngine->viewModeFilter(vmb, canvasState);
+		sc.in.vmf_or_null = &vmf;
+		img = DP_save_flatten(&sc, includeBackground);
+	} else {
+		img = DP_save_flatten(&sc, includeBackground);
+	}
+
+	return drawdance::wrapImage(img);
 }
 
 QString CanvasSaverRunnable::saveResultToErrorString(

@@ -3339,6 +3339,7 @@ void MainWindow::onCanvasSaveStarted()
 #	ifndef Q_OS_ANDROID
 	getAction("exportdocumentagain")->setEnabled(false);
 #	endif
+	getAction(QStringLiteral("saveselection"))->setEnabled(false);
 #endif
 	m_viewStatusBar->showMessage(tr("Saving..."));
 	m_canvasView->setSaveInProgress(true);
@@ -3360,6 +3361,7 @@ void MainWindow::onCanvasSaved(const QString &errorMessage, qint64 elapsedMsec)
 #	ifndef Q_OS_ANDROID
 	getAction("exportdocumentagain")->setEnabled(m_doc->haveExportPath());
 #	endif
+	getAction(QStringLiteral("saveselection"))->setEnabled(true);
 #endif
 	m_canvasView->setSaveInProgress(false);
 	updateProjectActions();
@@ -5688,12 +5690,7 @@ void MainWindow::updateSelectTransformActions()
 		m_dockToolSettings->annotationSettings()->selected() != 0;
 	bool selectionEditActive = m_doc->toolCtrl()->isSelectionEditActive();
 	bool compatibilityMode = m_doc->isCompatibilityMode();
-
-#ifdef __EMSCRIPTEN__
-	getAction("downloadselection")->setEnabled(haveSelection);
-#else
-	getAction("saveselection")->setEnabled(haveSelection);
-#endif
+	bool saveInProgress = m_doc->isSaveInProgress();
 
 	QAction *copylayer = getAction(QStringLiteral("copylayer"));
 	QAction *cutlayer = getAction(QStringLiteral("cutlayer"));
@@ -5749,12 +5746,16 @@ void MainWindow::updateSelectTransformActions()
 		selectcrop->setText(tr("Cr&op canvas to selection…"));
 	}
 #ifdef __EMSCRIPTEN__
-	getAction("downloadselection")
-		->setText(
-			haveCrop ? tr("Download Cropped…") : tr("Download Selection…"));
+	QAction *downloadSelection = getAction(QStringLiteral("downloadselection"));
+	downloadSelection->setEnabled(
+		(haveSelection || haveCrop) && !saveInProgress);
+	downloadSelection->setText(
+		haveCrop ? tr("Download Cropped…") : tr("Download Selection…"));
 #else
-	getAction("saveselection")
-		->setText(haveCrop ? tr("Export Cropped…") : tr("Export Selection..."));
+	QAction *saveSelection = getAction(QStringLiteral("saveselection"));
+	saveSelection->setEnabled((haveSelection || haveCrop) && !saveInProgress);
+	saveSelection->setText(
+		haveCrop ? tr("Export Cropped…") : tr("Export Selection..."));
 #endif
 	getAction("starttransform")->setEnabled(haveSelection && !haveCrop);
 	getAction("starttransformmask")->setEnabled(haveSelection && !haveCrop);
@@ -7173,16 +7174,22 @@ void MainWindow::setupActions()
 						.icon("edit-redo")
 						.shortcut(redoShortcut, redoAlternateShortcut)
 						.autoRepeat();
-	QAction *copy = makeAction("copyvisible", tr("&Copy Merged"))
-						.icon("edit-copy")
-						.statusTip(tr("Copy selected area to the clipboard"))
-						.shortcut("Shift+Ctrl+C");
+	// clang-format on
+	// These actions used to be called "copy visible" and "copy merged", but
+	// that was confusing. The internal names carry on to retain shortcuts.
 	QAction *copyMerged =
+		makeAction("copyvisible", tr("&Copy Merged"))
+			.icon("edit-copy")
+			.statusTip(tr("Copy selected area to the clipboard"))
+			.shortcut("Shift+Ctrl+C");
+	QAction *copyMergedWithoutBackground =
 		makeAction("copymerged", tr("Copy Without Background"))
 			.icon("edit-copy")
-			.statusTip(tr("Copy selected area, excluding the background, to "
-						  "the clipboard"))
+			.statusTip(
+				tr("Copy selected area, excluding the background, to "
+				   "the clipboard"))
 			.shortcut("Ctrl+Alt+C");
+	// clang-format off
 	QAction *copylayer =
 		makeAction("copylayer", tr("Cop&y From Layer"))
 			.icon("edit-copy")
@@ -7324,7 +7331,8 @@ void MainWindow::setupActions()
 							 .shortcut(QKeySequence::Delete)
 							 .icon("trash-empty");
 
-	m_currentdoctools->addAction(copy);
+	m_currentdoctools->addAction(copyMerged);
+	m_currentdoctools->addAction(copyMergedWithoutBackground);
 	m_currentdoctools->addAction(copylayer);
 	m_currentdoctools->addAction(deleteAnnotations);
 
@@ -7346,8 +7354,12 @@ void MainWindow::setupActions()
 
 	connect(undo, &QAction::triggered, m_doc, &Document::undo);
 	connect(redo, &QAction::triggered, m_doc, &Document::redo);
-	connect(copy, &QAction::triggered, m_doc, &Document::copyVisible);
-	connect(copyMerged, &QAction::triggered, m_doc, &Document::copyMerged);
+	connect(
+		copyMerged, &QAction::triggered, m_doc,
+		std::bind(&Document::copyMerged, m_doc, true));
+	connect(
+		copyMergedWithoutBackground, &QAction::triggered, m_doc,
+		std::bind(&Document::copyMerged, m_doc, false));
 	connect(copylayer, &QAction::triggered, m_doc, &Document::copyLayer);
 	connect(cutlayer, &QAction::triggered, m_doc, &Document::cutLayer);
 	connect(paste, &QAction::triggered, this, &MainWindow::paste);
@@ -7416,8 +7428,8 @@ void MainWindow::setupActions()
 	editmenu->addAction(redo);
 	editmenu->addSeparator();
 	editmenu->addAction(cutlayer);
-	editmenu->addAction(copy);
 	editmenu->addAction(copyMerged);
+	editmenu->addAction(copyMergedWithoutBackground);
 	editmenu->addAction(copylayer);
 	editmenu->addAction(paste);
 	editmenu->addAction(pasteCentered);
