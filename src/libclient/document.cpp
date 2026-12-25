@@ -1260,7 +1260,7 @@ void Document::saveCanvasState(
 
 	} else {
 		CanvasSaverRunnable *canvasSaver = new CanvasSaverRunnable(
-			canvasState, type, path,
+			canvasState, type, path, QRect(),
 			m_canvas ? m_canvas->paintEngine() : nullptr);
 		connect(
 			canvasSaver, &CanvasSaverRunnable::saveSucceeded, this,
@@ -1964,15 +1964,44 @@ bool Document::copyFromLayer(int layer)
 	return found;
 }
 
-bool Document::saveSelection(const QString &path)
+bool Document::saveSelection(const QString &path, DP_SaveImageType type)
 {
-	QImage img = cropOrSelectionToImage();
-	if(img.isNull()) {
+	if(!m_canvas) {
 		return false;
-	} else {
-		fillBackground(img);
-		return img.save(path);
 	}
+
+	QRect crop;
+	if(m_canvas->hasCrop()) {
+		crop = m_canvas->cropArea();
+	} else {
+		canvas::SelectionModel *sel = m_canvas->selection();
+		if(sel) {
+			crop = sel->bounds();
+		}
+	}
+	if(crop.isEmpty()) {
+		return false;
+	}
+
+	m_saveInProgress = true;
+
+	drawdance::CanvasState canvasState =
+		m_canvas->paintEngine()->viewCanvasState();
+	CanvasSaverRunnable *canvasSaver = new CanvasSaverRunnable(
+		canvasState, type, path, crop,
+		m_canvas ? m_canvas->paintEngine() : nullptr);
+	connect(
+		canvasSaver, &CanvasSaverRunnable::saveSucceeded, this,
+		&Document::onSaveSucceeded);
+	connect(
+		canvasSaver, &CanvasSaverRunnable::saveCancelled, this,
+		&Document::onSaveCancelled);
+	connect(
+		canvasSaver, &CanvasSaverRunnable::saveFailed, this,
+		&Document::onSaveFailed);
+	QThreadPool::globalInstance()->start(canvasSaver);
+
+	return true;
 }
 
 bool Document::isProjectRecording() const

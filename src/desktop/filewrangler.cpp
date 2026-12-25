@@ -346,16 +346,17 @@ QString FileWrangler::savePreResetImageAs(
 
 QString FileWrangler::saveSelectionAs(Document *doc) const
 {
-	QString selectedFilter = "PNG (*.png)";
-	QString filename = showSaveFileDialog(
-		tr("Save Selection"), LastPath::IMAGE, ".png",
-		utils::FileFormatOption::SaveImages |
-			utils::FileFormatOption::QtImagesOnly,
-		&selectedFilter);
+	QString selectedFilter = QStringLiteral("PNG (*.png)");
+	QString intendedName;
+	QString filename = showSaveFileDialogFilters(
+		tr("Save Selection"), LastPath::IMAGE, QStringLiteral(".png"),
+		utils::saveCroppedImageFormatFilterList(), &selectedFilter, QString(),
+		&intendedName);
 
 	if(!filename.isEmpty()) {
 		utils::ScopedOverrideCursor waitCursor;
-		doc->saveSelection(filename);
+		DP_SaveImageType type = guessType(intendedName);
+		doc->saveSelection(filename, type);
 		return filename;
 	} else {
 		return QString{};

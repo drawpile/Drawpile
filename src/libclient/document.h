@@ -108,7 +108,7 @@ public:
 		const drawdance::CanvasState &canvasState, bool isCurrentState,
 		bool exported, bool append, bool copyPrevious);
 	void exportTemplate(const QString &path);
-	bool saveSelection(const QString &path);
+	bool saveSelection(const QString &path, DP_SaveImageType type);
 	bool isSaveInProgress() const { return m_saveInProgress; }
 	bool isProjectRecording() const;
 

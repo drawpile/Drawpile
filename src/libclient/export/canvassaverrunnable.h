@@ -8,6 +8,7 @@ extern "C" {
 #include "libclient/drawdance/viewmode.h"
 #include <QByteArray>
 #include <QObject>
+#include <QRect>
 #include <QRunnable>
 
 class QFile;
@@ -25,7 +26,8 @@ class CanvasSaverRunnable final : public QObject, public QRunnable {
 public:
 	CanvasSaverRunnable(
 		const drawdance::CanvasState &canvasState, DP_SaveImageType type,
-		const QString &path, const canvas::PaintEngine *paintEngine = nullptr,
+		const QString &path, QRect crop = QRect(),
+		const canvas::PaintEngine *paintEngine = nullptr,
 		QObject *parent = nullptr);
 
 	~CanvasSaverRunnable() override;
@@ -59,6 +61,7 @@ private:
 	QString m_path;
 	drawdance::ViewModeBuffer *m_vmb = nullptr;
 	DP_ViewModeFilter m_vmf;
+	QRect m_crop;
 };
 
 #endif

@@ -15,26 +15,49 @@ extern "C" {
 
 namespace utils {
 
-using ImageFormat = QPair<QString,QVector<QString>>;
+namespace {
+struct SaveImageFormat {
+	DP_SaveImageType type;
+	QString title;
+	QStringList extensions;
+};
 
-static void appendFormats(QVector<ImageFormat> &formats, const char *title, const char **extensions)
+static void appendFormats(
+	QVector<SaveImageFormat> &formats, DP_SaveImageType type, const char *title,
+	const char **extensions)
 {
-	ImageFormat format{QString::fromUtf8(title), {}};
+	SaveImageFormat format{type, QString::fromUtf8(title), {}};
 	for(const char **ext = extensions; *ext; ++ext) {
-		format.second.append(QString::fromUtf8(*ext));
+		format.extensions.append(QString::fromUtf8(*ext));
 	}
 	formats.append(format);
 }
 
-static const QVector<ImageFormat> &writableImageFormats()
+static const QVector<SaveImageFormat> &writableImageFormats()
 {
-	static QVector<ImageFormat> formats;
+	static QVector<SaveImageFormat> formats;
 	if(formats.isEmpty()) {
-		for(const DP_SaveFormat *sf = DP_save_supported_formats(); sf->title; ++sf) {
-			appendFormats(formats, sf->title, sf->extensions);
+		for(const DP_SaveFormat *sf = DP_save_supported_formats(); sf->title;
+			++sf) {
+			appendFormats(formats, sf->type, sf->title, sf->extensions);
 		}
 	}
 	return formats;
+}
+
+static void appendWritableImageFormats(QStringList &filter, bool onlyCroppable)
+{
+	for(const SaveImageFormat &format : writableImageFormats()) {
+		if(!onlyCroppable || format.type != DP_SAVE_IMAGE_PROJECT) {
+			QStringList extensions;
+			for(const QString &extension : format.extensions) {
+				extensions.append(QStringLiteral("*.%1").arg(extension));
+			}
+			filter.append(QStringLiteral("%1 (%2)").arg(
+				format.title, extensions.join(QStringLiteral(" "))));
+		}
+	}
+}
 }
 
 QStringList fileFormatFilterList(FileFormatOptions formats)
@@ -50,13 +73,7 @@ QStringList fileFormatFilterList(FileFormatOptions formats)
 				}
 
 			} else {
-				for(const ImageFormat &format : writableImageFormats()) {
-					QStringList extensions;
-					for(const QString &extension : format.second) {
-						extensions << QStringLiteral("*.%1").arg(extension);
-					}
-					filter << QStringLiteral("%1 (%2)").arg(format.first, extensions.join(" "));
-				}
+				appendWritableImageFormats(filter, false);
 			}
 
 		} else {
@@ -203,6 +220,13 @@ QStringList openRepairFormatFilterList()
 		QGuiApplication::tr("Canvases (%1)").arg(canvases),
 		QGuiApplication::tr("All Files (*)"),
 	};
+}
+
+QStringList saveCroppedImageFormatFilterList()
+{
+	QStringList filter;
+	appendWritableImageFormats(filter, true);
+	return filter;
 }
 
 }

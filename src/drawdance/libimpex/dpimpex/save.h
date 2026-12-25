@@ -11,16 +11,38 @@ typedef struct DP_Rect DP_Rect;
 typedef struct DP_ViewModeFilter DP_ViewModeFilter;
 
 
+typedef bool (*DP_SaveBakeAnnotationFn)(void *user, DP_Annotation *a,
+                                        unsigned char *out);
+
+typedef struct DP_SaveContextIn {
+    DP_CanvasState *cs;
+    DP_DrawContext *dc;
+    DP_SaveImageType type;
+    const char *path;
+    DP_Rect *crop_or_null;
+    const DP_ViewModeFilter *vmf_or_null;
+    DP_SaveBakeAnnotationFn bake_annotation;
+    void *user;
+} DP_SaveContextIn;
+
+typedef struct DP_SaveContextOut {
+    DP_SaveResult result;
+} DP_SaveContextOut;
+
+typedef struct DP_SaveContext {
+    DP_SaveContextIn in;
+    DP_SaveContextOut out;
+} DP_SaveContext;
+
 typedef struct DP_SaveFormat {
+    DP_SaveImageType type;
     const char *title;
     const char **extensions; // Terminated by a NULL element.
 } DP_SaveFormat;
 
-// Returns supported formats for saving, terminated by a {NULL, NULL} element.
+// Returns supported formats for saving, terminated by a {DP_SAVE_IMAGE_UNKNOWN,
+// NULL, NULL} element.
 const DP_SaveFormat *DP_save_supported_formats(void);
-
-typedef bool (*DP_SaveBakeAnnotationFn)(void *user, DP_Annotation *a,
-                                        unsigned char *out);
 
 
 DP_SaveImageType DP_save_image_type_guess(const char *path);
@@ -36,10 +58,12 @@ bool DP_save_check_type_dimensions(DP_CanvasState *cs, DP_SaveImageType type);
 
 bool DP_save_image_type_is_flat_image(DP_SaveImageType type);
 
-DP_SaveResult DP_save(DP_CanvasState *cs, DP_DrawContext *dc,
-                      DP_SaveImageType type, const char *path,
-                      const DP_ViewModeFilter *vmf_or_null,
-                      DP_SaveBakeAnnotationFn bake_annotation, void *user);
+
+// Does not increment the canvas state refcount or take ownership of the path.
+DP_SaveContext DP_save_context_make(DP_CanvasState *cs, DP_DrawContext *dc,
+                                    DP_SaveImageType type, const char *path);
+
+bool DP_save_canvas(DP_SaveContext *sc);
 
 
 typedef bool (*DP_SaveProgressFn)(void *user, double progress);

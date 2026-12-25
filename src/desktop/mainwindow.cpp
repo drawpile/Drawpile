@@ -3339,6 +3339,7 @@ void MainWindow::onCanvasSaveStarted()
 #	ifndef Q_OS_ANDROID
 	getAction("exportdocumentagain")->setEnabled(false);
 #	endif
+	getAction(QStringLiteral("saveselection"))->setEnabled(false);
 #endif
 	m_viewStatusBar->showMessage(tr("Saving..."));
 	m_canvasView->setSaveInProgress(true);
@@ -3360,6 +3361,7 @@ void MainWindow::onCanvasSaved(const QString &errorMessage, qint64 elapsedMsec)
 #	ifndef Q_OS_ANDROID
 	getAction("exportdocumentagain")->setEnabled(m_doc->haveExportPath());
 #	endif
+	getAction(QStringLiteral("saveselection"))->setEnabled(true);
 #endif
 	m_canvasView->setSaveInProgress(false);
 	updateProjectActions();
@@ -5688,12 +5690,7 @@ void MainWindow::updateSelectTransformActions()
 		m_dockToolSettings->annotationSettings()->selected() != 0;
 	bool selectionEditActive = m_doc->toolCtrl()->isSelectionEditActive();
 	bool compatibilityMode = m_doc->isCompatibilityMode();
-
-#ifdef __EMSCRIPTEN__
-	getAction("downloadselection")->setEnabled(haveSelection);
-#else
-	getAction("saveselection")->setEnabled(haveSelection);
-#endif
+	bool saveInProgress = m_doc->isSaveInProgress();
 
 	QAction *copylayer = getAction(QStringLiteral("copylayer"));
 	QAction *cutlayer = getAction(QStringLiteral("cutlayer"));
@@ -5749,12 +5746,16 @@ void MainWindow::updateSelectTransformActions()
 		selectcrop->setText(tr("Cr&op canvas to selection…"));
 	}
 #ifdef __EMSCRIPTEN__
-	getAction("downloadselection")
-		->setText(
-			haveCrop ? tr("Download Cropped…") : tr("Download Selection…"));
+	QAction *downloadSelection = getAction(QStringLiteral("downloadselection"));
+	downloadSelection->setEnabled(
+		(haveSelection || haveCrop) && !saveInProgress);
+	downloadSelection->setText(
+		haveCrop ? tr("Download Cropped…") : tr("Download Selection…"));
 #else
-	getAction("saveselection")
-		->setText(haveCrop ? tr("Export Cropped…") : tr("Export Selection..."));
+	QAction *saveSelection = getAction(QStringLiteral("saveselection"));
+	saveSelection->setEnabled((haveSelection || haveCrop) && !saveInProgress);
+	saveSelection->setText(
+		haveCrop ? tr("Export Cropped…") : tr("Export Selection..."));
 #endif
 	getAction("starttransform")->setEnabled(haveSelection && !haveCrop);
 	getAction("starttransformmask")->setEnabled(haveSelection && !haveCrop);

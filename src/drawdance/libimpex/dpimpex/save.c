@@ -25,6 +25,7 @@
 #include <dpengine/layer_list.h>
 #include <dpengine/layer_props.h>
 #include <dpengine/layer_props_list.h>
+#include <dpengine/ops.h>
 #include <dpengine/project.h>
 #include <dpengine/tile.h>
 #include <dpengine/timeline.h>
@@ -48,15 +49,15 @@ const DP_SaveFormat *DP_save_supported_formats(void)
     static const char *webp_ext[] = {"webp", NULL};
     static const char *psd_ext[] = {"psd", NULL};
     static const DP_SaveFormat formats[] = {
-        {"Drawpile Project", dppr_ext},
-        {"Drawpile Canvas", dpcs_ext},
-        {"OpenRaster", ora_ext},
-        {"PNG", png_ext},
-        {"JPEG", jpeg_ext},
-        {"QOI", qoi_ext},
-        {"WEBP", webp_ext},
-        {"Photoshop Document", psd_ext},
-        {NULL, NULL},
+        {DP_SAVE_IMAGE_PROJECT, "Drawpile Project", dppr_ext},
+        {DP_SAVE_IMAGE_PROJECT_CANVAS, "Drawpile Canvas", dpcs_ext},
+        {DP_SAVE_IMAGE_ORA, "OpenRaster", ora_ext},
+        {DP_SAVE_IMAGE_PNG, "PNG", png_ext},
+        {DP_SAVE_IMAGE_JPEG, "JPEG", jpeg_ext},
+        {DP_SAVE_IMAGE_QOI, "QOI", qoi_ext},
+        {DP_SAVE_IMAGE_WEBP, "WEBP", webp_ext},
+        {DP_SAVE_IMAGE_PSD, "Photoshop Document", psd_ext},
+        {DP_SAVE_IMAGE_UNKNOWN, NULL, NULL},
     };
     return formats;
 }
@@ -210,6 +211,62 @@ bool DP_save_image_type_is_flat_image(DP_SaveImageType type)
     }
     DP_warn("Unknown save format %d", type);
     return true;
+}
+
+
+DP_SaveContext DP_save_context_make(DP_CanvasState *cs, DP_DrawContext *dc,
+                                    DP_SaveImageType type, const char *path)
+{
+    return (DP_SaveContext){
+        {
+            cs,
+            dc,
+            type,
+            path,
+            NULL,
+            NULL,
+            NULL,
+            NULL,
+        },
+        {
+            DP_SAVE_RESULT_BAD_ARGUMENTS,
+        },
+    };
+}
+
+
+static DP_CanvasState *crop_canvas(DP_CanvasState *cs, DP_Rect crop)
+{
+    DP_Rect canvas_area = DP_rect_make(0, 0, DP_canvas_state_width(cs),
+                                       DP_canvas_state_height(cs));
+    int top = DP_rect_top(canvas_area) - DP_rect_top(crop);
+    int right = DP_rect_right(canvas_area) - DP_rect_right(crop);
+    int bottom = DP_rect_bottom(canvas_area) - DP_rect_bottom(crop);
+    int left = DP_rect_left(canvas_area) - DP_rect_left(crop);
+    DP_CanvasState *next_cs =
+        DP_ops_canvas_resize(cs, 0, top, right, bottom, left);
+    DP_canvas_state_decref(cs);
+    return next_cs;
+}
+
+static DP_CanvasState *crop_bake_canvas(DP_SaveContext *sc)
+{
+    DP_CanvasState *cs = DP_canvas_state_incref(sc->in.cs);
+
+    DP_Rect *crop = sc->in.crop_or_null;
+    bool should_crop = crop && !DP_rect_empty(*crop);
+    if (should_crop) {
+        cs = crop_canvas(cs, *crop);
+        if (!cs) {
+            return NULL;
+        }
+    }
+
+    bool should_bake =
+        DP_save_image_type_is_flat_image(sc->in.type) && sc->in.bake_annotation;
+    if (should_bake) {}
+
+    return cs;
 }
 
 
@@ -890,13 +947,13 @@ static bool ora_store_xml(DP_SaveOraContext *c, DP_CanvasState *cs)
     return DP_zip_writer_add_file(c->zw, "stack.xml", buffer, size, true, true);
 }
 
-static DP_SaveResult save_ora(DP_CanvasState *cs, const char *path,
-                              DP_DrawContext *dc)
+static DP_SaveResult save_ora(DP_SaveContext *sc, DP_CanvasState *cs)
 {
     if (!DP_save_check_type_dimensions(cs, DP_SAVE_IMAGE_ORA)) {
         return false;
     }
 
+    const char *path = sc->in.path;
     DP_ZipWriter *zw = DP_zip_writer_new(path);
     if (!zw) {
         DP_warn("Save '%s': %s", path, DP_error());
@@ -916,7 +973,7 @@ static DP_SaveResult save_ora(DP_CanvasState *cs, const char *path,
     bool content_ok =
         ora_store_layers(&c, &next_index, DP_canvas_state_layers_noinc(cs),
                          DP_canvas_state_layer_props_noinc(cs))
-        && ora_store_background(&c, cs) && ora_store_merged(&c, cs, dc)
+        && ora_store_background(&c, cs) && ora_store_merged(&c, cs, sc->in.dc)
         && ora_store_xml(&c, cs);
     save_ora_context_dispose(&c);
     if (!content_ok) {
@@ -1024,31 +1081,30 @@ static void bake_annotations(DP_AnnotationList *al, DP_DrawContext *dc,
     }
 }
 
-static DP_SaveResult
-save_flat_image(DP_CanvasState *cs, DP_DrawContext *dc, DP_Rect *crop,
-                DP_SaveImageType type, const char *path,
-                DP_SaveResult (*save_fn)(DP_Image *, DP_Output *),
-                const DP_ViewModeFilter *vmf_or_null,
-                DP_SaveBakeAnnotationFn bake_annotation, void *user)
+static DP_SaveResult save_flat_image(DP_SaveContext *sc, DP_CanvasState *cs,
+                                     DP_SaveResult (*save_fn)(DP_Image *,
+                                                              DP_Output *))
 {
+    DP_SaveImageType type = sc->in.type;
     if (!DP_save_check_type_dimensions(cs, type)) {
         return DP_SAVE_RESULT_BAD_DIMENSIONS;
     }
 
     DP_Image *img = DP_canvas_state_to_flat_image(
-        cs, DP_FLAT_IMAGE_RENDER_FLAGS, crop, vmf_or_null);
+        cs, DP_FLAT_IMAGE_RENDER_FLAGS, NULL, sc->in.vmf_or_null);
     if (!img) {
         DP_warn("Save: %s", DP_error());
         return DP_SAVE_RESULT_FLATTEN_ERROR;
     }
 
-    if (bake_annotation) {
-        DP_ASSERT(dc);
+    if (sc->in.bake_annotation) {
+        DP_ASSERT(sc->in.dc);
         DP_AnnotationList *al = DP_canvas_state_annotations_noinc(cs);
-        bake_annotations(al, dc, img, bake_annotation, user);
+        bake_annotations(al, sc->in.dc, img, sc->in.bake_annotation,
+                         sc->in.user);
     }
 
-    DP_Output *output = DP_file_output_save_new_from_path(path);
+    DP_Output *output = DP_file_output_save_new_from_path(sc->in.path);
     if (!output) {
         DP_warn("Save: %s", DP_error());
         return DP_SAVE_RESULT_OPEN_ERROR;
@@ -1061,9 +1117,9 @@ save_flat_image(DP_CanvasState *cs, DP_DrawContext *dc, DP_Rect *crop,
 }
 
 
-static DP_SaveResult save_project_canvas(DP_CanvasState *cs, const char *path)
+static DP_SaveResult save_project_canvas(DP_SaveContext *sc, DP_CanvasState *cs)
 {
-    int result = DP_project_canvas_save(cs, path,
+    int result = DP_project_canvas_save(cs, sc->in.path,
                                         DP_image_write_project_thumbnail, NULL);
     switch (result) {
     case 0:
@@ -1084,30 +1140,23 @@ static DP_SaveResult save_project_canvas(DP_CanvasState *cs, const char *path)
 }
 
 
-static DP_SaveResult save(DP_CanvasState *cs, DP_DrawContext *dc,
-                          DP_SaveImageType type, const char *path,
-                          const DP_ViewModeFilter *vmf_or_null,
-                          DP_SaveBakeAnnotationFn bake_annotation, void *user)
+static DP_SaveResult save(DP_SaveContext *sc, DP_CanvasState *cs)
 {
-    switch (type) {
+    switch (sc->in.type) {
     case DP_SAVE_IMAGE_ORA:
-        return save_ora(cs, path, dc);
+        return save_ora(sc, cs);
     case DP_SAVE_IMAGE_PNG:
-        return save_flat_image(cs, dc, NULL, type, path, save_png, vmf_or_null,
-                               bake_annotation, user);
+        return save_flat_image(sc, cs, save_png);
     case DP_SAVE_IMAGE_JPEG:
-        return save_flat_image(cs, dc, NULL, type, path, save_jpeg, vmf_or_null,
-                               bake_annotation, user);
+        return save_flat_image(sc, cs, save_jpeg);
     case DP_SAVE_IMAGE_WEBP:
-        return save_flat_image(cs, dc, NULL, type, path, save_webp, vmf_or_null,
-                               bake_annotation, user);
+        return save_flat_image(sc, cs, save_webp);
     case DP_SAVE_IMAGE_QOI:
-        return save_flat_image(cs, dc, NULL, type, path, save_qoi, vmf_or_null,
-                               bake_annotation, user);
+        return save_flat_image(sc, cs, save_qoi);
     case DP_SAVE_IMAGE_PSD:
-        return DP_save_psd(cs, path, dc);
+        return DP_save_psd(cs, sc->in.path, sc->in.dc);
     case DP_SAVE_IMAGE_PROJECT_CANVAS:
-        return save_project_canvas(cs, path);
+        return save_project_canvas(sc, cs);
     case DP_SAVE_IMAGE_PROJECT:
         DP_error_set("Programming error: can't DP_save dppr file");
         return DP_SAVE_RESULT_BAD_ARGUMENTS;
@@ -1117,17 +1166,22 @@ static DP_SaveResult save(DP_CanvasState *cs, DP_DrawContext *dc,
     }
 }
 
-DP_SaveResult DP_save(DP_CanvasState *cs, DP_DrawContext *dc,
-                      DP_SaveImageType type, const char *path,
-                      const DP_ViewModeFilter *vmf_or_null,
-                      DP_SaveBakeAnnotationFn bake_annotation, void *user)
+bool DP_save_canvas(DP_SaveContext *sc)
 {
-    if (cs && path) {
-        DP_PERF_BEGIN_DETAIL(fn, "image", "path=%s", path);
-        DP_SaveResult result =
-            save(cs, dc, type, path, vmf_or_null, bake_annotation, user);
+    if (sc && sc->in.cs && sc->in.path) {
+        DP_PERF_BEGIN_DETAIL(fn, "image", "path=%s", sc->in.path);
+        DP_CanvasState *cs = crop_bake_canvas(sc);
+        DP_SaveResult result;
+        if (cs) {
+            result = save(sc, cs);
+            DP_canvas_state_decref(cs);
+        }
+        else {
+            result = DP_SAVE_RESULT_INTERNAL_ERROR;
+        }
         DP_PERF_END(fn);
-        return result;
+        sc->out.result = result;
+        return result == DP_SAVE_RESULT_SUCCESS;
     }
     else {
         return DP_SAVE_RESULT_BAD_ARGUMENTS;
