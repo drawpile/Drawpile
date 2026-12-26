@@ -17,6 +17,26 @@ impl Render for Hint {
     }
 }
 
+// The embedded Web font lacks a triangle glyph. Paint the disclosure
+// indicator directly so it also renders without system font fallback.
+pub(super) fn chevron_down() -> impl IntoElement {
+    canvas(
+        |_, _, _| (),
+        |bounds, _, window, _| {
+            let mut path = PathBuilder::stroke(px(1.5));
+            let center = bounds.center();
+            path.move_to(center + point(px(-4.), px(-2.)));
+            path.line_to(center + point(px(0.), px(2.)));
+            path.line_to(center + point(px(4.), px(-2.)));
+            if let Ok(path) = path.build() {
+                window.paint_path(path, rgb(0xc9d0dc));
+            }
+        },
+    )
+    .size(px(10.))
+    .flex_none()
+}
+
 // The rail uses the same 20-unit coordinate system for every stroke icon.
 fn icon(tool: Tool, erase: bool, selected: bool) -> impl IntoElement {
     canvas(

@@ -873,8 +873,10 @@ impl Board {
                             && !layer.locked
                             && layer.blend == Blend::Normal
                     });
+                let control =
+                    |label| button(label, false).when(width < px(200.), |b| b.text_xs().px_1());
                 let action = |name: &'static str, change: LayerChange, cx: &mut Context<Self>| {
-                    button(name, false).on_click(cx.listener(move |board, _, _, cx| {
+                    control(name).on_click(cx.listener(move |board, _, _, cx| {
                         board.action(Command::ChangeLayer(id, change), cx);
                     }))
                 };
@@ -888,7 +890,7 @@ impl Board {
                             .child(action("Up", LayerChange::Move(true), cx))
                             .child(action("Down", LayerChange::Move(false), cx))
                             .child(
-                                button("Delete", false)
+                                control("Delete")
                                     .opacity(if layers.len() > 1 && !locked { 1. } else { 0.4 })
                                     .on_click(cx.listener(move |board, _, _, cx| {
                                         if !locked && board.session.drawing.layers.len() > 1
@@ -921,15 +923,15 @@ impl Board {
                     )
                     .child(div().flex().flex_wrap().items_center().justify_between()
                         .child(action(if locked { "Unlock" } else { "Lock" }, LayerChange::Lock(!locked), cx))
-                        .child(div().id("active-blend").child(button(mode, false).flex().items_center().child(" ▾").on_click(cx.listener(move |board, _, _, cx| {
+                        .child(div().id("active-blend").child(control(mode).flex().gap_1().items_center().child(super::icons::chevron_down()).on_click(cx.listener(move |board, _, _, cx| {
                             board.blend_menu = Some(id);
                             cx.notify();
                         })))))
                     .child(div().flex().flex_wrap().items_center().justify_between()
-                        .child(button("Rename", false).on_click(cx.listener(move |board, _, _, cx| {
+                        .child(control("Rename").on_click(cx.listener(move |board, _, _, cx| {
                             board.rename_layer(id, &name, cx);
                         })))
-                        .child(button("Copy", false).opacity(if layers.len() < MAX_LAYERS { 1. } else { 0.4 })
+                        .child(control("Copy").opacity(if layers.len() < MAX_LAYERS { 1. } else { 0.4 })
                             .on_click(cx.listener(move |board, _, _, cx| {
                                 if board.session.drawing.layers.len() < MAX_LAYERS {
                                     let copy = random_id();
@@ -937,7 +939,7 @@ impl Board {
                                     board.active = copy;
                                 }
                             })))
-                        .child(button("Merge", false).opacity(if can_merge { 1. } else { 0.4 })
+                        .child(control("Merge").opacity(if can_merge { 1. } else { 0.4 })
                             .on_click(cx.listener(move |board, _, _, cx| {
                                 if !can_merge { return; }
                                 let Some(below) = below else { return };
