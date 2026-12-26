@@ -60,6 +60,10 @@ int DP_layer_group_refcount(DP_LayerGroup *lg);
 
 bool DP_layer_group_transient(DP_LayerGroup *lg);
 
+#ifdef DP_PERSISTENCE_DEBUG
+void DP_layer_group_persistent_check(DP_LayerGroup *lg);
+#endif
+
 void DP_layer_group_diff(DP_LayerGroup *lg, DP_LayerProps *lp,
                          DP_LayerGroup *prev_lg, DP_LayerProps *prev_lp,
                          DP_CanvasDiff *diff, int only_layer_id);

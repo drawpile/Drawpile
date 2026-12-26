@@ -131,6 +131,23 @@ bool DP_annotation_list_transient(DP_AnnotationList *al)
     return al->transient;
 }
 
+#ifdef DP_PERSISTENCE_DEBUG
+void DP_annotation_list_persistent_check(DP_AnnotationList *al)
+{
+    DP_ASSERT(al);
+    DP_ASSERT(DP_atomic_get(&al->refcount) > 0);
+    if (al->transient) {
+        DP_warn("Annotation list is transient");
+    }
+    else {
+        int count = al->count;
+        for (int i = 0; i < count; ++i) {
+            DP_annotation_persistent_check(al->elements[i].annotation);
+        }
+    }
+}
+#endif
+
 int DP_annotation_list_count(DP_AnnotationList *al)
 {
     DP_ASSERT(al);

@@ -156,6 +156,31 @@ bool DP_layer_content_transient(DP_LayerContent *lc)
     return lc->transient;
 }
 
+#ifdef DP_PERSISTENCE_DEBUG
+void DP_layer_content_persistent_check(DP_LayerContent *lc)
+{
+    DP_ASSERT(lc);
+    DP_ASSERT(DP_atomic_get(&lc->refcount) > 0);
+    if (lc->transient) {
+        DP_warn("Layer content is transient");
+    }
+    else {
+        int count = DP_tile_total_round(lc->width, lc->height);
+        for (int i = 0; i < count; ++i) {
+            DP_Tile *tile = lc->elements[i].tile;
+            if (tile && DP_tile_transient(tile)) {
+                DP_warn("Layer tile is transient");
+            }
+        }
+        if (lc->mask) {
+            DP_layer_content_persistent_check(lc->mask);
+        }
+        DP_layer_list_persistent_check(lc->sub.contents);
+        DP_layer_props_list_persistent_check(lc->sub.props);
+    }
+}
+#endif
+
 
 static bool mark_both(void *data, int tile_index)
 {

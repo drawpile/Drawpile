@@ -115,6 +115,11 @@ target_link_libraries(dpengine PUBLIC
 # For selection debugging, (context_id << 8) | selection_id.
 # target_compile_definitions(dpengine PRIVATE DP_SELECTION_DEBUG_ID=384)
 
+# For debugging inconsistently transient elements in persistent structures.
+if(CMAKE_BUILD_TYPE MATCHES "^[dD][eE][bB][uU][gG]$")
+    target_compile_definitions(dpengine PUBLIC DP_PERSISTENCE_DEBUG)
+endif()
+
 if(TARGET LIBAV::LIBSWSCALE)
     target_link_libraries(dpengine PUBLIC LIBAV::LIBSWSCALE)
     target_compile_definitions(dpengine PUBLIC DP_LIBSWSCALE=1)

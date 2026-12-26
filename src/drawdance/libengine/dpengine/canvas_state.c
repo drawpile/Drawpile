@@ -259,6 +259,31 @@ bool DP_canvas_state_transient(DP_CanvasState *cs)
     return cs->transient;
 }
 
+#ifdef DP_PERSISTENCE_DEBUG
+void DP_canvas_state_persistent_check(DP_CanvasState *cs)
+{
+
+    DP_ASSERT(cs);
+    DP_ASSERT(DP_atomic_get(&cs->refcount) > 0);
+    if (cs->transient) {
+        DP_warn("Canvas state is transient");
+    }
+    else {
+        if (cs->background_tile && DP_tile_transient(cs->background_tile)) {
+            DP_warn("Background tile is transient");
+        }
+        DP_layer_list_persistent_check(cs->layers);
+        DP_layer_props_list_persistent_check(cs->layer_props);
+        DP_annotation_list_persistent_check(cs->annotations);
+        DP_timeline_persistent_check(cs->timeline);
+        DP_document_metadata_persistent_check(cs->metadata);
+        if (cs->selections) {
+            DP_selection_set_persistent_check(cs->selections);
+        }
+    }
+}
+#endif
+
 bool DP_canvas_state_null(DP_CanvasState *cs)
 {
     if (cs) {

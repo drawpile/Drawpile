@@ -156,6 +156,17 @@ bool DP_annotation_transient(DP_Annotation *a)
     return a->transient;
 }
 
+#ifdef DP_PERSISTENCE_DEBUG
+void DP_annotation_persistent_check(DP_Annotation *a)
+{
+    DP_ASSERT(a);
+    DP_ASSERT(DP_atomic_get(&a->refcount) > 0);
+    if (!a->transient) {
+        DP_warn("Annotation %d is transient", a->id);
+    }
+}
+#endif
+
 int DP_annotation_id(DP_Annotation *a)
 {
     DP_ASSERT(a);

@@ -109,6 +109,24 @@ bool DP_timeline_transient(DP_Timeline *tl)
     return tl->transient;
 }
 
+#ifdef DP_PERSISTENCE_DEBUG
+void DP_timeline_persistent_check(DP_Timeline *tl)
+{
+    DP_ASSERT(tl);
+    DP_ASSERT(DP_atomic_get(&tl->refcount) > 0);
+    if (tl->transient) {
+        DP_warn("Timeline is transient");
+    }
+    else {
+        int count = tl->track_count;
+        for (int i = 0; i < count; ++i) {
+            DP_ASSERT(tl->elements[i].track);
+            DP_track_persistent_check(tl->elements[i].track);
+        }
+    }
+}
+#endif
+
 bool DP_timeline_null(DP_Timeline *tl)
 {
     if (tl) {

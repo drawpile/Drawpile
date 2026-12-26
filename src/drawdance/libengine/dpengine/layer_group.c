@@ -111,6 +111,20 @@ bool DP_layer_group_transient(DP_LayerGroup *lg)
     return lg->transient;
 }
 
+#ifdef DP_PERSISTENCE_DEBUG
+void DP_layer_group_persistent_check(DP_LayerGroup *lg)
+{
+    DP_ASSERT(lg);
+    DP_ASSERT(DP_atomic_get(&lg->refcount) > 0);
+    if (lg->transient) {
+        DP_warn("Layer group is transient");
+    }
+    else {
+        DP_layer_list_persistent_check(lg->children);
+    }
+}
+#endif
+
 static void layer_group_diff_children(DP_LayerGroup *lg, DP_LayerProps *lp,
                                       DP_LayerGroup *prev_lg,
                                       DP_LayerProps *prev_lp,

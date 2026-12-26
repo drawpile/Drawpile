@@ -98,6 +98,21 @@ bool DP_selection_transient(DP_Selection *sel)
     return sel->transient;
 }
 
+#ifdef DP_PERSISTENCE_DEBUG
+void DP_selection_persistent_check(DP_Selection *sel)
+{
+    DP_ASSERT(sel);
+    DP_ASSERT(DP_atomic_get(&sel->refcount) > 0);
+    if (sel->transient) {
+        DP_warn("Selection %d:%d is transient", sel->context_id,
+                sel->selection_id);
+    }
+    else {
+        DP_layer_content_persistent_check(sel->lc);
+    }
+}
+#endif
+
 unsigned int DP_selection_context_id(DP_Selection *sel)
 {
     DP_ASSERT(sel);

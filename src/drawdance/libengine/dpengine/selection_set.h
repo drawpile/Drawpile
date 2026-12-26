@@ -20,6 +20,10 @@ int DP_selection_set_refcount(DP_SelectionSet *ss);
 
 bool DP_selection_set_transient(DP_SelectionSet *ss);
 
+#ifdef DP_PERSISTENCE_DEBUG
+void DP_selection_set_persistent_check(DP_SelectionSet *ss);
+#endif
+
 bool DP_selection_set_null(DP_SelectionSet *ss);
 
 int DP_selection_set_count(DP_SelectionSet *ss);

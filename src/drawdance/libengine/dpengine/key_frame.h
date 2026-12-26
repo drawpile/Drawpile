@@ -38,6 +38,10 @@ int DP_key_frame_refcount(DP_KeyFrame *kf);
 
 bool DP_key_frame_transient(DP_KeyFrame *kf);
 
+#ifdef DP_PERSISTENCE_DEBUG
+void DP_key_frame_persistent_check(DP_KeyFrame *kf);
+#endif
+
 const char *DP_key_frame_title(DP_KeyFrame *kf, size_t *out_length);
 
 int DP_key_frame_layer_id(DP_KeyFrame *kf);
