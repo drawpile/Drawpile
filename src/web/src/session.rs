@@ -466,6 +466,34 @@ mod tests {
     }
 
     #[test]
+    fn blend_modes_round_trip_in_a_shared_project() {
+        use crate::document::Blend;
+        let mut state = Replica::default();
+        let mut dirty = BTreeSet::new();
+        for (i, mode) in [
+            Blend::Overlay,
+            Blend::Lighten,
+            Blend::Darken,
+            Blend::Add,
+            Blend::Subtract,
+            Blend::Difference,
+            Blend::HardLight,
+            Blend::PinLight,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let id = i as u64 + 1;
+            state.enqueue(Command::AddLayer(id), &mut dirty);
+            let command = Command::ChangeLayer(id, LayerChange::Blend(mode));
+            let data = serde_json::to_vec(&command).unwrap();
+            state.enqueue(serde_json::from_slice(&data).unwrap(), &mut dirty);
+            let loaded = Replica::from_project(&state.project().unwrap()).unwrap();
+            assert_eq!(loaded.drawing.layer(id).unwrap().blend, mode);
+        }
+    }
+
+    #[test]
     fn speculative_strokes_share_untouched_layers_across_a_remote_edit() {
         use std::sync::Arc;
         let mut local = Replica::new(1);

@@ -8,6 +8,9 @@ use std::{
 
 pub const MAX_LAYERS: usize = 255;
 
+mod blend;
+pub use blend::Blend;
+use blend::blend_tile;
 mod pen_page;
 #[cfg(any(target_arch = "wasm32", all(windows, feature = "desktop")))]
 mod pictures;
@@ -951,56 +954,6 @@ impl Mark {
             MarkKind::Paste(source, from, to) => {
                 drawing.blit(source, *from, *to, Orientation::rotation(0), dirty)
             }
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
-pub enum Blend {
-    Normal,
-    Multiply,
-    Screen,
-}
-
-fn blend_tile(pixels: &mut [u8], source: &[u8], opacity: u8, blend: Blend) {
-    if opacity == 100 && blend == Blend::Normal {
-        // Personal layers are often sparse. Skip whole transparent runs
-        // before doing per-pixel blending across the layer stack.
-        for (dst, src) in pixels.chunks_exact_mut(32).zip(source.chunks_exact(32)) {
-            if src == [0; 32] {
-                continue;
-            }
-            for (dst, src) in dst.chunks_exact_mut(4).zip(src.chunks_exact(4)) {
-                if src[3] == 0 {
-                    continue;
-                }
-                if src[3] == 255 {
-                    dst.copy_from_slice(src);
-                    continue;
-                }
-                let inverse = 255 - src[3] as u16;
-                for (d, &s) in dst.iter_mut().zip(src) {
-                    *d = s + ((*d as u16 * inverse + 127) / 255) as u8;
-                }
-            }
-        }
-        return;
-    }
-    let opacity = opacity as u32;
-    for (dst, src) in pixels.chunks_exact_mut(4).zip(source.chunks_exact(4)) {
-        if src[3] == 0 {
-            continue;
-        }
-        let inverse = 25500 - src[3] as u32 * opacity;
-        for i in 0..4 {
-            let a = src[i] as u32;
-            let b = dst[i] as u32;
-            let mixed = match blend {
-                Blend::Multiply if i < 3 => a * b,
-                Blend::Screen if i < 3 => a * 255 + b * (src[3] as u32 - a),
-                _ => a * 255,
-            };
-            dst[i] = ((mixed * opacity + b * inverse + 12750) / 25500) as u8;
         }
     }
 }

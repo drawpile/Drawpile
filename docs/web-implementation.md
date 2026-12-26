@@ -249,3 +249,11 @@ Windows だけ既存の Rust 依存 unicode-segmentation を直接参照し、�
 ### 途中参加に伴う画面停止の切り分け
 
 同じ Chrome で発生した466.60 msのフレーム間隔を調べるため、load.mjs に途中参加中だけ使う観測処理を追加。既存ページの rAF コールバック、タイマー、バイナリ受信、タブの表示状態を、追加ページの起動と同期時刻と照合する。時刻には各ページの performance.timeOrigin と performance.now() を使う。全くコールバックが来ないケースと終了時点で継続中の停止も拾う単体試験と構文検査に合格。LOG7Nm は改修前から実行中のため新しい観測項目は含まず、Chrome での比較はこの試験の終了後に行う。
+
+### 128枚の再合成とレイヤーの合成モードを Rust に移植
+
+旧 CMake の `drawdance/libengine/dpengine/pixels.c`、`libclient/canvas/blendmodes.cpp`、`desktop/utils/blendmodes.cpp` を確認。既存3種に Overlay、Hard light、Pin light、Darken、Lighten、Add、Subtract、Difference の8種を追加した。C 版の15ビット固定小数点と同じ精度は想定していない。Rust 版の乗算済み8ビット画素で合成し、表示・スポイト・書き出しで共通の計算を使う。透明なレイヤー同士の結合は引き続き Normal に限る。旧版の他のモードやアルファ専用モードは未移植。
+
+8画素の透明な並びを不透明度100%以外でも飛ばし、モード別の計算を画素のループ外で選ぶ。通常100%の経路へのインライン化を試すと密な点で473→704 µsに悪化したため分離した。128枚の比較値は [性能記録](web-performance.md) に記載。UI は順送りで途中のモードを配信する方式をやめ、選んだレイヤーの設定欄に一覧を表示する。確定時に所有権を再確認し、変更がなければ送らない。
+
+旧3種の bincode 番号、浮動小数点の参照式との比較、透明な結合、JSON と DPR 往復、他人のレイヤーのモード変更拒否を検証。desktop 有効のライブラリ83件とサーバー9件合格、4件無視。Windows GPUI で一覧を描画し Escape で閉じる試験も合格した。rooms.mjs に11モードの選択・送信回数・同期の試験を追加し構文を確認。LOG7Nm 終了まで Web 配布物を差し替えないため、Chrome での新メニュー操作と新 WASM の実測はまだ行っていない。

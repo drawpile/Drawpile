@@ -304,6 +304,10 @@ mod server {
             Command::ChangeLayer(10, LayerChange::Duplicate(30)),
             Command::ChangeLayer(20, LayerChange::MergeDown(10)),
             Command::ChangeLayer(0, LayerChange::Visible(false)),
+            Command::ChangeLayer(
+                10,
+                LayerChange::Blend(drawpile_web::document::Blend::Overlay),
+            ),
             Command::LayerPoint(
                 0,
                 Default::default(),

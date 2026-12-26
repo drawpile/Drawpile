@@ -43,7 +43,74 @@ pub fn button(id: &'static str, active: bool) -> Stateful<Div> {
         .child(id)
 }
 
+impl Blend {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Normal => "Normal",
+            Self::Multiply => "Multiply",
+            Self::Screen => "Screen",
+            Self::Overlay => "Overlay",
+            Self::Darken => "Darken",
+            Self::Lighten => "Lighten",
+            Self::Add => "Add",
+            Self::Subtract => "Subtract",
+            Self::Difference => "Difference",
+            Self::HardLight => "Hard light",
+            Self::PinLight => "Pin light",
+        }
+    }
+}
+
 impl Board {
+    fn blend_picker(layer: &Layer, cx: &mut Context<Self>) -> Stateful<Div> {
+        use Blend::*;
+        let id = layer.id;
+        let current = layer.blend;
+        let mut menu = div()
+            .id("layer-blend-picker")
+            .flex()
+            .flex_col()
+            .gap_1()
+            .flex_none();
+        for pair in [
+            [Some(Normal), Some(Multiply)],
+            [Some(Screen), Some(Overlay)],
+            [Some(Darken), Some(Lighten)],
+            [Some(Add), Some(Subtract)],
+            [Some(HardLight), Some(PinLight)],
+            [Some(Difference), None],
+        ] {
+            let mut row = div().flex().gap_1().h(px(26.));
+            for mode in pair {
+                let label = mode.map_or("Cancel", Blend::label);
+                row = row.child(
+                    button(label, mode == Some(current))
+                        .text_xs()
+                        .px_1()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .on_click(cx.listener(move |board, _, _, cx| {
+                            board.blend_menu = None;
+                            if let Some(blend) = mode
+                                && blend != current
+                                && board.active == id
+                                && board.owns(id)
+                            {
+                                board.action(
+                                    Command::ChangeLayer(id, LayerChange::Blend(blend)),
+                                    cx,
+                                );
+                            }
+                            cx.notify();
+                        })),
+                );
+            }
+            menu = menu.child(row);
+        }
+        menu
+    }
+
     pub fn owns(&self, id: u64) -> bool {
         self.session
             .drawing
@@ -694,11 +761,7 @@ impl Board {
                 continue;
             }
             let selected = own && active == id;
-            let mode = match layer.blend {
-                Blend::Normal => "Normal",
-                Blend::Multiply => "Multiply",
-                Blend::Screen => "Screen",
-            };
+            let mode = layer.blend.label();
             let image = self
                 .thumbnails
                 .get(&id)
@@ -789,11 +852,16 @@ impl Board {
                     if !own {
                         return;
                     }
+                    board.blend_menu = None;
                     board.active = id;
                     cx.notify();
                 }));
             rows = rows.child(row);
             if selected {
+                if self.blend_menu == Some(id) {
+                    panel = panel.child(Self::blend_picker(layer, cx));
+                    continue;
+                }
                 let opacity = layer.opacity;
                 let locked = layer.locked;
                 let name = layer.name.clone();
@@ -805,11 +873,6 @@ impl Board {
                             && !layer.locked
                             && layer.blend == Blend::Normal
                     });
-                let (mode, next) = match layer.blend {
-                    Blend::Normal => ("Normal", Blend::Multiply),
-                    Blend::Multiply => ("Multiply", Blend::Screen),
-                    Blend::Screen => ("Screen", Blend::Normal),
-                };
                 let action = |name: &'static str, change: LayerChange, cx: &mut Context<Self>| {
                     button(name, false).on_click(cx.listener(move |board, _, _, cx| {
                         board.action(Command::ChangeLayer(id, change), cx);
@@ -858,7 +921,10 @@ impl Board {
                     )
                     .child(div().flex().flex_wrap().items_center().justify_between()
                         .child(action(if locked { "Unlock" } else { "Lock" }, LayerChange::Lock(!locked), cx))
-                        .child(action(mode, LayerChange::Blend(next), cx)))
+                        .child(div().id("active-blend").child(button(mode, false).flex().items_center().child(" ▾").on_click(cx.listener(move |board, _, _, cx| {
+                            board.blend_menu = Some(id);
+                            cx.notify();
+                        })))))
                     .child(div().flex().flex_wrap().items_center().justify_between()
                         .child(button("Rename", false).on_click(cx.listener(move |board, _, _, cx| {
                             board.rename_layer(id, &name, cx);

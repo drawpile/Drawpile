@@ -501,12 +501,15 @@ pub fn start_desktop() {
                                 }
                                 assert!(b.session.drawing.tile_ids().next().is_some());
                                 assert!(b.session.can_edit(false));
+                                b.blend_menu = Some(b.active);
                                 b.rename_layer(b.active, "initial", cx);
                             });
                             window.on_next_frame(move |window, cx| {
                                 test_board.update(cx, |b, cx| {
                                     assert!(!b.images.is_empty());
                                     input::smoke_test(b, window, cx);
+                                    assert!(b.shortcut("escape", false, false, cx));
+                                    assert!(b.blend_menu.is_none());
                                     b.edit(false, cx);
                                     assert!(b.session.can_edit(true));
                                     b.edit(true, cx);

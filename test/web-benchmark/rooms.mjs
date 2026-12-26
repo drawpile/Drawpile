@@ -690,9 +690,21 @@ async function exerciseRooms(url, room, first, second) {
   assert.equal(shapeClient.sent.length, sentCount, "locked layer should reject edits");
   await shapePage.mouse.click(1080, 173);
   await waitFor(() => hasCommand(cmd => cmd.ChangeLayer?.[1]?.Lock === false), "unlock");
-  for (const mode of ["Multiply", "Screen", "Normal"]) {
+  const beforeMenu = shapeClient.sent.length;
+  await shapePage.mouse.click(1240, 173);
+  await shapePage.keyboard.press("Escape");
+  assert.equal(shapeClient.sent.length, beforeMenu, "cancelling a blend choice should stay local");
+  for (const [mode, column, row] of [
+    ["Multiply", 1, 0], ["Screen", 0, 1], ["Overlay", 1, 1],
+    ["Darken", 0, 2], ["Lighten", 1, 2], ["Add", 0, 3], ["Subtract", 1, 3],
+    ["HardLight", 0, 4], ["PinLight", 1, 4], ["Difference", 0, 5], ["Normal", 0, 0],
+  ]) {
+    const before = shapeClient.sent.length;
     await shapePage.mouse.click(1240, 173);
+    await shapePage.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await shapePage.mouse.click(1110 + column * 106, 102 + row * 30);
     await waitFor(() => hasCommand(cmd => cmd.ChangeLayer?.[1]?.Blend === mode), mode);
+    assert.equal(shapeClient.sent.length, before + 1, "choosing one blend should send one batch");
     await sameCanvas(shapeClient, shapeObserver, mode);
   }
   shapePage.once("dialog", dialog => dialog.accept());

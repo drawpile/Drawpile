@@ -66,6 +66,7 @@ struct Board {
     filter: crate::resample::TileFilter,
     active: u64,
     mine_only: Option<bool>,
+    blend_menu: Option<u64>,
     #[cfg(target_arch = "wasm32")]
     keyboard: Option<Closure<dyn FnMut(web_sys::KeyboardEvent)>>,
     #[cfg(target_arch = "wasm32")]
@@ -149,6 +150,10 @@ impl Board {
     fn shortcut(&mut self, key: &str, ctrl: bool, shift: bool, cx: &mut Context<Self>) -> bool {
         if self.export.open {
             return self.export_key(key, cx);
+        }
+        if key == "escape" && self.blend_menu.take().is_some() {
+            cx.notify();
+            return true;
         }
         match (ctrl, key) {
             (true, "s") => self.export_file(
@@ -456,6 +461,12 @@ impl Render for Board {
             {
                 self.active = layer.id;
             }
+        }
+        if self
+            .blend_menu
+            .is_some_and(|id| id != self.active || !self.owns(id))
+        {
+            self.blend_menu = None;
         }
         let bounds = self.view.bounds(window);
         let tile_size = bounds.size.width * (TILE as f32 / SIDE as f32);
