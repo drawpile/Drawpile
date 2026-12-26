@@ -102,6 +102,44 @@ pub struct Sync {
     pub ready: bool,
 }
 
+// Undo uses the layer's mark log. This second, globally ordered copy is
+// needed only for .dpr export, so never grow a canvas-sized Vec of Commands.
+#[derive(Default)]
+struct ProjectLog {
+    pages: Vec<Vec<u8>>,
+    tail: Vec<(u64, Command)>,
+}
+
+impl ProjectLog {
+    const PAGE: usize = 1024;
+
+    fn push(&mut self, entry: (u64, Command)) {
+        self.tail.push(entry);
+        if self.tail.len() == Self::PAGE {
+            let raw = bincode::serialize(&self.tail).expect("serializable project commands");
+            self.pages
+                .push(lz4_flex::block::compress_prepend_size(&raw));
+            self.tail.clear();
+        }
+    }
+
+    fn write<S: serde::ser::SerializeSeq>(&self, seq: &mut S) -> Result<(), S::Error> {
+        use serde::ser::Error;
+        for page in &self.pages {
+            let raw = lz4_flex::block::decompress_size_prepended(page).map_err(S::Error::custom)?;
+            let commands: Vec<(u64, Command)> =
+                bincode::deserialize(&raw).map_err(S::Error::custom)?;
+            for command in commands {
+                seq.serialize_element(&command)?;
+            }
+        }
+        for command in &self.tail {
+            seq.serialize_element(command)?;
+        }
+        Ok(())
+    }
+}
+
 // Tile buffers are shared until a write. Server echoes acknowledge local edits
 // without repainting them, while remote edits rebase the pending operations.
 #[derive(Default)]
@@ -114,7 +152,7 @@ pub struct Replica {
     next_id: u64,
     pending: VecDeque<Batch>,
     archive: Option<crate::checkpoint::Archive>,
-    history: Vec<(u64, Command)>,
+    history: ProjectLog,
     sent: usize,
 }
 
@@ -141,7 +179,7 @@ impl Replica {
         self.epoch = epoch;
         self.offset = offset;
         self.archive = Some(archive);
-        self.history.clear();
+        self.history = ProjectLog::default();
         self.drawing = drawing;
         if !self.pending.is_empty() {
             self.confirmed = Some(self.drawing.clone());
@@ -200,12 +238,14 @@ impl Replica {
         }
         let mut drawing = Document::default();
         let mut dirty = BTreeSet::new();
-        for (client, command) in &commands {
-            command.apply(&mut drawing, *client, &mut dirty);
+        let mut history = ProjectLog::default();
+        for (client, command) in commands {
+            command.apply(&mut drawing, client, &mut dirty);
+            history.push((client, command));
         }
         Some(Self {
             drawing,
-            history: commands,
+            history,
             ..Self::default()
         })
     }
@@ -247,7 +287,7 @@ impl Replica {
             dirty.extend(self.drawing.tile_ids());
             self.drawing = Document::default();
             self.confirmed = (!self.pending.is_empty()).then(Document::default);
-            self.history.clear();
+            self.history = ProjectLog::default();
             self.archive = None;
         }
         let mut rebase = reset;
@@ -269,8 +309,9 @@ impl Replica {
             // already has their pixels. Drop the snapshot instead of rendering twice.
             if self.pending.is_empty() && !rebase {
                 self.confirmed = None;
-                self.history
-                    .extend(batch.commands.into_iter().map(|cmd| (batch.client, cmd)));
+                for command in batch.commands {
+                    self.history.push((batch.client, command));
+                }
                 continue;
             }
             let (target, changed) = match self.confirmed.as_mut() {
@@ -307,9 +348,7 @@ impl Serialize for ProjectCommands<'_> {
         if let Some(archive) = &self.0.archive {
             archive.write(&mut seq)?;
         }
-        for command in &self.0.history {
-            seq.serialize_element(command)?;
-        }
+        self.0.history.write(&mut seq)?;
         for batch in &self.0.pending {
             for command in &batch.commands {
                 seq.serialize_element(&(batch.client, command))?;
@@ -341,6 +380,47 @@ mod tests {
             batches,
             ready: true,
         }
+    }
+
+    #[test]
+    fn compressed_project_pages_preserve_order_pending_edits_and_epoch_reset() {
+        let mut local = Replica::new(1);
+        let mut dirty = BTreeSet::new();
+        let commands: Vec<_> = (0..ProjectLog::PAGE * 2 + 3)
+            .map(|i| (2 + (i % 5) as u64, Command::Rename(0, format!("layer {i}"))))
+            .collect();
+        let batches = commands
+            .iter()
+            .enumerate()
+            .map(|(i, (client, cmd))| Batch {
+                client: *client,
+                id: i as u64 + 1,
+                commands: vec![cmd.clone()],
+            })
+            .collect();
+        local.receive(sync(0, batches), &mut dirty).unwrap();
+        assert_eq!(local.history.pages.len(), 2);
+        assert_eq!(local.history.tail.len(), 3);
+        local.enqueue(point(12.75), &mut dirty);
+        let mut expected = commands;
+        expected.push((1, point(12.75)));
+        let project = serde_json::to_vec(&(1u32, expected)).unwrap();
+        assert_eq!(local.project().unwrap(), project);
+        let loaded = Replica::from_project(&project).unwrap();
+        assert_eq!(loaded.project().unwrap(), project);
+        local
+            .receive(
+                Sync {
+                    epoch: 2,
+                    ..sync(0, vec![])
+                },
+                &mut dirty,
+            )
+            .unwrap();
+        assert_eq!(
+            local.project().unwrap(),
+            serde_json::to_vec(&(1u32, [(1, point(12.75))])).unwrap()
+        );
     }
 
     #[test]
