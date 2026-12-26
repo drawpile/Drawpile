@@ -294,23 +294,54 @@ impl Board {
     }
 
     pub fn save_project(&self) {
-        let result = self
-            .session
-            .project()
-            .map_err(|err| JsValue::from_str(&err.to_string()))
-            .and_then(|data| {
-                let mime = if data.starts_with(b"DPR") {
-                    "application/octet-stream"
-                } else {
-                    "application/json"
-                };
-                download(&data, mime, "drawing.dpr")
-            });
+        let result = if self.session.use_paged_project() {
+            self.session
+                .encode_paged(
+                    |size| js_sys::Uint8Array::new_with_length(size as u32),
+                    |out, pos, bytes| {
+                        out.subarray(pos as u32, (pos + bytes.len()) as u32)
+                            .copy_from(bytes)
+                    },
+                )
+                .ok_or_else(|| JsValue::from_str("DPR3 size limit exceeded"))
+                .and_then(|data| download_array(&data, "application/octet-stream", "drawing.dpr"))
+        } else {
+            self.session
+                .project()
+                .map_err(|err| JsValue::from_str(&err.to_string()))
+                .and_then(|data| {
+                    let mime = if data.starts_with(b"DPR") {
+                        "application/octet-stream"
+                    } else {
+                        "application/json"
+                    };
+                    download(&data, mime, "drawing.dpr")
+                })
+        };
         if result.is_err() {
             let _ = web_sys::window()
                 .unwrap()
                 .alert_with_message("Project export failed");
         }
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+struct BrowserFile {
+    data: js_sys::Uint8Array,
+    position: u32,
+}
+
+#[cfg(target_arch = "wasm32")]
+impl std::io::Read for BrowserFile {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = buf.len().min((self.data.length() - self.position) as usize);
+        let end = self.position + n as u32;
+        self.data
+            .subarray(self.position, end)
+            .copy_to(&mut buf[..n]);
+        self.position = end;
+        Ok(n)
     }
 }
 
@@ -339,13 +370,14 @@ async fn read_project(
     }
     let clock = web_sys::window()?.performance()?;
     let mut deadline = clock.now() + 7.;
-    let mut bytes = Vec::with_capacity(src.length() as usize);
+    // Leave the file in the browser buffer. Only the compressed pages
+    // retained by the drawing need a permanent copy in linear memory.
+    let size = src.length() as u64;
     let mut crc = crc32fast::Hasher::new();
     let end = src.length() - 4;
     for start in (0..end).step_by(1024 * 1024) {
         let chunk = src.subarray(start, end.min(start + 1024 * 1024)).to_vec();
         crc.update(&chunk);
-        bytes.extend_from_slice(&chunk);
         if clock.now() >= deadline {
             JsFuture::from(yield_to_browser()).await.ok()?;
             if cancelled() {
@@ -354,15 +386,23 @@ async fn read_project(
             deadline = clock.now() + 7.;
         }
     }
-    bytes.extend(src.subarray(end, src.length()).to_vec());
-    let mut reader = crate::session::project::ProjectReader::checked(&bytes, crc.finalize())?;
+    let mut expected = [0; 4];
+    src.subarray(end, src.length()).copy_to(&mut expected);
+    let mut reader = crate::session::project::ProjectReader::checked(
+        BrowserFile {
+            data: src,
+            position: 0,
+        },
+        end as usize,
+        expected,
+        crc.finalize(),
+    )?;
     let mut last = None;
     while reader.advance()? {
         if clock.now() < deadline {
             continue;
         }
-        let progress =
-            100 - (100u64 * reader.remaining_bytes() as u64).div_ceil(bytes.len() as u64);
+        let progress = 100 - (100u64 * reader.remaining_bytes() as u64).div_ceil(size);
         if last != Some(progress) {
             status.set_text_content(Some(&format!("Opening… {progress}%")));
             last = Some(progress);
@@ -378,9 +418,14 @@ async fn read_project(
 
 #[cfg(target_arch = "wasm32")]
 fn download(data: &[u8], mime: &str, name: &str) -> Result<(), JsValue> {
+    download_array(&js_sys::Uint8Array::from(data), mime, name)
+}
+
+#[cfg(target_arch = "wasm32")]
+fn download_array(data: &js_sys::Uint8Array, mime: &str, name: &str) -> Result<(), JsValue> {
     let window = web_sys::window().unwrap();
     let parts = js_sys::Array::new();
-    parts.push(&js_sys::Uint8Array::from(data));
+    parts.push(data);
     let options = BlobPropertyBag::new();
     options.set_type(mime);
     let blob = Blob::new_with_u8_array_sequence_and_options(&parts, &options)?;

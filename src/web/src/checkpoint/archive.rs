@@ -86,7 +86,11 @@ pub(crate) struct Archive {
 
 impl Archive {
     pub(crate) fn parse(count: usize, bytes: &[u8]) -> Option<Self> {
-        let mut remaining = bytes;
+        Self::from_owned(count, bytes.to_vec())
+    }
+
+    pub(crate) fn from_owned(count: usize, compressed: Vec<u8>) -> Option<Self> {
+        let mut remaining = compressed.as_slice();
         let mut size = 0usize;
         while !remaining.is_empty() {
             let (block, next) = page(remaining)?;
@@ -103,10 +107,7 @@ impl Archive {
         if count == 0 || count > size / 19 {
             return None;
         }
-        Some(Self {
-            count,
-            compressed: bytes.to_vec(),
-        })
+        Some(Self { count, compressed })
     }
 
     pub(crate) fn parts(&self) -> (usize, &[u8]) {

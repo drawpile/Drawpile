@@ -6,27 +6,31 @@ use super::{Command, ProjectLog, ProjectPage, Replica};
 use crate::{checkpoint::Archive, document::Document};
 use bincode::Options;
 use std::collections::BTreeSet;
+use std::io::{Read, Take};
 
 const MAX_BYTES: usize = 64 << 20;
 const MAX_PAGES: usize = 8192;
 const PAGE: usize = ProjectLog::PAGE;
 
-fn take_u32(input: &mut &[u8]) -> Option<usize> {
-    let (bytes, rest) = input.split_first_chunk::<4>()?;
-    *input = rest;
-    Some(u32::from_le_bytes(*bytes) as usize)
+fn take_u32(input: &mut impl Read) -> Option<usize> {
+    let mut bytes = [0; 4];
+    input.read_exact(&mut bytes).ok()?;
+    Some(u32::from_le_bytes(bytes) as usize)
 }
 
-fn take_block<'a>(input: &mut &'a [u8]) -> Option<&'a [u8]> {
+fn take_block(input: &mut Take<impl Read>) -> Option<Vec<u8>> {
     let len = take_u32(input)?;
-    let (block, rest) = input.split_at_checked(len)?;
-    *input = rest;
+    if len as u64 > input.limit() {
+        return None;
+    }
+    let mut block = vec![0; len];
+    input.read_exact(&mut block).ok()?;
     Some(block)
 }
 
-fn block(out: &mut Vec<u8>, data: &[u8]) {
-    out.extend((data.len() as u32).to_le_bytes());
-    out.extend_from_slice(data);
+fn block(emit: &mut impl FnMut(&[u8]), data: &[u8]) {
+    emit(&(data.len() as u32).to_le_bytes());
+    emit(data);
 }
 
 fn rows(data: &[u8], count: usize) -> Option<Vec<(u64, Command)>> {
@@ -67,13 +71,25 @@ impl ProjectPage {
 }
 
 impl Replica {
-    pub(super) fn use_paged_project(&self) -> bool {
+    pub(crate) fn use_paged_project(&self) -> bool {
         self.history.pages.len() >= 16
             || self.archive.as_ref().is_some_and(|a| a.parts().0 >= 1024)
             || self.pending.len() >= 256
     }
 
     pub(super) fn paged_project(&self) -> Option<Vec<u8>> {
+        self.encode_paged(Vec::with_capacity, |out, _, data| {
+            out.extend_from_slice(data)
+        })
+    }
+
+    // Allocate the output once in its destination (Rust Vec or JS typed
+    // array), then send each segment directly to its final position.
+    pub(crate) fn encode_paged<T>(
+        &self,
+        allocate: impl FnOnce(usize) -> T,
+        mut write: impl FnMut(&mut T, usize, &[u8]),
+    ) -> Option<T> {
         // Only the unsealed tail and unacknowledged local edits need encoding.
         let mut last = ProjectLog {
             pages: Vec::new(),
@@ -103,26 +119,38 @@ impl Replica {
         if size > MAX_BYTES {
             return None;
         }
-        let mut out = Vec::with_capacity(size);
-        out.extend(b"DPR3");
-        block(&mut out, png);
-        out.extend((batches as u32).to_le_bytes());
-        block(&mut out, archive);
-        out.extend((count as u32).to_le_bytes());
+        let mut out = allocate(size);
+        let mut offset = 0;
+        let mut crc = crc32fast::Hasher::new();
+        let mut emit = |bytes: &[u8]| {
+            crc.update(bytes);
+            write(&mut out, offset, bytes);
+            offset += bytes.len();
+        };
+        emit(b"DPR3");
+        block(&mut emit, png);
+        emit(&(batches as u32).to_le_bytes());
+        block(&mut emit, archive);
+        emit(&(count as u32).to_le_bytes());
         for page in pages {
             let (tag, data) = page.encoded();
-            out.push(tag);
-            block(&mut out, data);
+            emit(&[tag]);
+            block(&mut emit, data);
         }
-        out.extend((last.tail.len() as u32).to_le_bytes());
-        out.extend(tail);
-        out.extend(crc32fast::hash(&out).to_le_bytes());
-        debug_assert_eq!(out.len(), size);
+        emit(&(last.tail.len() as u32).to_le_bytes());
+        emit(&tail);
+        write(&mut out, offset, &crc.finalize().to_le_bytes());
+        debug_assert_eq!(offset + 4, size);
         Some(out)
     }
 
     pub(super) fn from_paged_project(bytes: &[u8]) -> Option<Self> {
-        let mut reader = ProjectReader::new(bytes)?;
+        let (payload, crc) = bytes.split_last_chunk::<4>()?;
+        if bytes.len() > MAX_BYTES {
+            return None;
+        }
+        let mut reader =
+            ProjectReader::checked(payload, payload.len(), *crc, crc32fast::hash(payload))?;
         while reader.advance()? {}
         reader.finish()
     }
@@ -130,41 +158,39 @@ impl Replica {
 
 // Browser callers yield between steps. Native callers run the same decoder
 // to completion on the background executor. Only finish() exposes a drawing.
-pub(crate) struct ProjectReader<'a> {
+pub(crate) struct ProjectReader<R: Read> {
     local: Replica,
     dirty: BTreeSet<crate::drawing::TileId>,
-    archive: &'a [u8],
+    archive_left: usize,
     batches: usize,
     current: std::vec::IntoIter<super::Batch>,
-    input: &'a [u8],
+    input: Take<R>,
     pages: usize,
 }
 
-impl<'a> ProjectReader<'a> {
-    pub(crate) fn new(bytes: &'a [u8]) -> Option<Self> {
-        if bytes.len() > MAX_BYTES {
+impl<R: Read> ProjectReader<R> {
+    pub(crate) fn checked(source: R, len: usize, crc: [u8; 4], checksum: u32) -> Option<Self> {
+        if len > MAX_BYTES - 4 || checksum != u32::from_le_bytes(crc) {
             return None;
         }
-        Self::checked(bytes, crc32fast::hash(bytes.split_last_chunk::<4>()?.0))
-    }
-
-    pub(crate) fn checked(bytes: &'a [u8], checksum: u32) -> Option<Self> {
-        let (payload, crc) = bytes.split_last_chunk::<4>()?;
-        if bytes.len() > MAX_BYTES || checksum != u32::from_le_bytes(*crc) {
+        let mut input = source.take(len as u64);
+        let mut magic = [0; 4];
+        input.read_exact(&mut magic).ok()?;
+        if &magic != b"DPR3" {
             return None;
         }
-        let mut input = payload.strip_prefix(b"DPR3")?;
         let png = take_block(&mut input)?;
         let mut local = Replica::default();
         if !png.is_empty() {
-            let (drawing, source) = Document::import_png(png)?;
+            let (drawing, source) = Document::import_png(&png)?;
             local.local_png = Some(source);
             local.drawing = drawing;
         }
         let batches = take_u32(&mut input)?;
         let archive = take_block(&mut input)?;
+        let archive_left = archive.len();
         if batches != 0 || !archive.is_empty() {
-            local.archive = Some(Archive::parse(batches, archive)?);
+            local.archive = Some(Archive::from_owned(batches, archive)?);
         }
         let pages = take_u32(&mut input)?;
         if pages > MAX_PAGES {
@@ -173,7 +199,7 @@ impl<'a> ProjectReader<'a> {
         Some(Self {
             local,
             dirty: BTreeSet::new(),
-            archive,
+            archive_left,
             batches,
             current: Default::default(),
             input,
@@ -183,12 +209,15 @@ impl<'a> ProjectReader<'a> {
 
     #[cfg(target_arch = "wasm32")]
     pub(crate) fn remaining_bytes(&self) -> usize {
-        self.input.len() + self.archive.len()
+        self.input.limit() as usize + self.archive_left
     }
 
     pub(crate) fn advance(&mut self) -> Option<bool> {
-        if self.current.len() == 0 && !self.archive.is_empty() {
-            self.current = Archive::read_page(&mut self.archive, &mut self.batches)?.into_iter();
+        if self.current.len() == 0 && self.archive_left > 0 {
+            let bytes = self.local.archive.as_ref()?.parts().1;
+            let mut pending = &bytes[bytes.len() - self.archive_left..];
+            self.current = Archive::read_page(&mut pending, &mut self.batches)?.into_iter();
+            self.archive_left = pending.len();
         }
         if self.current.len() != 0 {
             let mut steps = 0;
@@ -209,12 +238,12 @@ impl<'a> ProjectReader<'a> {
         if self.pages == 0 {
             return Some(false);
         }
-        let (&tag, rest) = self.input.split_first()?;
-        self.input = rest;
+        let mut tag = [0];
+        self.input.read_exact(&mut tag).ok()?;
         let data = take_block(&mut self.input)?;
-        let page = match tag {
-            0 => ProjectPage::Columns(data.to_vec()),
-            1 => ProjectPage::Rows(data.to_vec()),
+        let page = match tag[0] {
+            0 => ProjectPage::Columns(data),
+            1 => ProjectPage::Rows(data),
             _ => return None,
         };
         self.apply(&page.decode()?)?;
@@ -234,10 +263,7 @@ impl<'a> ProjectReader<'a> {
     }
 
     pub(crate) fn finish(mut self) -> Option<Replica> {
-        if self.batches != 0
-            || !self.archive.is_empty()
-            || self.current.len() != 0
-            || self.pages != 0
+        if self.batches != 0 || self.archive_left != 0 || self.current.len() != 0 || self.pages != 0
         {
             return None;
         }
@@ -245,7 +271,12 @@ impl<'a> ProjectReader<'a> {
         if tail >= PAGE {
             return None;
         }
-        let entries = rows(self.input, tail)?;
+        if self.input.limit() > (8 + 256 * tail) as u64 {
+            return None;
+        }
+        let mut data = vec![0; self.input.limit() as usize];
+        self.input.read_exact(&mut data).ok()?;
+        let entries = rows(&data, tail)?;
         self.apply(&entries)?;
         self.local.history.tail = entries;
         Some(self.local)
@@ -287,6 +318,33 @@ mod tests {
         assert_eq!(local.history.tail.len(), 1);
         assert_eq!(local.drawing.color(12, 42), state.drawing.color(12, 42));
         assert_eq!(local.project().unwrap(), bytes);
+    }
+
+    #[test]
+    fn streamed_pages_handle_short_reads_and_do_not_accept_a_missing_tail() {
+        struct Tiny<'a>(&'a [u8]);
+        impl Read for Tiny<'_> {
+            fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+                let n = buf.len().min(3);
+                self.0.read(&mut buf[..n])
+            }
+        }
+        let mut local = Replica::default();
+        for i in 0..PAGE + 5 {
+            local
+                .history
+                .push((2, Command::Rename(0, format!("Layer {i}"))));
+        }
+        let data = local.paged_project().unwrap();
+        let (body, crc) = data.split_last_chunk::<4>().unwrap();
+        let load = |source| {
+            let mut reader =
+                ProjectReader::checked(Tiny(source), body.len(), *crc, crc32fast::hash(body))?;
+            while reader.advance()? {}
+            reader.finish()
+        };
+        assert!(load(&body[..body.len() - 1]).is_none());
+        assert_eq!(load(body).unwrap().paged_project().unwrap(), data);
     }
 
     #[test]
