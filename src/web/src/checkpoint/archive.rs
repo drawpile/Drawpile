@@ -236,8 +236,12 @@ impl Archive {
     }
 
     pub(crate) fn from_owned(count: usize, compressed: Vec<u8>) -> Option<Self> {
+        if count == 0 || count > wire::MAX_BATCHES || compressed.len() > MAX_BYTES {
+            return None;
+        }
         let mut remaining = compressed.as_slice();
         let mut size = 0usize;
+        let mut pages = 0;
         while !remaining.is_empty() {
             let (block, next, _) = page(remaining)?;
             let (len, _) = lz4_flex::block::uncompressed_size(block).ok()?;
@@ -245,12 +249,15 @@ impl Archive {
                 return None;
             }
             size = size.checked_add(len - 4)?;
-            if size > MAX_BYTES {
+            // Only the current page is ever expanded. Validate the total
+            // against the same history budget as a room before any replay.
+            pages += 1;
+            if size > wire::MAX_LOG_BYTES || pages > count {
                 return None;
             }
             remaining = next;
         }
-        if count == 0 || count > size / 19 {
+        if count > size / 19 {
             return None;
         }
         Some(Self { count, compressed })
@@ -383,6 +390,50 @@ mod tests {
         session::{Batch, Command},
     };
     use serde::ser::Serializer;
+
+    #[test]
+    fn paged_history_can_reach_the_room_budget_but_not_exceed_it() {
+        let point = Command::LayerPoint(
+            1,
+            Brush::default(),
+            Sample {
+                x: 1.5,
+                y: 2.75,
+                pressure: 0.5,
+            },
+        );
+        let batches: Vec<_> = (1..=128)
+            .map(|id| {
+                wire::encode_batch(&Batch {
+                    client: 1,
+                    id,
+                    commands: vec![point.clone(); 64],
+                })
+            })
+            .collect();
+        let block = ArchiveBlock::seal(batches.iter().map(Vec::as_slice)).unwrap();
+        let raw = batches.iter().map(|b| b.len() + 2).sum::<usize>();
+        let pages = wire::MAX_LOG_BYTES / raw;
+        assert!(pages * raw > MAX_BYTES);
+        // Repeat one real page so the regression test does not need a
+        // 128 MiB fixture or a separate slow server process.
+        let bytes = block.bytes().repeat(pages);
+        let count = block.count() * pages;
+        assert!(Archive::parse(pages - 1, &bytes).is_none());
+        assert!(Archive::parse(wire::MAX_BATCHES + 1, &bytes).is_none());
+        let archive = Archive::from_owned(count, bytes).unwrap();
+        let mut last = &archive.parts().1[(pages - 1) * block.bytes().len()..];
+        let mut left = block.count();
+        let decoded = Archive::read_page(&mut last, &mut left).unwrap();
+        assert_eq!(
+            wire::encode_batch(decoded.last().unwrap()),
+            *batches.last().unwrap()
+        );
+        assert!(last.is_empty() && left == 0);
+        let mut over = archive.compressed;
+        over.extend_from_slice(block.bytes());
+        assert!(Archive::from_owned(count + block.count(), over).is_none());
+    }
 
     #[test]
     fn pages_preserve_mixed_edits_end_only_and_exact_samples() {

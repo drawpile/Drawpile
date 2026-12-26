@@ -121,7 +121,7 @@ pub async fn build(state: Arc<Mutex<Room>>, budget: Budget) {
             };
             // Keep the decoder's uncompressed-size bound independent of the
             // actual transfer budget. Fall back to the last usable snapshot.
-            if bytes > checkpoint::MAX_BYTES {
+            if bytes > wire::MAX_LOG_BYTES {
                 return;
             }
             (previous, batches, room.history.prefix(end), bytes, end)
@@ -199,7 +199,7 @@ async fn oversized_refresh_keeps_an_installable_prefix_and_a_replayable_tail() {
     }
     // Simulate a final group whose encoded history exceeds the capacity,
     // without allocating a giant fixture.
-    room.history_bytes = 128 * 1024 * 1024;
+    room.history_bytes = wire::MAX_LOG_BYTES + 1;
     room.updated.send_replace(room.history.len());
     let state = Arc::new(Mutex::new(room));
     let budget = Budget {

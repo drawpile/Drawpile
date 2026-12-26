@@ -33,7 +33,6 @@ mod server {
     use tokio::sync::{Mutex, Semaphore, mpsc, watch};
 
     const MAX_ROOMS: usize = 128;
-    const MAX_LOG_BYTES: usize = 128 * 1024 * 1024;
     const MAX_FRAME: usize = 16 * 1024;
 
     type Rooms = Arc<Mutex<HashMap<String, RoomHandle>>>;
@@ -242,7 +241,7 @@ mod server {
                 room.updated.send_replace(usize::MAX);
                 return;
             }
-            let remaining = MAX_LOG_BYTES.saturating_sub(room.history_bytes);
+            let remaining = wire::MAX_LOG_BYTES.saturating_sub(room.history_bytes);
             drop(room);
             let log = log.clone();
             let result = tokio::task::spawn_blocking(move || {

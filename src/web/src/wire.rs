@@ -117,6 +117,10 @@ pub const REPLAY_LIMIT: usize = 192;
 pub(crate) const REPLAY_BYTES: usize = 32 * 1024;
 const PACKED: u8 = 2;
 pub const MAX_BATCHES: usize = 1 << 20;
+// Room history counts each wire batch plus its two-byte length. This is
+// also the cumulative decode budget of a paged project archive. It is
+// never the allocation limit for one page, file or network packet.
+pub const MAX_LOG_BYTES: usize = 128 * 1024 * 1024;
 
 // Stop immediately before an edit, instead of discarding a whole page of
 // eligible pen input just because it is followed by an undo or transform.
