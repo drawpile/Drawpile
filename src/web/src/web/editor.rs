@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+use super::PointerEvent;
 use super::{Board, button, paper};
 use crate::{
     drawing::SIDE,
@@ -6,7 +7,6 @@ use crate::{
     session::Command,
 };
 use gpui::{Bounds, Context, Div, Pixels, Window, div, point, prelude::*, px, rgb};
-use web_sys::PointerEvent;
 
 #[derive(Default, Clone, Copy, PartialEq)]
 pub enum Tool {

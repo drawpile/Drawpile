@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+use super::PointerEvent;
 use super::{Board, panel_widths, toolbar_height};
 use crate::hsv::Hsv;
 use gpui::{
     Bounds, Context, Pixels, Window, canvas, div, fill, linear_color_stop, linear_gradient, point,
     prelude::*, px, rgb, rgba, size,
 };
+#[cfg(target_arch = "wasm32")]
 use wasm_bindgen::JsCast;
-use web_sys::PointerEvent;
 
 #[derive(Clone, Copy)]
 pub enum Channel {
@@ -94,6 +95,7 @@ impl Board {
                 return false;
             };
             self.color_drag = Some((id, channel));
+            #[cfg(target_arch = "wasm32")]
             if let Some(target) = event
                 .target()
                 .and_then(|target| target.dyn_into::<web_sys::Element>().ok())

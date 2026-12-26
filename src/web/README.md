@@ -1,4 +1,4 @@
-# Drawpile Web の Rust 版
+# Drawpile の Rust 版（Web / Windows）
 
 ## 手元で共同描画を試す
 
@@ -11,7 +11,19 @@ cd src/web
 cargo +1.100.1 run --locked --target-dir target/native --bin server
 ```
 
-[ローカルの Web 版](http://127.0.0.1:8080/) で Start を押すと単独描画、New room を押すと共同描画を開始します。共同描画はアドレスバーの URL を別のブラウザで開き、Join room を押すと参加できます。Clear は部屋全体に反映されます。
+[ローカルの Web 版](http://127.0.0.1:8080/) で Start を押すと単独描画、New room を押すと共同描画を開始します。共同描画はアドレスバーの URL を別のブラウザで開き、Join room を押すと参加できます。
+
+## Windows で同じ編集画面を開く
+
+Windows x64、Rust MSVC、Windows SDK（リンカーとシェーダーコンパイラ）を使います。`src/web` で実行してください。単独描画にはサーバーも Web 版ビルドも不要です。
+
+```powershell
+cargo +1.100.1 run --locked --features desktop --bin drawpile
+cargo +1.100.1 run --locked --features desktop --bin drawpile -- --smoke-test
+cargo +1.100.1 run --locked --features desktop --bin drawpile -- --room=8080/sketch
+```
+
+最後の例は上のサーバーの [sketch ルーム](http://127.0.0.1:8080/?room=sketch) に参加します。Windows 版の通信は同じ PC 内に限定しています。再接続時は参加者を維持しますが、アプリの再起動後は新しい参加者になります。マウスの左ボタンで描画、中ボタンで移動、ホイールでズームします。Ctrl+O でローカルプロジェクトを開き、Ctrl+S で DPR 保存、Ctrl+Shift+S で PNG を書き出せます。閉じる前に保存してください。ネイティブの筆圧入力、IME による名前編集、外部サーバーへの TLS 接続は未対応です。
 
 ## 描画操作
 

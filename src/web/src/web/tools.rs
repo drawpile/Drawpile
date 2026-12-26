@@ -7,9 +7,18 @@ use crate::{
     session::Command,
 };
 use gpui::{Context, Div, Stateful, div, prelude::*, px, rgb};
+#[cfg(target_arch = "wasm32")]
 use wasm_bindgen::prelude::*;
+#[cfg(target_arch = "wasm32")]
 use web_sys::{Blob, BlobPropertyBag, HtmlAnchorElement, HtmlInputElement, Url};
 
+#[cfg(windows)]
+pub fn random_id() -> u64 {
+    use std::hash::{BuildHasher, RandomState};
+    RandomState::new().hash_one(0u64).max(1)
+}
+
+#[cfg(target_arch = "wasm32")]
 pub fn random_id() -> u64 {
     let mut bytes = [0; 8];
     web_sys::window()
@@ -56,6 +65,10 @@ impl Board {
     }
 
     pub fn ensure_edit_layer(&mut self, cx: &mut Context<Self>) -> bool {
+        #[cfg(windows)]
+        if self.connection.is_some() && self.status() != "Connected" {
+            return false;
+        }
         if !self.owns(self.active) {
             if self.session.client() == 0 || self.session.drawing.layers.len() >= MAX_LAYERS {
                 return false;
@@ -71,12 +84,35 @@ impl Board {
     }
 
     pub fn action(&mut self, command: Command, cx: &mut Context<Self>) {
+        #[cfg(windows)]
+        if self.connection.is_some() && self.status() != "Connected" {
+            return;
+        }
         if self.connection.is_some() && self.session.client() == 0 {
             return;
         }
+        let merged = match &command {
+            Command::ChangeLayer(id, LayerChange::MergeDown(below)) => Some((*id, *below)),
+            _ => None,
+        };
         self.session.enqueue(command, &mut self.dirty);
+        if let Some((id, below)) = merged
+            && self.session.drawing.layer(id).is_none()
+        {
+            self.active = below;
+        }
         self.flush(cx);
         cx.notify();
+    }
+
+    pub(super) fn confirmed_action(&mut self, command: Command, cx: &mut Context<Self>) {
+        if matches!(
+            command,
+            Command::Raster(_, Raster::Delete(_)) | Command::Clear
+        ) {
+            self.view.selection = None;
+        }
+        self.action(command, cx);
     }
 
     pub fn edit(&mut self, redo: bool, cx: &mut Context<Self>) {
@@ -100,6 +136,65 @@ impl Board {
             cx.notify();
         } else {
             self.set_tool(super::Tool::Draw, cx);
+        }
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+impl Board {
+    fn choose_color(&mut self, color: u32, _cx: &mut Context<Self>) {
+        if let Some((input, _)) = &self.picker {
+            input.set_value(&format!("#{color:06x}"));
+            input.click();
+        }
+    }
+
+    fn open_file(&mut self, _cx: &mut Context<Self>) {
+        if let Some((input, _)) = &self.project_picker {
+            input.click();
+        }
+    }
+
+    fn export_file(&self, png: bool, _cx: &mut Context<Self>) {
+        if !png {
+            self.save_project();
+        } else if self.save_png().is_err() {
+            let _ = web_sys::window()
+                .unwrap()
+                .alert_with_message("PNG export failed");
+        }
+    }
+
+    fn confirm_action(&mut self, message: &'static str, command: Command, cx: &mut Context<Self>) {
+        if web_sys::window()
+            .unwrap()
+            .confirm_with_message(message)
+            .unwrap_or(false)
+        {
+            self.confirmed_action(command, cx);
+        }
+    }
+
+    fn rename_layer(&mut self, id: u64, name: &str, cx: &mut Context<Self>) {
+        let Ok(Some(value)) = web_sys::window()
+            .unwrap()
+            .prompt_with_message_and_default("Layer name", name)
+        else {
+            return;
+        };
+        let command = Command::Rename(id, value.trim().to_string());
+        if command.valid() {
+            self.action(command, cx);
+        }
+    }
+
+    fn share(&self, _cx: &mut Context<Self>) {
+        let window = web_sys::window().unwrap();
+        if let Ok(url) = window.location().href() {
+            let _ = window.prompt_with_message_and_default(
+                "Copy this link to invite someone to draw in this room",
+                &url,
+            );
         }
     }
 
@@ -207,6 +302,7 @@ impl Board {
     }
 }
 
+#[cfg(target_arch = "wasm32")]
 fn download(data: &[u8], mime: &str, name: &str) -> Result<(), JsValue> {
     let window = web_sys::window().unwrap();
     let parts = js_sys::Array::new();
@@ -247,12 +343,7 @@ impl Board {
                 .border_1()
                 .border_color(rgb(0x87929d))
                 .bg(rgb(color))
-                .on_click(cx.listener(move |board, _, _, _| {
-                    if let Some((input, _)) = &board.picker {
-                        input.set_value(&format!("#{color:06x}"));
-                        input.click();
-                    }
-                })),
+                .on_click(cx.listener(move |board, _, _, cx| board.choose_color(color, cx))),
         );
         for (i, color) in [0x141414, 0xe65050, 0xf3b53e, 0x2aaf87, 0x2870df, 0x8b55cb]
             .into_iter()
@@ -290,23 +381,18 @@ impl Board {
             .border_color(rgb(0x393d47))
             .when(self.connection.is_none(), |bar| {
                 bar.child(
-                    button("Open", false).on_click(cx.listener(|board, _, _, _| {
-                        if let Some((input, _)) = &board.project_picker {
-                            input.click();
-                        }
-                    })),
+                    button("Open", false)
+                        .on_click(cx.listener(|board, _, _, cx| board.open_file(cx))),
                 )
             })
             .child(
-                button("Save", false).on_click(cx.listener(|board, _, _, _| board.save_project())),
+                button("Save", false)
+                    .on_click(cx.listener(|board, _, _, cx| board.export_file(false, cx))),
             )
-            .child(button("PNG", false).on_click(cx.listener(|board, _, _, _| {
-                if board.save_png().is_err() {
-                    let _ = web_sys::window()
-                        .unwrap()
-                        .alert_with_message("PNG export failed");
-                }
-            })))
+            .child(
+                button("PNG", false)
+                    .on_click(cx.listener(|board, _, _, cx| board.export_file(true, cx))),
+            )
             .child(div().w(px(1.)).h(px(18.)).bg(rgb(0x434852)).mx_1())
             .child(
                 button("Undo", false)
@@ -351,12 +437,7 @@ impl Board {
             .child(
                 button("Clear", false).on_click(cx.listener(|board, _, _, cx| {
                     if board.connection.is_some() {
-                        if !board.owns(board.active)
-                            || !web_sys::window()
-                                .unwrap()
-                                .confirm_with_message("Clear your selected layer?")
-                                .unwrap_or(false)
-                        {
+                        if !board.owns(board.active) {
                             return;
                         }
                         let rect = Rect {
@@ -365,16 +446,14 @@ impl Board {
                             w: SIDE,
                             h: SIDE,
                         };
-                        board.session.enqueue(
+                        board.confirm_action(
+                            "Clear your selected layer?",
                             Command::Raster(board.active, Raster::Delete(rect)),
-                            &mut board.dirty,
+                            cx,
                         );
                     } else {
-                        board.session.enqueue(Command::Clear, &mut board.dirty);
+                        board.confirmed_action(Command::Clear, cx);
                     }
-                    board.view.selection = None;
-                    board.flush(cx);
-                    cx.notify();
                 })),
             )
             .child(div().flex_1())
@@ -395,15 +474,9 @@ impl Board {
                     .child(self.status()),
             )
             .when(self.connection.is_some(), |bar| {
-                bar.child(button("Share", true).on_click(cx.listener(|_, _, _, _| {
-                    let window = web_sys::window().unwrap();
-                    if let Ok(url) = window.location().href() {
-                        let _ = window.prompt_with_message_and_default(
-                            "Copy this link to invite someone to draw in this room",
-                            &url,
-                        );
-                    }
-                })))
+                bar.child(
+                    button("Share", true).on_click(cx.listener(|board, _, _, cx| board.share(cx))),
+                )
             })
     }
 
@@ -635,14 +708,8 @@ impl Board {
                                     .opacity(if layers.len() > 1 && !locked { 1. } else { 0.4 })
                                     .on_click(cx.listener(move |board, _, _, cx| {
                                         if !locked && board.session.drawing.layers.len() > 1
-                                            && web_sys::window()
-                                                .unwrap()
-                                                .confirm_with_message(
-                                                    "Delete this layer for everyone?",
-                                                )
-                                                .unwrap_or(false)
                                         {
-                                            board.action(
+                                            board.confirm_action("Delete this layer for everyone?",
                                                 Command::ChangeLayer(id, LayerChange::Remove),
                                                 cx,
                                             );
@@ -673,10 +740,7 @@ impl Board {
                         .child(action(mode, LayerChange::Blend(next), cx)))
                     .child(div().flex().flex_wrap().items_center().justify_between()
                         .child(button("Rename", false).on_click(cx.listener(move |board, _, _, cx| {
-                            let Ok(Some(value)) = web_sys::window().unwrap()
-                                .prompt_with_message_and_default("Layer name", &name) else { return };
-                            let command = Command::Rename(id, value.trim().to_string());
-                            if command.valid() { board.action(command, cx); }
+                            board.rename_layer(id, &name, cx);
                         })))
                         .child(button("Copy", false).opacity(if layers.len() < MAX_LAYERS { 1. } else { 0.4 })
                             .on_click(cx.listener(move |board, _, _, cx| {
@@ -690,12 +754,9 @@ impl Board {
                             .on_click(cx.listener(move |board, _, _, cx| {
                                 if !can_merge { return; }
                                 let Some(below) = below else { return };
-                                if web_sys::window().unwrap().confirm_with_message(
-                                    "Merge with the layer below? Undo history for both layers will be cleared."
-                                ).unwrap_or(false) {
-                                    board.action(Command::ChangeLayer(id, LayerChange::MergeDown(below)), cx);
-                                    board.active = below;
-                                }
+                                board.confirm_action(
+                                    "Merge with the layer below? Undo history for both layers will be cleared.",
+                                    Command::ChangeLayer(id, LayerChange::MergeDown(below)), cx);
                             }))));
             }
         }

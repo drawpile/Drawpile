@@ -2,12 +2,14 @@
 pub mod checkpoint;
 pub mod document;
 pub mod drawing;
-#[cfg(any(test, target_arch = "wasm32"))]
+#[cfg(any(test, target_arch = "wasm32", all(windows, feature = "desktop")))]
 mod hsv;
 pub mod raster;
-#[cfg(any(test, target_arch = "wasm32"))]
+#[cfg(any(test, target_arch = "wasm32", all(windows, feature = "desktop")))]
 mod resample;
 pub mod session;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", all(windows, feature = "desktop")))]
 mod web;
+#[cfg(all(windows, feature = "desktop"))]
+pub use web::start_desktop;
 pub mod wire;

@@ -1,5 +1,7 @@
 # Drawpile - A Collaborative Drawing Program
 
+This fork includes [Rust Web and Windows GPUI clients](src/web/README.md) and a Rust room server. See the [migration notes](docs/web-implementation.md) and [128-writer benchmarks](docs/web-performance.md). The Qt/CMake build below is still available for the original application.
+
 [![CI status badge](../../actions/workflows/main.yml/badge.svg)](../../actions/workflows/main.yml) [![translation status](https://hosted.weblate.org/widgets/drawpile/-/svg-badge.svg)](https://hosted.weblate.org/engage/drawpile/)
 
 Drawpile is a drawing program that lets you draw, paint and animate together with others on the same canvas. It runs on Windows, Linux, macOS and Android.

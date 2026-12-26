@@ -321,7 +321,7 @@ impl Drawing {
     }
 
     fn brush_tile(&mut self, id: TileId) -> &mut Tile {
-        if cfg!(any(test, target_arch = "wasm32")) && self.tiles.len() >= 16 {
+        if cfg!(any(test, target_arch = "wasm32", feature = "desktop")) && self.tiles.len() >= 16 {
             self.touched.insert(id);
         }
         let tile = self

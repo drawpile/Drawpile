@@ -1,0 +1,502 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+use super::*;
+use gpui::{
+    Div, FocusHandle, KeyDownEvent, KeyUpEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, PathPromptOptions, ScrollEvent, WindowBounds,
+};
+use std::{cell::Cell, rc::Rc};
+
+mod room;
+pub(super) use room::Connection;
+
+#[derive(Default)]
+pub(super) struct Native {
+    focus: Option<FocusHandle>,
+    dialog: Option<Dialog>,
+    text: String,
+    replace: bool,
+}
+
+enum Dialog {
+    Confirm(&'static str, Command),
+    Open(Box<Replica>),
+    Rename(u64),
+    Color,
+    Notice(String),
+}
+
+pub(super) struct PointerEvent {
+    kind: &'static str,
+    position: gpui::Point<Pixels>,
+    button: Option<MouseButton>,
+    shift: bool,
+}
+
+impl PointerEvent {
+    pub(super) fn client_x(&self) -> i32 {
+        f32::from(self.position.x).round() as i32
+    }
+    pub(super) fn client_y(&self) -> i32 {
+        f32::from(self.position.y).round() as i32
+    }
+    pub(super) fn pointer_id(&self) -> i32 {
+        1
+    }
+    pub(super) fn pointer_type(&self) -> &'static str {
+        "mouse"
+    }
+    pub(super) fn pressure(&self) -> f32 {
+        1.
+    }
+    pub(super) fn type_(&self) -> String {
+        self.kind.into()
+    }
+    pub(super) fn shift_key(&self) -> bool {
+        self.shift
+    }
+    pub(super) fn button(&self) -> i16 {
+        match self.button {
+            Some(MouseButton::Left) => 0,
+            Some(MouseButton::Middle) => 1,
+            _ => -1,
+        }
+    }
+    pub(super) fn buttons(&self) -> u16 {
+        match (self.kind, self.button) {
+            ("pointerup", _) => 0,
+            (_, Some(MouseButton::Left)) => 1,
+            (_, Some(MouseButton::Middle)) => 4,
+            _ => 0,
+        }
+    }
+}
+
+impl Board {
+    fn dialog(&mut self, dialog: Dialog, text: String, cx: &mut Context<Self>) {
+        self.native.dialog = Some(dialog);
+        self.native.text = text;
+        self.native.replace = true;
+        self.view.space = false;
+        cx.notify();
+    }
+
+    pub(super) fn choose_color(&mut self, color: u32, cx: &mut Context<Self>) {
+        self.dialog(Dialog::Color, format!("{color:06X}"), cx);
+    }
+
+    pub(super) fn rename_layer(&mut self, id: u64, name: &str, cx: &mut Context<Self>) {
+        self.dialog(Dialog::Rename(id), name.into(), cx);
+    }
+
+    pub(super) fn confirm_action(
+        &mut self,
+        message: &'static str,
+        command: Command,
+        cx: &mut Context<Self>,
+    ) {
+        self.dialog(Dialog::Confirm(message, command), String::new(), cx);
+    }
+
+    fn accept(&mut self, cx: &mut Context<Self>) {
+        let Some(dialog) = self.native.dialog.take() else {
+            return;
+        };
+        let text = self.native.text.trim();
+        match dialog {
+            Dialog::Confirm(_, command) => self.confirmed_action(command, cx),
+            Dialog::Open(project) => {
+                self.dirty.extend(self.session.drawing.tile_ids());
+                self.session = *project;
+                self.dirty.extend(self.session.drawing.tile_ids());
+                self.active = self.session.drawing.layers.last().unwrap().id;
+                self.view = Default::default();
+            }
+            Dialog::Rename(id) => {
+                let command = Command::Rename(id, text.into());
+                if command.valid() && self.owns(id) {
+                    self.action(command, cx);
+                } else {
+                    self.native.dialog = Some(dialog);
+                }
+            }
+            Dialog::Color => {
+                let value = text.strip_prefix('#').unwrap_or(text);
+                if value.len() == 6
+                    && let Ok(color) = u32::from_str_radix(value, 16)
+                {
+                    let [_, r, g, b] = color.to_be_bytes();
+                    self.select_color([r, g, b], cx);
+                } else {
+                    self.native.dialog = Some(dialog);
+                }
+            }
+            Dialog::Notice(_) => {}
+        }
+        cx.notify();
+    }
+
+    fn key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        let stroke = &event.keystroke;
+        let key = stroke.key.as_str();
+        if self.native.dialog.is_some() {
+            match key {
+                "escape" => self.native.dialog = None,
+                "enter" => {
+                    self.accept(cx);
+                    return;
+                }
+                "a" if stroke.modifiers.control => self.native.replace = true,
+                "backspace" => {
+                    if self.native.replace {
+                        self.native.text.clear();
+                    }
+                    self.native.replace = false;
+                    self.native.text.pop();
+                }
+                _ if !stroke.modifiers.control && !stroke.modifiers.alt => {
+                    if let Some(s) = &stroke.key_char {
+                        if self.native.replace {
+                            self.native.text.clear();
+                        }
+                        self.native.replace = false;
+                        self.native.text.extend(
+                            s.chars()
+                                .filter(|c| !c.is_control())
+                                .take(48usize.saturating_sub(self.native.text.chars().count())),
+                        );
+                    }
+                }
+                _ => {}
+            }
+            cx.notify();
+        } else if !stroke.modifiers.alt {
+            match (stroke.modifiers.control, key) {
+                (true, "s") => self.export_file(stroke.modifiers.shift, cx),
+                (true, "o") if self.connection.is_none() => self.open_file(cx),
+                _ => {
+                    self.shortcut(key, stroke.modifiers.control, stroke.modifiers.shift, cx);
+                }
+            }
+        }
+    }
+
+    pub(super) fn native_events(
+        &mut self,
+        root: Div,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let focus = self.native.focus.get_or_insert_with(|| {
+            let focus = cx.focus_handle();
+            window.focus(&focus, cx);
+            focus
+        });
+        let modal = self.native.dialog.is_some();
+        let mut root = if let Some(dialog) = &self.native.dialog {
+            let label = match dialog {
+                Dialog::Rename(_) => "Layer name",
+                Dialog::Color => "Color · RRGGBB",
+                Dialog::Confirm(msg, _) => msg,
+                Dialog::Open(_) => "Replace the current local drawing?",
+                Dialog::Notice(msg) => msg.as_str(),
+            };
+            root.child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .occlude()
+                    .bg(gpui::rgba(0x0b0f17b0))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(
+                        div()
+                            .bg(rgb(0x242830))
+                            .rounded_lg()
+                            .p_4()
+                            .flex()
+                            .flex_col()
+                            .gap_3()
+                            .text_color(rgb(0xffffff))
+                            .child(label.to_owned())
+                            .when(matches!(dialog, Dialog::Color | Dialog::Rename(_)), |el| {
+                                el.child(
+                                    div()
+                                        .p_2()
+                                        .min_w(px(240.))
+                                        .rounded_md()
+                                        .bg(rgb(if self.native.replace {
+                                            0x315c9e
+                                        } else {
+                                            0x17191e
+                                        }))
+                                        .child(format!("{}│", self.native.text)),
+                                )
+                            })
+                            .child(
+                                div()
+                                    .flex()
+                                    .gap_2()
+                                    .justify_end()
+                                    .child(button("Cancel", false).on_click(cx.listener(
+                                        |b, _, _, cx| {
+                                            b.native.dialog = None;
+                                            cx.notify();
+                                        },
+                                    )))
+                                    .child(
+                                        button("OK", true)
+                                            .on_click(cx.listener(|b, _, _, cx| b.accept(cx))),
+                                    ),
+                            ),
+                    ),
+            )
+        } else {
+            root
+        }
+        .track_focus(focus)
+        .on_key_down(cx.listener(Self::key_down))
+        .on_key_up(cx.listener(|b, e: &KeyUpEvent, _, _| {
+            if e.keystroke.key == "space" {
+                b.view.space = false;
+            }
+        }));
+        if modal {
+            return root;
+        }
+        root = root
+            .on_mouse_move(cx.listener(|b, e: &MouseMoveEvent, w, cx| {
+                if b.pointer.is_some() || b.color_drag.is_some() {
+                    b.pointer(
+                        PointerEvent {
+                            kind: "pointermove",
+                            position: e.position,
+                            button: e.pressed_button,
+                            shift: e.modifiers.shift,
+                        },
+                        w,
+                        cx,
+                    );
+                }
+            }))
+            .on_scroll(cx.listener(|b, e: &ScrollEvent, w, cx| {
+                if b.pointer.is_none() && workspace(w).contains(&e.position) {
+                    let dy = e.delta.pixel_delta(px(16.)).y;
+                    if dy == px(0.) {
+                        return;
+                    }
+                    b.view.zoom_at(
+                        w,
+                        if dy > px(0.) { 1.2 } else { 1. / 1.2 },
+                        Some((e.position.x.into(), e.position.y.into())),
+                    );
+                    cx.notify();
+                }
+            }));
+        for button in [MouseButton::Left, MouseButton::Middle] {
+            root = root
+                .on_mouse_down(
+                    button,
+                    cx.listener(move |b, e: &MouseDownEvent, w, cx| {
+                        b.pointer(
+                            PointerEvent {
+                                kind: "pointerdown",
+                                position: e.position,
+                                button: Some(button),
+                                shift: e.modifiers.shift,
+                            },
+                            w,
+                            cx,
+                        );
+                    }),
+                )
+                .on_mouse_up(
+                    button,
+                    cx.listener(move |b, e: &MouseUpEvent, w, cx| {
+                        b.pointer(
+                            PointerEvent {
+                                kind: "pointerup",
+                                position: e.position,
+                                button: Some(button),
+                                shift: e.modifiers.shift,
+                            },
+                            w,
+                            cx,
+                        );
+                    }),
+                );
+        }
+        root
+    }
+
+    pub(super) fn open_file(&mut self, cx: &mut Context<Self>) {
+        let paths = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: None,
+        });
+        cx.spawn(async move |board, cx| {
+            let Ok(Ok(Some(paths))) = paths.await else {
+                return;
+            };
+            let Some(path) = paths.into_iter().next() else {
+                return;
+            };
+            let project = cx
+                .background_executor()
+                .spawn(async move {
+                    use std::io::Read;
+                    let mut data = Vec::new();
+                    let max = 64 * 1024 * 1024;
+                    std::fs::File::open(path)
+                        .ok()?
+                        .take(max + 1)
+                        .read_to_end(&mut data)
+                        .ok()?;
+                    if data.len() > max as usize {
+                        return None;
+                    }
+                    Replica::from_project(&data)
+                })
+                .await;
+            let _ = board.update(cx, |b, cx| {
+                if b.connection.is_some() || b.pointer.is_some() {
+                    return;
+                }
+                let dialog = match project {
+                    Some(project) => Dialog::Open(Box::new(project)),
+                    None => Dialog::Notice("Cannot open this project (64 MiB limit).".into()),
+                };
+                b.dialog(dialog, String::new(), cx);
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn export_file(&self, png: bool, cx: &mut Context<Self>) {
+        let name = if png { "drawpile.png" } else { "drawing.dpr" };
+        let path = cx.prompt_for_new_path(&std::env::current_dir().unwrap_or_default(), Some(name));
+        cx.spawn(async move |board, cx| {
+            let Ok(Ok(Some(path))) = path.await else {
+                return;
+            };
+            let Ok(bytes) = board.update(cx, |b, _| {
+                if png {
+                    b.session.drawing.png().ok()
+                } else {
+                    b.session.project().ok()
+                }
+            }) else {
+                return;
+            };
+            let saved = cx
+                .background_executor()
+                .spawn(async move { std::fs::write(path, bytes?).ok() })
+                .await;
+            if saved.is_none() {
+                let _ = board.update(cx, |b, cx| {
+                    b.dialog(
+                        Dialog::Notice("Could not save drawing.".into()),
+                        String::new(),
+                        cx,
+                    )
+                });
+            }
+        })
+        .detach();
+    }
+}
+
+pub fn start_desktop() {
+    let smoke = std::env::args().any(|v| v == "--smoke-test");
+    let room = std::env::args()
+        .skip(1)
+        .find_map(|arg| arg.strip_prefix("--room=").map(str::to_owned));
+    let presented = Rc::new(Cell::new(false));
+    let success = presented.clone();
+    let platform = gpui_platform_windows::WindowsPlatform::new(false).expect("initialize Windows");
+    gpui::Application::with_platform(Rc::new(platform))
+        .with_quit_mode(gpui::QuitMode::LastWindowClosed)
+        .run(move |cx: &mut App| {
+            if smoke {
+                let timeout = cx
+                    .background_executor()
+                    .timer(std::time::Duration::from_secs(10));
+                cx.spawn(async move |app| {
+                    timeout.await;
+                    eprintln!("GPUI test timed out waiting for presentation");
+                    app.update(|cx| cx.quit());
+                })
+                .detach();
+            }
+            cx.text_system()
+                .add_fonts(vec![std::borrow::Cow::Borrowed(include_bytes!(
+                    "../../fonts/IBMPlexSans-Regular.ttf"
+                ))])
+                .expect("load IBM Plex Sans");
+            let bounds = Bounds::centered(None, size(px(1280.), px(800.)), cx);
+            let opening = cx.open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(bounds)),
+                    ..Default::default()
+                },
+                move |window, cx| {
+                    window.set_window_title("Drawpile Rust");
+                    let board = cx.new(|cx| {
+                        let mut board = Board::default();
+                        if !smoke && let Some(room) = room {
+                            board.join_room(&room, cx);
+                        }
+                        board
+                    });
+                    if smoke {
+                        let test_board = board.clone();
+                        window.on_next_frame(move |window, cx| {
+                            test_board.update(cx, |b, cx| {
+                                let center = b.view.bounds(window).center();
+                                for kind in ["pointerdown", "pointerup"] {
+                                    b.pointer(
+                                        PointerEvent {
+                                            kind,
+                                            position: center,
+                                            button: Some(MouseButton::Left),
+                                            shift: false,
+                                        },
+                                        window,
+                                        cx,
+                                    );
+                                }
+                                assert!(b.session.drawing.tile_ids().next().is_some());
+                                assert!(b.session.can_edit(false));
+                            });
+                            window.on_next_frame(move |window, cx| {
+                                test_board.update(cx, |b, cx| {
+                                    assert!(!b.images.is_empty());
+                                    b.edit(false, cx);
+                                    assert!(b.session.can_edit(true));
+                                    b.edit(true, cx);
+                                    assert!(b.session.drawing.tile_ids().next().is_some());
+                                });
+                                success.set(true);
+                                eprintln!("GPUI stroke, tile upload, undo and redo passed");
+                                window.remove_window();
+                            });
+                            window.refresh();
+                        });
+                    }
+                    board
+                },
+            );
+            cx.spawn(async move |cx| {
+                if let Err(error) = opening.await {
+                    eprintln!("Cannot open window: {error}");
+                    cx.update(|cx| cx.quit());
+                }
+            })
+            .detach();
+        });
+    if smoke {
+        assert!(presented.get(), "Window closed before presentation");
+    }
+}

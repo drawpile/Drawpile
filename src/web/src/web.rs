@@ -1,26 +1,37 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#[cfg(target_arch = "wasm32")]
 mod cache;
+#[cfg(windows)]
+mod desktop;
+#[cfg(windows)]
+pub use desktop::start_desktop;
 mod editor;
 mod icons;
+#[cfg(target_arch = "wasm32")]
 mod network;
 mod picker;
 mod thumbnails;
 mod tools;
 use crate::drawing::{Brush, SIDE, Sample, TILE, TileId};
 use crate::session::{Command, Replica};
+#[cfg(windows)]
+use desktop::{Connection, PointerEvent};
 use editor::{Tool, View};
 use gpui::{
     App, Bounds, Context, Corners, Pixels, RenderImage, Window, WindowOptions, canvas, div, point,
     prelude::*, px, rgb, size,
 };
 use image::{Frame, RgbaImage};
+#[cfg(target_arch = "wasm32")]
 use network::Connection;
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
 };
 use tools::button;
+#[cfg(target_arch = "wasm32")]
 use wasm_bindgen::prelude::*;
+#[cfg(target_arch = "wasm32")]
 use web_sys::PointerEvent;
 
 #[derive(Default)]
@@ -33,7 +44,11 @@ struct Board {
     images: BTreeMap<TileId, (u16, Arc<RenderImage>)>,
     thumbnails: BTreeMap<u64, thumbnails::Thumbnail>,
     hue_ring: Option<Arc<RenderImage>>,
+    #[cfg(target_arch = "wasm32")]
     input: Option<Closure<dyn FnMut(PointerEvent)>>,
+    #[cfg(windows)]
+    native: desktop::Native,
+    #[cfg(target_arch = "wasm32")]
     ready: bool,
     tile_pixels: u32,
     painting: bool,
@@ -41,13 +56,18 @@ struct Board {
     filter: crate::resample::TileFilter,
     active: u64,
     mine_only: Option<bool>,
+    #[cfg(target_arch = "wasm32")]
     keyboard: Option<Closure<dyn FnMut(web_sys::KeyboardEvent)>>,
+    #[cfg(target_arch = "wasm32")]
     picker: Option<(web_sys::HtmlInputElement, Closure<dyn FnMut()>)>,
     hsv: crate::hsv::Hsv,
     color_drag: Option<(i32, picker::Channel)>,
+    #[cfg(target_arch = "wasm32")]
     project_picker: Option<(web_sys::HtmlInputElement, Closure<dyn FnMut()>)>,
     view: View,
+    #[cfg(target_arch = "wasm32")]
     wheel: Option<Closure<dyn FnMut(web_sys::WheelEvent)>>,
+    #[cfg(target_arch = "wasm32")]
     keyup: Option<Closure<dyn FnMut(web_sys::KeyboardEvent)>>,
 }
 
@@ -116,6 +136,43 @@ fn paper(window: &Window) -> Bounds<Pixels> {
 }
 
 impl Board {
+    fn shortcut(&mut self, key: &str, ctrl: bool, shift: bool, cx: &mut Context<Self>) -> bool {
+        match (ctrl, key) {
+            (true, "0") => {
+                self.view.reset_zoom();
+                cx.notify();
+            }
+            (true, "c" | "x") => self.copy_selection(key == "x", cx),
+            (true, "v") => self.paste_selection(cx),
+            (true, "z" | "y") => self.edit(key == "y" || shift, cx),
+            (false, " " | "space") => self.view.space = true,
+            (false, "escape") => self.set_tool(Tool::Draw, cx),
+            (false, "delete") => self.delete_selection(cx),
+            (false, "[" | "]") if self.pointer.is_none() => {
+                let delta = if key == "[" { -1. } else { 1. };
+                self.brush.diameter = (self.brush.diameter + delta).clamp(1., 128.);
+                cx.notify();
+            }
+            (false, "f") => self.set_tool(Tool::Fill, cx),
+            (false, "i") => self.set_tool(Tool::Pick, cx),
+            (false, "s") => self.set_tool(Tool::Select, cx),
+            (false, "u" | "r" | "o" | "b" | "e") => {
+                self.brush.erase = key == "e";
+                self.set_tool(
+                    match key {
+                        "u" => Tool::Line,
+                        "r" => Tool::Rectangle,
+                        "o" => Tool::Ellipse,
+                        _ => Tool::Draw,
+                    },
+                    cx,
+                );
+            }
+            _ => return false,
+        }
+        true
+    }
+
     fn sample(&mut self, event: &PointerEvent, bounds: Bounds<Pixels>) {
         let scale = SIDE as f32 / f32::from(bounds.size.width);
         let x = (event.client_x() as f32 - f32::from(bounds.origin.x)) * scale;
@@ -184,16 +241,21 @@ impl Board {
             cx.notify();
             return;
         }
-        let samples = (kind == "pointermove"
-            && event.pointer_type() == "pen"
-            && js_sys::Reflect::has(&event, &"getCoalescedEvents".into()).unwrap_or(false))
-        .then(|| event.get_coalesced_events());
-        if let Some(samples) = samples.filter(|samples| samples.length() > 0) {
-            for sample in samples.iter() {
-                self.sample(sample.unchecked_ref(), bounds);
+        #[cfg(windows)]
+        self.sample(&event, bounds);
+        #[cfg(target_arch = "wasm32")]
+        {
+            let samples = (kind == "pointermove"
+                && event.pointer_type() == "pen"
+                && js_sys::Reflect::has(&event, &"getCoalescedEvents".into()).unwrap_or(false))
+            .then(|| event.get_coalesced_events());
+            if let Some(samples) = samples.filter(|samples| samples.length() > 0) {
+                for sample in samples.iter() {
+                    self.sample(sample.unchecked_ref(), bounds);
+                }
+            } else {
+                self.sample(&event, bounds);
             }
-        } else {
-            self.sample(&event, bounds);
         }
         if kind == "pointerdown" {
             self.flush(cx);
@@ -234,8 +296,17 @@ impl Board {
         let tile = pixels.min(TILE) as usize;
         let side = tile * BLOCK as usize + 2;
         let stride = side * 4;
-        let clock = web_sys::window().unwrap().performance().unwrap();
-        let start = clock.now();
+        #[cfg(target_arch = "wasm32")]
+        let elapsed_ms = {
+            let clock = web_sys::window().unwrap().performance().unwrap();
+            let start = clock.now();
+            move || clock.now() - start
+        };
+        #[cfg(windows)]
+        let elapsed_ms = {
+            let start = std::time::Instant::now();
+            move || start.elapsed().as_secs_f64() * 1000.
+        };
         let mut changed = changed.into_iter();
         for ((_, block), ids) in changed.by_ref() {
             self.last_block = Some(block);
@@ -270,7 +341,7 @@ impl Board {
             }
             // Bound the time spent recompositing large edits on the UI thread.
             // Keep the previous block visible until its replacement is ready.
-            if clock.now() - start >= 9. {
+            if elapsed_ms() >= 9. {
                 break;
             }
         }
@@ -283,16 +354,19 @@ impl Board {
         }
         if painting != self.painting {
             self.painting = painting;
-            let body = web_sys::window()
-                .unwrap()
-                .document()
-                .unwrap()
-                .body()
-                .unwrap();
-            if painting {
-                let _ = body.set_attribute("data-painting", "");
-            } else {
-                let _ = body.remove_attribute("data-painting");
+            #[cfg(target_arch = "wasm32")]
+            {
+                let body = web_sys::window()
+                    .unwrap()
+                    .document()
+                    .unwrap()
+                    .body()
+                    .unwrap();
+                if painting {
+                    let _ = body.set_attribute("data-painting", "");
+                } else {
+                    let _ = body.remove_attribute("data-painting");
+                }
             }
         }
         if painting {
@@ -339,11 +413,12 @@ impl Render for Board {
         let margin = tile_size / self.tile_pixels.min(TILE) as f32;
         let [r, g, b] = self.brush.color;
         let preview_color = rgb(u32::from_be_bytes([0, r, g, b]));
-        let first_frame = !self.ready;
-        self.ready = true;
+        #[cfg(target_arch = "wasm32")]
+        let first_frame = !std::mem::replace(&mut self.ready, true);
         let surface = canvas(
             |_, _, _| (),
             move |bounds, _, window, _| {
+                #[cfg(target_arch = "wasm32")]
                 if first_frame {
                     web_sys::window()
                         .unwrap()
@@ -375,7 +450,7 @@ impl Render for Board {
         .size(bounds.size.width)
         .bg(rgb(0xffffff));
 
-        div()
+        let root = div()
             .size_full()
             .overflow_hidden()
             .font_family("IBM Plex Sans")
@@ -386,10 +461,14 @@ impl Render for Board {
             .child(self.rail(window, cx))
             .child(self.editor(window, cx))
             .child(self.layer_panel(window, cx))
-            .child(self.toolbar(window, cx))
+            .child(self.toolbar(window, cx));
+        #[cfg(windows)]
+        let root = self.native_events(root, window, cx);
+        root
     }
 }
 
+#[cfg(target_arch = "wasm32")]
 #[wasm_bindgen]
 pub fn start() {
     gpui_platform::web_init();
@@ -438,68 +517,16 @@ pub fn start() {
             let keyboard = Closure::<dyn FnMut(web_sys::KeyboardEvent)>::new(
                 move |event: web_sys::KeyboardEvent| {
                     let key = event.key().to_ascii_lowercase();
-                    if !event.ctrl_key() && !event.meta_key() && !event.alt_key() {
-                        let _ =
-                            handle.update(&mut keyboard_app, |board, _, cx| match key.as_str() {
-                                " " => {
-                                    board.view.space = true;
-                                    event.prevent_default();
-                                }
-                                "escape" => board.set_tool(Tool::Draw, cx),
-                                "delete" => board.delete_selection(cx),
-                                "[" | "]" if board.pointer.is_none() => {
-                                    let delta = if key == "[" { -1. } else { 1. };
-                                    board.brush.diameter =
-                                        (board.brush.diameter + delta).clamp(1., 128.);
-                                    cx.notify();
-                                    event.prevent_default();
-                                }
-                                "f" => board.set_tool(Tool::Fill, cx),
-                                "i" => board.set_tool(Tool::Pick, cx),
-                                "s" => board.set_tool(Tool::Select, cx),
-                                "u" | "r" | "o" => {
-                                    board.brush.erase = false;
-                                    board.set_tool(
-                                        match key.as_str() {
-                                            "u" => Tool::Line,
-                                            "r" => Tool::Rectangle,
-                                            _ => Tool::Ellipse,
-                                        },
-                                        cx,
-                                    );
-                                }
-                                "b" | "e" => {
-                                    board.brush.erase = key == "e";
-                                    board.set_tool(Tool::Draw, cx);
-                                }
-                                _ => (),
-                            });
-                        return;
-                    }
-                    if !(event.ctrl_key() || event.meta_key()) || event.alt_key() {
-                        return;
-                    }
-                    if key == "0" {
-                        event.prevent_default();
+                    if !event.alt_key() {
                         let _ = handle.update(&mut keyboard_app, |board, _, cx| {
-                            board.view.reset_zoom();
-                            cx.notify();
-                        });
-                    }
-                    if matches!(key.as_str(), "c" | "x" | "v") {
-                        event.prevent_default();
-                        let _ = handle.update(&mut keyboard_app, |board, _, cx| {
-                            if key == "v" {
-                                board.paste_selection(cx);
-                            } else {
-                                board.copy_selection(key == "x", cx);
+                            if board.shortcut(
+                                &key,
+                                event.ctrl_key() || event.meta_key(),
+                                event.shift_key(),
+                                cx,
+                            ) {
+                                event.prevent_default();
                             }
-                        });
-                    }
-                    if key == "z" || key == "y" {
-                        event.prevent_default();
-                        let _ = handle.update(&mut keyboard_app, |board, _, cx| {
-                            board.edit(key == "y" || event.shift_key(), cx);
                         });
                     }
                 },
