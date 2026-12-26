@@ -331,6 +331,32 @@ fn over(dst: &mut [u8], pixel: &[u8]) {
 }
 
 impl Drawing {
+    // Capture only the source pixels required by this operation. An unaligned
+    // selection on a packed layer must not expand the rest of the canvas.
+    pub(crate) fn region(&self, rect: Rect) -> Drawing {
+        let mut source = Drawing::default();
+        let columns = (rect.x + rect.w).div_ceil(TILE) - rect.x / TILE;
+        let rows = (rect.y + rect.h).div_ceil(TILE) - rect.y / TILE;
+        if (columns * rows) as usize <= self.tiles.len() {
+            for id in rect.tiles() {
+                if let Some(tile) = self.tiles.get(&id) {
+                    source.tiles.insert(id, tile.clone());
+                }
+            }
+        } else {
+            for (&(x, y), tile) in &self.tiles {
+                if x * TILE < rect.x + rect.w
+                    && (x + 1) * TILE > rect.x
+                    && y * TILE < rect.y + rect.h
+                    && (y + 1) * TILE > rect.y
+                {
+                    source.tiles.insert((x, y), tile.clone());
+                }
+            }
+        }
+        source
+    }
+
     fn transform(
         &mut self,
         from: Rect,
@@ -339,7 +365,7 @@ impl Drawing {
         copy: bool,
         dirty: &mut BTreeSet<TileId>,
     ) {
-        let mut source = self.clone();
+        let mut source = self.region(from);
         if !tile_aligned(from, to, orientation) {
             source.unpack_tiles();
         }
@@ -616,6 +642,28 @@ mod tests {
         (0..4)
             .map(Orientation::rotation)
             .chain([Orientation::mirror(false), Orientation::mirror(true)])
+    }
+
+    #[test]
+    fn region_only_shares_intersecting_tiles_on_dense_and_sparse_layers() {
+        let rect = Rect {
+            x: 63,
+            y: 64,
+            w: 2,
+            h: 64,
+        };
+        for count in [1, 2, 8] {
+            let mut drawing = Drawing::default();
+            for x in 0..count {
+                drawing.tile_mut((x, 1))[3] = 255;
+            }
+            drawing.pack(&mut Default::default());
+            let source = drawing.region(rect);
+            assert_eq!(source.tiles.len(), count.min(2) as usize);
+            for (id, tile) in source.tiles {
+                assert!(Arc::ptr_eq(&tile, &drawing.tiles[&id]));
+            }
+        }
     }
 
     #[test]

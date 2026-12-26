@@ -89,6 +89,17 @@ OaxRNd はタイル単位の回転・コピーを適用した版。変形を含�
 
 `src/web` で `cargo +1.100.1 test --offline --locked --release --lib --target-dir target/soak active_writer_128_layers -- --ignored --nocapture` を実行。10分試験と同時に計測した参考値。
 
+## 圧縮されたレイヤー上の選択反転
+
+2,048 × 2,048 の塗りつぶしレイヤーを圧縮し、左上に目印を入れた80 × 80の矩形を左右反転する。40回とも同じ初期状態から開始し、反転後の画素と更新対象4タイルを検証。Rust ネイティブ release で反転処理だけを計測した。ブラウザやネットワークを含む時間とは区別する。128人の10分試験と同じPCで並行して実行した。
+
+| 版 | 中央値 ms | p95 ms | 最大 ms |
+|---|---:|---:|---:|
+| add1dcb5e と計測コード | 15.226 | 17.929 | 19.420 |
+| 選択部分だけ展開 | 0.150 | 0.338 | 0.523 |
+
+`src/web` で `cargo +1.100.1 test --locked --offline --release --target-dir target/native --lib small_selection_on_packed_layer -- --ignored --nocapture` を実行。
+
 ## 数値の読み方
 
 - MB は10進表記。WASM は観測ページの線形メモリの確保容量で、使用中のオブジェクトの合計や Chrome 全体の RSS とは異なる。サーバーは Windows の PeakWorkingSet64。

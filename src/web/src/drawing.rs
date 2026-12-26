@@ -534,6 +534,48 @@ impl Stamp {
 mod tests {
     use super::*;
 
+    #[test]
+    #[ignore = "release timing for a small edit on a packed layer"]
+    fn small_selection_on_packed_layer() {
+        use crate::raster::{Raster, Rect};
+        use std::{collections::BTreeSet, time::Instant};
+        let mut drawing = Drawing::default();
+        let mut dirty = BTreeSet::new();
+        Raster::Fill {
+            x: 0,
+            y: 0,
+            color: [12, 34, 56],
+        }
+        .apply(1, &mut drawing, &mut dirty);
+        drawing.tile_mut((0, 0))[4 * 65..4 * 66].copy_from_slice(&[255, 0, 0, 255]);
+        drawing.pack(&mut HashMap::new());
+        let mut times = Vec::new();
+        let op = Raster::Flip {
+            rect: Rect {
+                x: 1,
+                y: 1,
+                w: 80,
+                h: 80,
+            },
+            vertical: false,
+        };
+        for _ in 0..40 {
+            let mut candidate = drawing.clone();
+            dirty.clear();
+            let start = Instant::now();
+            op.apply(1, &mut candidate, &mut dirty);
+            times.push(start.elapsed().as_nanos());
+            assert_eq!(candidate.pixel(80, 1), [255, 0, 0, 255]);
+            assert_eq!(candidate.pixel(1, 1), [12, 34, 56, 255]);
+            assert_eq!(dirty.len(), 4);
+        }
+        times.sort_unstable();
+        println!(
+            "80px packed flip (ns) median={} p95={} max={}",
+            times[19], times[37], times[39]
+        );
+    }
+
     fn sample(x: f32, y: f32, pressure: f32) -> Sample {
         Sample { x, y, pressure }
     }

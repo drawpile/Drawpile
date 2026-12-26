@@ -696,16 +696,7 @@ impl Document {
             return;
         }
         let Some(layer) = self.layer(id) else { return };
-        let mut source = Drawing::default();
-        for (&(x, y), tile) in &layer.drawing.tiles {
-            if x * TILE < rect.x + rect.w
-                && (x + 1) * TILE > rect.x
-                && y * TILE < rect.y + rect.h
-                && (y + 1) * TILE > rect.y
-            {
-                source.tiles.insert((x, y), tile.clone());
-            }
-        }
+        let source = layer.drawing.region(rect);
         Arc::make_mut(self.edits.entry(client).or_default()).clipboard =
             Some((Arc::new(source), rect));
     }
