@@ -394,6 +394,63 @@ async function exerciseRooms(url, room, first, second) {
   await waitFor(async () => matches(original, await pixels(loadedImage.page)), "undo over PNG");
   await loadedImage.context.close();
   console.log("PNG alpha, local project and undo passed");
+  for (const [extension, mime] of [["jpg", "image/jpeg"], ["webp", "image/webp"]]) {
+    const picture = await open(restart);
+    const buffer = await picture.page.evaluate(async type => {
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 256;
+      const brush = canvas.getContext("2d");
+      brush.fillStyle = type === "image/jpeg" ? "rgb(16,128,240)" : "rgba(16,128,240,.5)";
+      brush.fillRect(0, 0, 256, 256);
+      const blob = await new Promise(resolve => canvas.toBlob(resolve, type, 1));
+      if (blob.type !== type) throw new Error("Failed to create " + type);
+      return Array.from(new Uint8Array(await blob.arrayBuffer()));
+    }, mime);
+    const expected = extension === "jpg" ? [16,128,240] : [135,191,247];
+    await picture.page.locator("#project-file").setInputFiles({
+      name: "source." + extension, mimeType: mime, buffer: Buffer.from(buffer),
+    });
+    await waitFor(async () => {
+      const rgb = (await pixels(picture.page)).subarray(center, center + 3);
+      return expected.every((value, index) => Math.abs(value - rgb[index]) <= 4);
+    }, "open " + mime);
+    const base = await pixels(picture.page);
+    await line(picture.page, 192);
+    await waitFor(async () => !matches(base, await pixels(picture.page)), "edit over " + mime);
+    await picture.page.keyboard.press("Control+z");
+    await waitFor(async () => matches(base, await pixels(picture.page)), "undo over " + mime);
+    await picture.page.keyboard.press("p");
+    await picture.page.keyboard.press(extension === "jpg" ? "2" : "3");
+    if (extension === "jpg") {
+      await picture.page.keyboard.press("ArrowRight");
+      await picture.page.screenshot({ path: "results/export-dialog.png" });
+    }
+    const exported = picture.page.waitForEvent("download");
+    await picture.page.keyboard.press("Enter");
+    const file = await exported;
+    assert.equal(file.suggestedFilename(), "drawpile." + extension);
+    const encoded = [];
+    for await (const part of await file.createReadStream()) encoded.push(part);
+    const bytes = Buffer.concat(encoded);
+    if (extension === "jpg") assert(bytes.subarray(0, 3).equals(Buffer.from([255, 216, 255])));
+    else assert.equal(bytes.subarray(8,12).toString(), "WEBP");
+    // Decode with Chrome, independently of the Rust encoder.
+    const info = await picture.page.evaluate(async ({data, type}) => {
+      const image = await createImageBitmap(new Blob([Uint8Array.from(atob(data), c => c.charCodeAt(0))], {type}));
+      const ctx = document.createElement("canvas").getContext("2d");
+      ctx.drawImage(image, 1024, 1024, 1, 1, 0, 0, 1, 1);
+      const rgb = Array.from(ctx.getImageData(0, 0, 1, 1).data);
+      const size = [image.width, image.height];
+      image.close();
+      return {rgb, size};
+    }, {data: bytes.toString("base64"), type: mime});
+    assert.deepEqual(info.size, [2048, 2048]);
+    assert(expected.every((value, index) => Math.abs(value - info.rgb[index]) <= 5), "export colors " + mime);
+    assert.equal(info.rgb[3], 255);
+    await waitFor(async () => matches(base, await pixels(picture.page)), "unchanged after " + mime);
+    await picture.context.close();
+  }
+  console.log("Still JPEG and WebP import, drawing, undo and flattened export passed");
   await page.mouse.move(440, 400);
   await page.mouse.wheel(0, -100);
   await waitFor(async () => !matches(saved, await pixels(page)), "zoom");

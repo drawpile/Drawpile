@@ -29,11 +29,30 @@ impl Document {
             return None;
         }
         pixels.truncate(info.buffer_size());
-        let channels = info.color_type.samples();
-        let left = (SIDE - info.width) / 2;
-        let top = (SIDE - info.height) / 2;
+        Self::import_pixels(pixels, info.width, info.height, info.color_type)
+    }
+
+    pub(super) fn import_pixels(
+        mut pixels: Vec<u8>,
+        width: u32,
+        height: u32,
+        color: png::ColorType,
+    ) -> Option<(Self, Vec<u8>)> {
+        if !(1..=SIDE).contains(&width)
+            || !(1..=SIDE).contains(&height)
+            || color == png::ColorType::Indexed
+        {
+            return None;
+        }
+        let channels = color.samples();
+        let stride = width as usize * channels;
+        if pixels.len() != stride * height as usize {
+            return None;
+        }
+        let left = (SIDE - width) / 2;
+        let top = (SIDE - height) / 2;
         let mut image = Drawing::default();
-        for (row, bytes) in pixels.chunks_exact_mut(info.line_size).enumerate() {
+        for (row, bytes) in pixels.chunks_exact_mut(stride).enumerate() {
             let y = top + row as u32;
             // Fetch a destination tile once per span, skipping transparent spans.
             let mut x = left;
@@ -71,8 +90,8 @@ impl Document {
         }
         // Re-encode the visible source only. Exclude EXIF, text and trailing data.
         let mut source = Vec::new();
-        let mut encoder = Encoder::new(&mut source, info.width, info.height);
-        encoder.set_color(info.color_type);
+        let mut encoder = Encoder::new(&mut source, width, height);
+        encoder.set_color(color);
         encoder.set_depth(BitDepth::Eight);
         encoder.set_compression(Compression::Fast);
         encoder

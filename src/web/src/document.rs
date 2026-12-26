@@ -8,6 +8,8 @@ use std::{
 
 pub const MAX_LAYERS: usize = 255;
 
+#[cfg(any(target_arch = "wasm32", all(windows, feature = "desktop")))]
+mod pictures;
 mod png_import;
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
@@ -805,17 +807,30 @@ impl Document {
         output
     }
 
-    pub fn png(&self) -> Result<Vec<u8>, png::EncodingError> {
-        let mut pixels = vec![255; (SIDE * SIDE * 4) as usize];
+    fn flattened<const CHANNELS: usize>(&self) -> Vec<u8> {
+        let mut pixels = vec![255; (SIDE * SIDE) as usize * CHANNELS];
         for (x, y) in self.tile_ids().collect::<BTreeSet<_>>() {
             let Some(tile) = self.composite((x, y)) else {
                 continue;
             };
             for (row, bytes) in tile.chunks_exact((TILE * 4) as usize).enumerate() {
-                let index = ((y * TILE + row as u32) * SIDE + x * TILE) as usize * 4;
-                pixels[index..index + bytes.len()].copy_from_slice(bytes);
+                let index = ((y * TILE + row as u32) * SIDE + x * TILE) as usize * CHANNELS;
+                let target = &mut pixels[index..index + TILE as usize * CHANNELS];
+                if CHANNELS == 4 {
+                    target.copy_from_slice(bytes);
+                } else {
+                    for (out, rgba) in target.chunks_exact_mut(CHANNELS).zip(bytes.chunks_exact(4))
+                    {
+                        out.copy_from_slice(&rgba[..CHANNELS]);
+                    }
+                }
             }
         }
+        pixels
+    }
+
+    pub fn png(&self) -> Result<Vec<u8>, png::EncodingError> {
+        let pixels = self.flattened::<4>();
         let mut data = Vec::new();
         let mut encoder = png::Encoder::new(&mut data, SIDE, SIDE);
         encoder.set_color(png::ColorType::Rgba);

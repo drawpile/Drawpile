@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-use super::Board;
+use super::{Board, ExportFormat};
 use crate::{
     document::{Blend, Layer, LayerChange, MAX_LAYERS},
     drawing::SIDE,
@@ -149,19 +149,23 @@ impl Board {
         }
     }
 
-    fn open_file(&mut self, _cx: &mut Context<Self>) {
+    pub(super) fn open_file(&mut self, _cx: &mut Context<Self>) {
         if let Some((input, _)) = &self.project_picker {
             input.click();
         }
     }
 
-    fn export_file(&self, png: bool, _cx: &mut Context<Self>) {
-        if !png {
+    pub(super) fn export_file(&self, format: ExportFormat, _cx: &mut Context<Self>) {
+        if matches!(format, ExportFormat::Project) {
             self.save_project();
-        } else if self.save_png().is_err() {
+        } else if format
+            .encode(&self.session.drawing)
+            .and_then(|bytes| download(&bytes, format.mime(), format.filename()).ok())
+            .is_none()
+        {
             let _ = web_sys::window()
                 .unwrap()
-                .alert_with_message("PNG export failed");
+                .alert_with_message("Image export failed");
         }
     }
 
@@ -219,20 +223,13 @@ impl Board {
         self.picker = Some((input, change));
     }
 
-    fn save_png(&self) -> Result<(), JsValue> {
-        let data = self
-            .session
-            .drawing
-            .png()
-            .map_err(|e| JsValue::from_str(&e.to_string()))?;
-        download(&data, "image/png", "drawpile.png")
-    }
-
     pub fn install_project_picker(&mut self, cx: &mut Context<Self>) {
         let document = web_sys::window().unwrap().document().unwrap();
         let input: HtmlInputElement = document.create_element("input").unwrap().unchecked_into();
         input.set_type("file");
-        input.set_accept(".dpr,.png,image/png,application/json");
+        input.set_accept(
+            ".dpr,.png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp,application/json",
+        );
         input.set_id("project-file");
         input.set_hidden(true);
         document.body().unwrap().append_child(&input).unwrap();
@@ -265,7 +262,7 @@ impl Board {
                 }
                 let Some(project) = project else {
                     let _ = window.alert_with_message(
-                        "Open a DPR project or a still PNG up to 2048 × 2048 (64 MiB limit).",
+                        "Open a DPR or a still PNG, JPEG or WebP up to 2048 × 2048 (64 MiB limit).",
                     );
                     return;
                 };
@@ -504,13 +501,13 @@ impl Board {
                         .on_click(cx.listener(|board, _, _, cx| board.open_file(cx))),
                 )
             })
+            .child(button("Save", false).on_click(
+                cx.listener(|board, _, _, cx| board.export_file(ExportFormat::Project, cx)),
+            ))
             .child(
-                button("Save", false)
-                    .on_click(cx.listener(|board, _, _, cx| board.export_file(false, cx))),
-            )
-            .child(
-                button("PNG", false)
-                    .on_click(cx.listener(|board, _, _, cx| board.export_file(true, cx))),
+                button("PNG", false).on_click(
+                    cx.listener(|board, _, _, cx| board.export_file(ExportFormat::Png, cx)),
+                ),
             )
             .child(div().w(px(1.)).h(px(18.)).bg(rgb(0x434852)).mx_1())
             .child(
@@ -575,6 +572,7 @@ impl Board {
                     }
                 })),
             )
+            .child(button("Export…", false).on_click(cx.listener(|b, _, _, cx| b.show_export(cx))))
             .child(div().flex_1())
             .child(
                 div()

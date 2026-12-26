@@ -271,15 +271,21 @@ impl Replica {
     }
 
     pub fn from_file(bytes: &[u8]) -> Option<Self> {
-        if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-            let (drawing, source) = Document::import_png(bytes)?;
-            return Some(Self {
-                drawing,
-                local_png: Some(source),
-                ..Self::default()
-            });
-        }
-        Self::from_project(bytes)
+        let (drawing, source) = match bytes {
+            b if b.starts_with(b"\x89PNG\r\n\x1a\n") => Document::import_png(b)?,
+            #[cfg(any(target_arch = "wasm32", all(windows, feature = "desktop")))]
+            b if b.starts_with(b"\xff\xd8\xff") => Document::import_jpeg(b)?,
+            #[cfg(any(target_arch = "wasm32", all(windows, feature = "desktop")))]
+            b if b.starts_with(b"RIFF") && b.get(8..12) == Some(b"WEBP") => {
+                Document::import_webp(b)?
+            }
+            _ => return Self::from_project(bytes),
+        };
+        Some(Self {
+            drawing,
+            local_png: Some(source),
+            ..Self::default()
+        })
     }
 
     pub fn from_project(bytes: &[u8]) -> Option<Self> {

@@ -36,7 +36,7 @@ getrandom = { version = "0.4", optional = true }
 tokio-tungstenite = { version = "0.29", default-features = false, features = ["handshake"], optional = true }
 gpui = { version = "=0.3.0", default-features = false, optional = true }
 gpui_platform_windows = { version = "=0.3.0", default-features = false, features = ["d3d11"], optional = true }
-image = { version = "0.25", default-features = false, optional = true }
+image = { version = "0.25", default-features = false, features = ["jpeg", "webp"], optional = true }
 smallvec = { version = "1", optional = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
@@ -48,7 +48,7 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "sync",
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 gpui = { version = "=0.3.0", default-features = false }
 gpui_platform = { version = "=0.3.0", default-features = false }
-image = { version = "0.25", default-features = false }
+image = { version = "0.25", default-features = false, features = ["jpeg", "webp"] }
 smallvec = "1"
 wasm-bindgen = "0.2"
 js-sys = "0.3"

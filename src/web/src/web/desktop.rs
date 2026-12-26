@@ -172,13 +172,7 @@ impl Board {
             }
             cx.notify();
         } else if !stroke.modifiers.alt {
-            match (stroke.modifiers.control, key) {
-                (true, "s") => self.export_file(stroke.modifiers.shift, cx),
-                (true, "o") if self.connection.is_none() => self.open_file(cx),
-                _ => {
-                    self.shortcut(key, stroke.modifiers.control, stroke.modifiers.shift, cx);
-                }
-            }
+            self.shortcut(key, stroke.modifiers.control, stroke.modifiers.shift, cx);
         }
     }
 
@@ -263,7 +257,7 @@ impl Board {
                 b.view.space = false;
             }
         }));
-        if modal {
+        if modal || self.export.open {
             return root;
         }
         root = root
@@ -363,7 +357,7 @@ impl Board {
                 let Some(project) = project else {
                     b.dialog(
                         Dialog::Notice(
-                            "Open a DPR or a still PNG up to 2048 × 2048 (64 MiB limit).".into(),
+                            "Open a DPR or a still PNG, JPEG or WebP up to 2048 × 2048 (64 MiB limit).".into(),
                         ),
                         String::new(),
                         cx,
@@ -380,19 +374,20 @@ impl Board {
         .detach();
     }
 
-    pub(super) fn export_file(&self, png: bool, cx: &mut Context<Self>) {
-        let name = if png { "drawpile.png" } else { "drawing.dpr" };
+    pub(super) fn export_file(&self, format: ExportFormat, cx: &mut Context<Self>) {
+        enum Content {
+            Project(Option<Vec<u8>>),
+            Image(crate::document::Document),
+        }
+        let name = format.filename();
         let path = cx.prompt_for_new_path(&std::env::current_dir().unwrap_or_default(), Some(name));
         cx.spawn(async move |board, cx| {
             let Ok(Ok(Some(path))) = path.await else {
                 return;
             };
-            let Ok(bytes) = board.update(cx, |b, _| {
-                if png {
-                    b.session.drawing.png().ok()
-                } else {
-                    b.session.project().ok()
-                }
+            let Ok(content) = board.update(cx, |b, _| match format {
+                ExportFormat::Project => Content::Project(b.session.project().ok()),
+                _ => Content::Image(b.session.drawing.clone()),
             }) else {
                 return;
             };
@@ -400,7 +395,10 @@ impl Board {
                 .background_executor()
                 .spawn(async move {
                     use std::io::Write;
-                    let bytes = bytes?;
+                    let bytes = match content {
+                        Content::Project(project) => project?,
+                        Content::Image(drawing) => format.encode(&drawing)?,
+                    };
                     files::save(&path, |file| file.write_all(&bytes)).ok()
                 })
                 .await;

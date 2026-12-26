@@ -6,6 +6,8 @@ mod desktop;
 #[cfg(windows)]
 pub use desktop::start_desktop;
 mod editor;
+mod export;
+use export::{ExportFormat, ExportOptions};
 mod icons;
 #[cfg(target_arch = "wasm32")]
 mod network;
@@ -39,6 +41,7 @@ struct Board {
     session: Replica,
     connection: Option<Connection>,
     brush: Brush,
+    export: ExportOptions,
     pointer: Option<i32>,
     dirty: BTreeSet<TileId>,
     images: BTreeMap<TileId, (u16, Arc<RenderImage>)>,
@@ -137,7 +140,20 @@ fn paper(window: &Window) -> Bounds<Pixels> {
 
 impl Board {
     fn shortcut(&mut self, key: &str, ctrl: bool, shift: bool, cx: &mut Context<Self>) -> bool {
+        if self.export.open {
+            return self.export_key(key, cx);
+        }
         match (ctrl, key) {
+            (true, "s") => self.export_file(
+                if shift {
+                    ExportFormat::Png
+                } else {
+                    ExportFormat::Project
+                },
+                cx,
+            ),
+            (true, "o") if self.connection.is_none() => self.open_file(cx),
+            (false, "p") => self.show_export(cx),
             (true, "0") => {
                 self.view.reset_zoom();
                 cx.notify();
@@ -200,6 +216,9 @@ impl Board {
     }
 
     fn pointer(&mut self, event: PointerEvent, window: &Window, cx: &mut Context<Self>) {
+        if self.export.open {
+            return;
+        }
         if self.pick_color(&event, window, cx) {
             return;
         }
@@ -466,7 +485,8 @@ impl Render for Board {
             .child(self.rail(window, cx))
             .child(self.editor(window, cx))
             .child(self.layer_panel(window, cx))
-            .child(self.toolbar(window, cx));
+            .child(self.toolbar(window, cx))
+            .when(self.export.open, |root| root.child(self.export_dialog(cx)));
         #[cfg(windows)]
         let root = self.native_events(root, window, cx);
         root
@@ -557,7 +577,8 @@ pub fn start() {
             let wheel = Closure::<dyn FnMut(web_sys::WheelEvent)>::new(
                 move |event: web_sys::WheelEvent| {
                     let _ = handle.update(&mut wheel_app, |board, window, cx| {
-                        if board.pointer.is_some()
+                        if board.export.open
+                            || board.pointer.is_some()
                             || !workspace(window).contains(&point(
                                 px(event.client_x() as f32),
                                 px(event.client_y() as f32),
