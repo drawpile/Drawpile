@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-use crate::drawing::{Brush, Drawing, SIDE, Sample, TILE, Tile, TileId};
+use crate::drawing::{Brush, Drawing, SIDE, Sample, TILE, TILE_BYTES, Tile, TileId};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, sync::Arc};
 
@@ -237,12 +237,67 @@ impl Raster {
             } => {
                 // The original tiles stay shared, including when source and destination overlap.
                 let mut source = drawing.clone();
-                source.unpack_tiles();
+                if !tile_aligned(from, to, turns) {
+                    source.unpack_tiles();
+                }
                 if !copy {
                     drawing.clear(from, dirty);
                 }
                 drawing.blit(&source, from, to, turns, dirty);
             }
+        }
+    }
+}
+
+fn tile_aligned(from: Rect, to: Rect, turns: u8) -> bool {
+    let size = if turns % 2 == 0 {
+        (from.w, from.h)
+    } else {
+        (from.h, from.w)
+    };
+    turns < 4
+        && size == (to.w, to.h)
+        && [from.x, from.y, from.w, from.h, to.x, to.y]
+            .iter()
+            .all(|v| v % TILE == 0)
+}
+
+fn rotate(x: u32, y: u32, width: u32, height: u32, turns: u8) -> (u32, u32) {
+    match turns {
+        0 => (x, y),
+        1 => (height - 1 - y, x),
+        2 => (width - 1 - x, height - 1 - y),
+        _ => (y, width - 1 - x),
+    }
+}
+
+// Adjacent coordinates of a filled layer can all point at one Arc.
+// Rotate each distinct source once, preserving sharing for opaque output.
+fn rotated_tile(tile: &Arc<Tile>, turns: u8) -> Option<(Arc<Tile>, bool)> {
+    let bytes = tile.pixels();
+    if bytes.chunks_exact(4).all(|p| p[3] == 0) {
+        return None;
+    }
+    let opaque = bytes.chunks_exact(4).all(|p| p[3] == 255);
+    if turns == 0 || bytes.chunks_exact(4).all(|p| p == &bytes[..4]) {
+        return Some((tile.clone(), opaque));
+    }
+    let mut output = vec![0; TILE_BYTES];
+    for (i, src) in bytes.chunks_exact(4).enumerate() {
+        let (x, y) = rotate(i as u32 % TILE, i as u32 / TILE, TILE, TILE, turns);
+        let at = ((y * TILE + x) * 4) as usize;
+        output[at..at + 4].copy_from_slice(src);
+    }
+    Some((Arc::new(Tile::Pixels(output)), opaque))
+}
+
+fn over(dst: &mut [u8], pixel: &[u8]) {
+    if pixel[3] == 255 {
+        dst.copy_from_slice(pixel);
+    } else if pixel[3] != 0 {
+        let inverse = 255 - pixel[3] as u16;
+        for (d, &s) in dst.iter_mut().zip(pixel) {
+            *d = s + ((*d as u16 * inverse + 127) / 255) as u8;
         }
     }
 }
@@ -256,6 +311,49 @@ impl Drawing {
         turns: u8,
         dirty: &mut BTreeSet<TileId>,
     ) {
+        if tile_aligned(from, to, turns) {
+            let mut transformed = std::collections::HashMap::new();
+            for (x, y) in from.tiles() {
+                let Some(tile) = source.tiles.get(&(x, y)) else {
+                    continue;
+                };
+                let (dx, dy) = rotate(
+                    x - from.x / TILE,
+                    y - from.y / TILE,
+                    from.w / TILE,
+                    from.h / TILE,
+                    turns,
+                );
+                let id = (to.x / TILE + dx, to.y / TILE + dy);
+                if self.clip.as_ref().is_some_and(|clip| !clip.contains(&id)) {
+                    continue;
+                }
+                let Some((src, opaque)) = transformed
+                    .entry(Arc::as_ptr(tile))
+                    .or_insert_with(|| rotated_tile(tile, turns))
+                else {
+                    continue;
+                };
+                if *opaque {
+                    if self
+                        .tiles
+                        .get(&id)
+                        .is_some_and(|current| Arc::ptr_eq(current, src))
+                    {
+                        continue;
+                    }
+                    self.tiles.insert(id, src.clone());
+                } else {
+                    let target = self.tile_mut(id);
+                    for (dst, pixel) in target.chunks_exact_mut(4).zip(src.pixels().chunks_exact(4))
+                    {
+                        over(dst, pixel);
+                    }
+                }
+                dirty.insert(id);
+            }
+            return;
+        }
         // Precompute nearest-neighbor coordinates per axis. Cache the source
         // tile across pixels, including vertical runs for quarter turns.
         let axis = |length: u32, start: u32, span: u32, reverse: bool| -> Vec<u32> {
@@ -315,14 +413,7 @@ impl Drawing {
                     let tile = output.as_mut().unwrap();
                     let offset = start + (pos - col) as usize * 4;
                     let dst = &mut tile[offset..offset + 4];
-                    if pixel[3] == 255 {
-                        dst.copy_from_slice(pixel);
-                    } else {
-                        let inverse = 255 - pixel[3] as u16;
-                        for (d, &s) in dst.iter_mut().zip(pixel) {
-                            *d = s + ((*d as u16 * inverse + 127) / 255) as u8;
-                        }
-                    }
+                    over(dst, pixel);
                 }
                 col = end;
             }
@@ -382,6 +473,16 @@ impl Drawing {
     }
 
     fn clear(&mut self, rect: Rect, dirty: &mut BTreeSet<TileId>) {
+        if tile_aligned(rect, rect, 0) {
+            for id in rect.tiles() {
+                if self.clip.as_ref().is_none_or(|clip| clip.contains(&id))
+                    && self.tiles.remove(&id).is_some()
+                {
+                    dirty.insert(id);
+                }
+            }
+            return;
+        }
         for y in rect.y..rect.y + rect.h {
             let mut x = rect.x;
             while x < rect.x + rect.w {
@@ -480,6 +581,62 @@ mod tests {
                     assert_eq!(rect.w, rect.h);
                 }
             }
+        }
+    }
+
+    #[test]
+    fn aligned_quarter_turns_match_the_general_blitter_and_respect_clip() {
+        let from = Rect {
+            x: 0,
+            y: 0,
+            w: 128,
+            h: 192,
+        };
+        let mut source = Drawing::default();
+        for id in from.tiles() {
+            let tile = source.tile_mut(id);
+            for (i, p) in tile.chunks_exact_mut(4).enumerate() {
+                let alpha = if id.0 == 0 { 255 } else { [0, 128, 255][i % 3] };
+                p.copy_from_slice(&[(i % 64) as u8, (i / 64) as u8, id.1 as u8, alpha]);
+            }
+        }
+        for turns in 0..4 {
+            let (w, h) = if turns % 2 == 0 {
+                (128, 192)
+            } else {
+                (192, 128)
+            };
+            let to = Rect {
+                x: 256,
+                y: 256,
+                w,
+                h,
+            };
+            let mut fast = Drawing::default();
+            let mut reference = Drawing::default();
+            let mut dirty = BTreeSet::new();
+            for target in [&mut fast, &mut reference] {
+                target.fill(0, 0, [20, 90, 150, 255], &mut dirty);
+            }
+            // A one-pixel shift forces the generic, unaligned blitter.
+            reference.blit(&source, from, Rect { x: 257, ..to }, turns, &mut dirty);
+            fast.clip = Some(to.tiles().filter(|&id| id != (4, 4)).collect());
+            dirty.clear();
+            fast.blit(&source, from, to, turns, &mut dirty);
+            assert_eq!(dirty, fast.clip.clone().unwrap());
+            for y in to.y..to.y + h {
+                for x in to.x..to.x + w {
+                    let expected = if address(x, y).0 == (4, 4) {
+                        [20, 90, 150, 255]
+                    } else {
+                        reference.pixel(x + 1, y)
+                    };
+                    assert_eq!(fast.pixel(x, y), expected);
+                }
+            }
+            fast.clear(to, &mut dirty);
+            assert_eq!(fast.pixel(256, 256), [20, 90, 150, 255]);
+            assert_eq!(fast.pixel(320, 256), [0; 4]);
         }
     }
 
