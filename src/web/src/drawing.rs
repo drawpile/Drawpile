@@ -489,12 +489,23 @@ fn round_component(value: f32) -> u8 {
     if value < 0.5 { 0 } else { (value + 0.5) as u8 }
 }
 
+fn pressure_diameter(diameter: f32, pressure: f32) -> f32 {
+    let lower = (pressure * 4.).floor() * 0.25;
+    let size = lower * lower + (pressure - lower) * (2. * lower + 0.25);
+    diameter * size
+}
+
+#[cfg(any(test, target_arch = "wasm32", all(windows, feature = "desktop")))]
+impl Brush {
+    pub(crate) fn tip_size(self, point: Sample) -> f32 {
+        pressure_diameter(self.diameter, point.pressure.clamp(0., 1.)).max(1.)
+    }
+}
+
 impl Stamp {
     fn new(diameter: f32, mut point: Sample) -> Self {
         point.pressure = point.pressure.clamp(0., 1.);
-        let lower = (point.pressure * 4.).floor() * 0.25;
-        let size = lower * lower + (point.pressure - lower) * (2. * lower + 0.25);
-        let diameter = diameter * size;
+        let diameter = pressure_diameter(diameter, point.pressure);
         let radius = (diameter / 2.).max(0.5);
         // Pixel centers outside this support have zero coverage.
         // Small dabs use a bilinear footprint with a full pixel of support.

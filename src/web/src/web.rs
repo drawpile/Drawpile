@@ -5,6 +5,7 @@ mod cache;
 mod desktop;
 #[cfg(windows)]
 pub use desktop::start_desktop;
+mod brush;
 mod bucket;
 mod editor;
 mod export;
@@ -45,6 +46,7 @@ struct Board {
     session: Replica,
     connection: Option<Connection>,
     brush: Brush,
+    pen: crate::stabilizer::Input,
     gradient: gradient::Settings,
     export: ExportOptions,
     pointer: Option<i32>,
@@ -211,10 +213,11 @@ impl Board {
         true
     }
 
-    fn sample(&mut self, event: &PointerEvent, bounds: Bounds<Pixels>) {
+    fn sample(&mut self, event: &PointerEvent, bounds: Bounds<Pixels>) -> bool {
         let scale = SIDE as f32 / f32::from(bounds.size.width);
-        let x = (event.client_x() as f32 - f32::from(bounds.origin.x)) * scale;
-        let y = (event.client_y() as f32 - f32::from(bounds.origin.y)) * scale;
+        let (x, y) = brush::position(event);
+        let x = (x - f32::from(bounds.origin.x)) * scale;
+        let y = (y - f32::from(bounds.origin.y)) * scale;
         let sample = Sample {
             x: x.clamp(0., SIDE as f32),
             y: y.clamp(0., SIDE as f32),
@@ -226,10 +229,17 @@ impl Board {
         };
         let mut brush = self.brush;
         brush.erase |= event.buttons() & 32 != 0;
+        let Some(sample) = self
+            .pen
+            .push(self.active, brush, sample, event.time_stamp())
+        else {
+            return false;
+        };
         self.session.enqueue(
             Command::LayerPoint(self.active, brush, sample),
             &mut self.dirty,
         );
+        true
     }
 
     fn pointer(&mut self, event: PointerEvent, window: &Window, cx: &mut Context<Self>) {
@@ -264,6 +274,13 @@ impl Board {
                 return;
             }
             self.pointer = Some(event.pointer_id());
+            #[cfg(target_arch = "wasm32")]
+            if let Some(canvas) = event
+                .target()
+                .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+            {
+                let _ = canvas.set_pointer_capture(event.pointer_id());
+            }
         }
         if self.pointer != Some(event.pointer_id()) {
             return;
@@ -278,26 +295,35 @@ impl Board {
             || event.buttons() == 0
         {
             self.pointer = None;
+            self.pen.end(kind == "pointerup", |layer, brush, point| {
+                self.session
+                    .enqueue(Command::LayerPoint(layer, brush, point), &mut self.dirty);
+            });
             self.session.enqueue(Command::End, &mut self.dirty);
             self.flush(cx);
             cx.notify();
             return;
         }
         #[cfg(windows)]
-        self.sample(&event, bounds);
+        let changed = self.sample(&event, bounds);
         #[cfg(target_arch = "wasm32")]
-        {
+        let changed = {
             let samples = (kind == "pointermove"
                 && event.pointer_type() == "pen"
                 && js_sys::Reflect::has(&event, &"getCoalescedEvents".into()).unwrap_or(false))
             .then(|| event.get_coalesced_events());
             if let Some(samples) = samples.filter(|samples| samples.length() > 0) {
+                let mut changed = false;
                 for sample in samples.iter() {
-                    self.sample(sample.unchecked_ref(), bounds);
+                    changed |= self.sample(sample.unchecked_ref(), bounds);
                 }
+                changed
             } else {
-                self.sample(&event, bounds);
+                self.sample(&event, bounds)
             }
+        };
+        if !changed {
+            return;
         }
         if kind == "pointerdown" {
             self.flush(cx);
@@ -500,6 +526,7 @@ impl Render for Board {
             .child(surface)
             .child(self.selection_overlay(bounds))
             .child(self.gradient_handles(bounds))
+            .children(self.pen_tip(bounds))
             .child(self.rail(window, cx))
             .child(self.editor(window, cx))
             .child(self.layer_panel(window, cx))

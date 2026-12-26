@@ -533,6 +533,9 @@ impl Board {
             }
             panel = panel.child(sizes);
         }
+        if self.view.tool == Tool::Draw {
+            panel = panel.child(self.pen_controls(cx));
+        }
         if self.view.tool == Tool::Gradient {
             panel = panel.child(self.gradient_controls(cx));
         }

@@ -9,6 +9,8 @@ pub mod raster;
 #[cfg(any(test, target_arch = "wasm32", all(windows, feature = "desktop")))]
 mod resample;
 pub mod session;
+#[cfg(any(test, target_arch = "wasm32", all(windows, feature = "desktop")))]
+mod stabilizer;
 #[cfg(any(target_arch = "wasm32", all(windows, feature = "desktop")))]
 mod web;
 #[cfg(all(windows, feature = "desktop"))]

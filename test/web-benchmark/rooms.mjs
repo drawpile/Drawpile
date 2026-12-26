@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { draw } from "./stroke.mjs";
+import { exercisePen } from "./pen.mjs";
 import { resolve } from "node:path";
 
 const dir = fileURLToPath(new URL("../../src/web/", import.meta.url));
@@ -713,7 +714,9 @@ try {
   assert.match(room, /[?]room=/);
   const second = await open(room);
   await waitFor(() => ready(first) && ready(second), "room handshake");
-  if (process.argv.includes("--realtime")) {
+  if (process.argv.includes("--pen") || process.argv.includes("--pen-traffic")) {
+    await exercisePen(first, second, waitFor, sameCanvas, database, process.argv.includes("--pen-traffic"));
+  } else if (process.argv.includes("--realtime")) {
     await realtime(first, second);
   } else {
     await exerciseRooms(url, room, first, second);

@@ -35,6 +35,19 @@ pub(super) struct PointerEvent {
 }
 
 impl PointerEvent {
+    pub(super) fn precise_position(&self) -> (f32, f32) {
+        (self.position.x.into(), self.position.y.into())
+    }
+
+    pub(super) fn time_stamp(&self) -> f64 {
+        static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+        START
+            .get_or_init(std::time::Instant::now)
+            .elapsed()
+            .as_secs_f64()
+            * 1000.
+    }
+
     pub(super) fn client_x(&self) -> i32 {
         f32::from(self.position.x).round() as i32
     }
@@ -523,10 +536,27 @@ pub fn start_desktop() {
                                     assert_eq!(b.session.drawing.color(1048, 1024), [255; 3]);
                                     b.edit(true, cx);
                                     assert_eq!(b.session.drawing.color(1048, 1024), shade);
+                                    assert!(b.shortcut("b", false, false, cx));
+                                    b.pen.settings.mode = crate::stabilizer::Mode::Average;
+                                    b.brush.diameter = 12.;
+                                    b.brush.color = [30, 40, 50];
+                                    let end = center + point(px(120.),px(0.));
+                                    for (kind,position) in [
+                                        ("pointerdown", center + point(px(80.),px(0.))),
+                                        ("pointermove", end), ("pointerup", end),
+                                    ] {
+                                        b.pointer(PointerEvent {
+                                            kind, position, button: Some(MouseButton::Left), shift:false,
+                                        },window,cx);
+                                    }
+                                    let x = 1024 + (120. * SIDE as f32 / f32::from(b.view.bounds(window).size.width)) as u32;
+                                    assert_eq!(b.session.drawing.color(x,1024),b.brush.color);
+                                    b.edit(false,cx);
+                                    assert_eq!(b.session.drawing.color(x,1024),[255;3]);
                                 });
                                 success.set(true);
                                 eprintln!(
-                                    "GPUI stroke, tile upload, gradient, undo and redo passed"
+                                    "GPUI stroke, smoothing, tile upload, gradient, undo and redo passed"
                                 );
                                 window.remove_window();
                             });
