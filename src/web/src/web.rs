@@ -142,6 +142,7 @@ impl Board {
                 self.view.reset_zoom();
                 cx.notify();
             }
+            (true, "a" | "d") if !shift => self.select_canvas(key == "a", cx),
             (true, "c" | "x") => self.copy_selection(key == "x", cx),
             (true, "v") => self.paste_selection(cx),
             (true, "z" | "y") => self.edit(key == "y" || shift, cx),
@@ -171,6 +172,7 @@ impl Board {
                     cx,
                 );
             }
+            (false, _) => return self.nudge_selection(key, shift, cx),
             _ => return false,
         }
         true

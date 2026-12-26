@@ -467,6 +467,33 @@ async function exerciseRooms(url, room, first, second) {
   }
   await shapePage.screenshot({ path: "results/constrained.png" });
   const beforeFlip = await pixels(shapeObserver.page);
+  await shapePage.keyboard.press("Control+a");
+  await shapePage.keyboard.press("Control+c");
+  await waitFor(() => hasCommand(cmd => cmd.Copy?.[1]?.w === 2048 && cmd.Copy[1].h === 2048), "select all");
+  const afterCopy = shapeClient.sent.length;
+  await shapePage.keyboard.press("ArrowRight");
+  await shapePage.keyboard.press("Control+d");
+  await shapePage.keyboard.press("Delete");
+  await shapePage.mouse.move(231, 119);
+  await shapePage.mouse.down();
+  await shapePage.mouse.move(580, 271);
+  await shapePage.mouse.up();
+  assert.equal(shapeClient.sent.length, afterCopy, "clamped nudge and deselect must be local");
+  for (const [key, dx, dy] of [["Shift+ArrowRight", 10, 0], ["ArrowDown", 0, 1]]) {
+    await shapePage.keyboard.press(key);
+    await waitFor(() => hasCommand(cmd => {
+      const op = cmd.Raster?.[1]?.Transform;
+      return op && !op.copy && op.to.x - op.from.x === dx && op.to.y - op.from.y === dy;
+    }), "nudge " + key);
+  }
+  await shapePage.keyboard.press("Escape");
+  await waitFor(async () => !matches(beforeFlip, await pixels(shapeObserver.page)), "nudge pixels");
+  await sameCanvas(shapeClient, shapeObserver, "nudge");
+  await shapePage.keyboard.press("Control+z");
+  await shapePage.keyboard.press("Control+z");
+  await waitFor(async () => matches(beforeFlip, await pixels(shapeObserver.page)), "undo nudge");
+  await sameCanvas(shapeClient, shapeObserver, "undo nudge");
+  console.log("Full selection, deselection, constrained keyboard moves and remote undo passed");
   for (const key of ["h", "v"]) {
     await shapePage.keyboard.press("s");
     await shapePage.mouse.move(231, 119);
@@ -492,6 +519,9 @@ async function exerciseRooms(url, room, first, second) {
   await shapePage.mouse.click(1080, 173);
   await waitFor(() => hasCommand(cmd => cmd.ChangeLayer?.[1]?.Lock === true), "lock");
   const sentCount = shapeClient.sent.length;
+  for (const key of ["Control+a", "h", "Control+x", "Delete", "Control+v", "Escape"]) {
+    await shapePage.keyboard.press(key);
+  }
   await line(shapePage, 680);
   assert.equal(shapeClient.sent.length, sentCount, "locked layer should reject edits");
   await shapePage.mouse.click(1080, 173);

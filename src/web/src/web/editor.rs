@@ -201,18 +201,7 @@ impl Board {
                 );
                 self.view.selection = Some(if cancel { source } else { target });
                 if done && !cancel && target != source {
-                    self.action(
-                        Command::Raster(
-                            self.active,
-                            Raster::Transform {
-                                from: source,
-                                to: target,
-                                turns: 0,
-                                copy: false,
-                            },
-                        ),
-                        cx,
-                    );
+                    self.apply_transform(source, target, false, false, cx);
                 }
             }
         }
@@ -223,9 +212,60 @@ impl Board {
         cx.notify();
     }
 
+    pub(super) fn select_canvas(&mut self, all: bool, cx: &mut Context<Self>) {
+        if self.pointer.is_some() {
+            return;
+        }
+        if all {
+            self.view.tool = Tool::Select;
+        }
+        self.view.selection = all.then_some(Rect {
+            x: 0,
+            y: 0,
+            w: SIDE,
+            h: SIDE,
+        });
+        cx.notify();
+    }
+
+    fn can_edit_selection(&self) -> bool {
+        #[cfg(windows)]
+        if self.connection.is_some() && self.status() != "Connected" {
+            return false;
+        }
+        self.pointer.is_none()
+            && self
+                .session
+                .drawing
+                .layer(self.active)
+                .is_some_and(|layer| self.owns_layer(layer) && layer.visible && !layer.locked)
+    }
+
+    pub(super) fn nudge_selection(
+        &mut self,
+        key: &str,
+        shift: bool,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(from) = self.view.selection else {
+            return false;
+        };
+        let step = if shift { 10 } else { 1 };
+        let to = match key {
+            "arrowup" | "up" => from.translate(0, -step),
+            "arrowdown" | "down" => from.translate(0, step),
+            "arrowleft" | "left" => from.translate(-step, 0),
+            "arrowright" | "right" => from.translate(step, 0),
+            _ => return false,
+        };
+        if to != from && self.can_edit_selection() {
+            self.apply_transform(from, to, false, false, cx);
+        }
+        true
+    }
+
     pub(super) fn flip_selection(&mut self, vertical: bool, cx: &mut Context<Self>) {
-        if self.pointer.is_none()
-            && self.owns(self.active)
+        if self.can_edit_selection()
             && let Some(rect) = self.view.selection
         {
             self.action(
@@ -236,7 +276,7 @@ impl Board {
     }
 
     fn transform(&mut self, factor: f32, rotate: bool, copy: bool, cx: &mut Context<Self>) {
-        let Some(from) = self.view.selection else {
+        let Some(from) = self.view.selection.filter(|_| self.can_edit_selection()) else {
             return;
         };
         let (width, height) = if rotate {
@@ -260,6 +300,17 @@ impl Board {
             };
             to = to.translate(dx, dx);
         }
+        self.apply_transform(from, to, rotate, copy, cx);
+    }
+
+    fn apply_transform(
+        &mut self,
+        from: Rect,
+        to: Rect,
+        rotate: bool,
+        copy: bool,
+        cx: &mut Context<Self>,
+    ) {
         self.action(
             Command::Raster(
                 self.active,
@@ -276,13 +327,15 @@ impl Board {
     }
 
     pub fn delete_selection(&mut self, cx: &mut Context<Self>) {
-        if let Some(rect) = self.view.selection.take() {
+        if self.can_edit_selection()
+            && let Some(rect) = self.view.selection.take()
+        {
             self.action(Command::Raster(self.active, Raster::Delete(rect)), cx);
         }
     }
 
     pub fn copy_selection(&mut self, cut: bool, cx: &mut Context<Self>) {
-        if self.pointer.is_some() {
+        if self.pointer.is_some() || (cut && !self.can_edit_selection()) {
             return;
         }
         if let Some(rect) = self.view.selection {
@@ -298,7 +351,7 @@ impl Board {
     }
 
     pub fn paste_selection(&mut self, cx: &mut Context<Self>) {
-        if self.pointer.is_some() {
+        if !self.can_edit_selection() {
             return;
         }
         let Some(rect) = self.session.clipboard_rect() else {
@@ -460,6 +513,7 @@ impl Board {
         }
         let hint = match self.view.tool {
             Tool::Line => Some("Shift · Snap to 45°"),
+            Tool::Select if self.view.selection.is_some() => Some("Arrows · 1 px   Shift · 10 px"),
             Tool::Rectangle | Tool::Select => Some("Shift · Square"),
             Tool::Ellipse => Some("Shift · Circle"),
             Tool::Draw => Some("[  ]   Adjust size"),
@@ -474,6 +528,28 @@ impl Board {
                 div()
                     .text_color(rgb(0x9fc4ff))
                     .child(format!("{} × {} px", rect.w, rect.h)),
+            );
+        }
+        if self.view.tool == Tool::Select {
+            panel = panel.child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .justify_between()
+                    .flex_none()
+                    .child(
+                        button("Select all", false)
+                            .on_click(cx.listener(|b, _, _, cx| b.select_canvas(true, cx))),
+                    )
+                    .child(
+                        button("Deselect", false)
+                            .opacity(if self.view.selection.is_some() {
+                                1.
+                            } else {
+                                0.4
+                            })
+                            .on_click(cx.listener(|b, _, _, cx| b.select_canvas(false, cx))),
+                    ),
             );
         }
         if self.view.tool == Tool::Select && self.view.selection.is_none() {
