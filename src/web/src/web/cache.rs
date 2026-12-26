@@ -6,7 +6,7 @@ use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{Blob, Cache, Response};
 
-const CACHE: &str = "drawpile-checkpoint-v15";
+const CACHE: &str = "drawpile-checkpoint-v16";
 const ENTRY: &str = "/.drawpile/last-checkpoint";
 const MAX_AGE_MS: f64 = 15. * 60. * 1000.;
 

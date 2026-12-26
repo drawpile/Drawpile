@@ -10,7 +10,7 @@ use crate::{
 use lz4_flex::block;
 
 // Impossible as the little-endian uncompressed length of a legacy page.
-pub(super) const TAG: &[u8] = b"INK2";
+pub(super) const TAG: &[u8] = b"INK3";
 const PAGE: usize = MarkLog::PAGE_SIZE;
 const RUNS: usize = PAGE / 4;
 const HEADER: usize = 38; // flags/count, client, stroke, brush, prior sample
@@ -20,6 +20,29 @@ const CONTINUED: u16 = 1 << 14;
 
 fn bits(p: Sample) -> [u32; 3] {
     [p.x.to_bits(), p.y.to_bits(), p.pressure.to_bits()]
+}
+
+// For small brushes each dab advances by one pixel. Mirror the f32
+// additions in Drawing::draw (adding N at once can round differently).
+// Keep prediction work bounded on long jumps. The residual always carries
+// the exact original bits, including after a page or brush change.
+fn next_spacing(brush: Brush, previous: Option<Sample>, sample: Sample, mut spacing: f32) -> u32 {
+    if brush.diameter > 20. {
+        return 0;
+    }
+    let Some(from) = previous else {
+        return 1f32.to_bits();
+    };
+    let dx = sample.x - from.x;
+    let dy = sample.y - from.y;
+    let distance = (dx * dx + dy * dy).sqrt();
+    if distance > 16. {
+        return 0;
+    }
+    while spacing <= distance {
+        spacing += 1.;
+    }
+    (spacing - distance).to_bits()
 }
 
 fn valid(brush: Brush, sample: Sample, s: Segment) -> bool {
@@ -54,6 +77,7 @@ pub(super) fn pack(mut marks: &[Mark]) -> Option<Vec<u8>> {
             return None;
         }
         let mut tag = if initial.is_some() { CONTINUED } else { 0 };
+        let mut predicted = 0;
         while let Some((m, rest)) = marks.split_first() {
             if (client, stroke) != (m.client, m.stroke) {
                 break;
@@ -70,8 +94,10 @@ pub(super) fn pack(mut marks: &[Mark]) -> Option<Vec<u8>> {
                     }
                     let spacing = s.pen.map_or(0., |p| p.1);
                     let mut point = [0u8; POINT];
-                    bincode::serialize_into(&mut point[..], &(sample, spacing, s.first, s.last))
+                    let residual = spacing.to_bits() ^ predicted;
+                    bincode::serialize_into(&mut point[..], &(sample, residual, s.first, s.last))
                         .ok()?;
+                    predicted = next_spacing(brush, previous, sample, spacing);
                     predictor.transform::<false>(&mut point);
                     points.push(point);
                     previous = Some(sample);
@@ -136,11 +162,16 @@ pub(super) fn unpack(bytes: &[u8]) -> Option<Vec<Mark>> {
             return None;
         }
         let mut previous = (tag & CONTINUED != 0).then_some(seed);
+        let mut predicted = 0;
         for j in pos..pos + count {
             let mut point = row::<POINT>(points, j);
             predictor.transform::<true>(&mut point);
-            let (sample, spacing, first, last): (Sample, f32, (u8, u8), (u8, u8)) =
+            let (sample, residual, first, last): (Sample, u32, (u8, u8), (u8, u8)) =
                 bincode::deserialize(&point).ok()?;
+            let spacing = f32::from_bits(residual ^ predicted);
+            if previous.is_none() && residual != 0 {
+                return None;
+            }
             let segment = Segment {
                 pen: previous.map(|p| (p, spacing)),
                 first,
@@ -149,6 +180,7 @@ pub(super) fn unpack(bytes: &[u8]) -> Option<Vec<Mark>> {
             if !valid(brush, sample, segment) {
                 return None;
             }
+            predicted = next_spacing(brush, previous, sample, spacing);
             marks.push(Mark {
                 client,
                 stroke,
@@ -172,6 +204,92 @@ pub(super) fn unpack(bytes: &[u8]) -> Option<Vec<Mark>> {
 mod tests {
     use super::super::sealed_marks;
     use super::*;
+
+    #[test]
+    #[ignore = "measure encoded undo pages from the 128-writer sketch fixture"]
+    fn sketch_page_bytes() {
+        let mut total = 0;
+        for writer in 0..128u32 {
+            let mut drawing = crate::drawing::Drawing::default();
+            let client = 1 + u64::from(writer);
+            let brush = Brush {
+                diameter: (4 + writer % 8) as f32,
+                color: [71, 53, 17].map(|n| ((writer * n) % 255) as u8),
+                erase: false,
+            };
+            let mut marks = Vec::with_capacity(PAGE);
+            for i in 0..PAGE * 4 {
+                let line = i / 31;
+                let t = i % 31;
+                let kind = if t == 30 {
+                    drawing.end_stroke(client);
+                    MarkKind::End
+                } else {
+                    let phase = line as f64 * 0.73 + f64::from(writer);
+                    let sample = Sample {
+                        x: (f64::from(writer % 16 * 128 + 64)
+                            + 54. * (t as f64 / 11. + phase).sin())
+                            as f32,
+                        y: (f64::from(writer / 16 * 256 + 128)
+                            + 110. * (t as f64 / 19. - phase).cos())
+                            as f32,
+                        pressure: (0.4 + (t % 6) as f64 / 10.) as f32,
+                    };
+                    let mut s = Segment {
+                        pen: drawing.pen(client),
+                        first: (255, 255),
+                        last: (0, 0),
+                    };
+                    drawing.draw(client, brush, sample, |id| s.record(id));
+                    MarkKind::Point(brush, sample, s)
+                };
+                marks.push(Mark {
+                    client,
+                    stroke: 1 + line as u64,
+                    kind,
+                });
+                if marks.len() == PAGE {
+                    let bytes = pack(&marks).unwrap();
+                    total += bytes.len();
+                    let back = sealed_marks::decode(&bytes).unwrap();
+                    assert_eq!(
+                        bincode::serialize(&back).unwrap(),
+                        bincode::serialize(&marks).unwrap()
+                    );
+                    marks.clear();
+                }
+            }
+        }
+        println!("512 sketch pages, {total} bytes");
+    }
+
+    #[test]
+    fn predicts_the_dab_state_only_for_short_fine_brush_segments() {
+        let mut brush = Brush {
+            diameter: 20.,
+            ..Brush::default()
+        };
+        let start = Sample {
+            x: 1.,
+            y: 2.,
+            pressure: 0.1,
+        };
+        let mut drawing = crate::drawing::Drawing::default();
+        for delta in [0., 0.025, 1.75, 4., 0., 16., 2.25, 2.5, 8.5] {
+            let prior = drawing.pen(1);
+            let mut sample = prior.map_or(start, |p| p.0);
+            sample.x += delta;
+            sample.pressure = 1. - sample.pressure;
+            let predicted =
+                next_spacing(brush, prior.map(|p| p.0), sample, prior.map_or(0., |p| p.1));
+            drawing.draw(1, brush, sample, |_| {});
+            assert_eq!(predicted, drawing.pen(1).unwrap().1.to_bits());
+        }
+        let end = Sample { x: 18., ..start };
+        assert_eq!(next_spacing(brush, Some(start), end, 0.25), 0);
+        brush.diameter = 21.;
+        assert_eq!(next_spacing(brush, Some(start), start, 0.25), 0);
+    }
 
     #[test]
     fn legacy_pages_and_fragmented_strokes_keep_the_general_codec() {
