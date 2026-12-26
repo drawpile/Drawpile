@@ -50,12 +50,14 @@ impl ProjectPage {
         match self {
             Self::Columns(data) => (0, data),
             Self::Rows(data) => (1, data),
+            Self::Strokes(data) => (2, data),
         }
     }
 
     pub(super) fn decode(&self) -> Option<Vec<(u64, Command)>> {
         match self {
             Self::Columns(bytes) => crate::columns::unpack::<_, PAGE>(bytes),
+            Self::Strokes(bytes) => super::strokes::unpack(bytes),
             Self::Rows(bytes) => {
                 let (size, _) = lz4_flex::block::uncompressed_size(bytes).ok()?;
                 if size > 8 + 256 * PAGE {
@@ -244,6 +246,7 @@ impl<R: Read> ProjectReader<R> {
         let page = match tag[0] {
             0 => ProjectPage::Columns(data),
             1 => ProjectPage::Rows(data),
+            2 => ProjectPage::Strokes(data),
             _ => return None,
         };
         self.apply(&page.decode()?)?;

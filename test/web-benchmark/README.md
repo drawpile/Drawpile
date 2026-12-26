@@ -139,7 +139,7 @@ Remove-Item Env:DRAWPILE_REPLAY_SOURCE, Env:DRAWPILE_REPLAY_ROOM
 
 チェックポイント側では再度開いて途中で中止し、編集中の PNG が同じであることも確認します。進捗ボタンが操作できる長さの試験データを使ってください。
 
-保存済み DPR3 のみを再測定する場合は、`DRAWPILE_REPLAY_SOURCE` を設定せずに次を実行します。元の replay.json の PNG ハッシュと再度出力した PNG を照合し、再保存した DPR3 の全バイトも比較します。起動後に最初の requestAnimationFrame コールバックが来るまでの時間を firstFrameMs に分離し、そこからファイルを開いて描画が終わるまでのフレーム間隔を集計します。resaveMs は Save クリックからダウンロードイベントまでです。
+保存済み DPR3 のみを再測定する場合は、`DRAWPILE_REPLAY_SOURCE` を設定せずに次を実行します。元の replay.json の PNG ハッシュと再度出力した PNG を照合し、再保存した DPR3 の全バイトも比較します。起動後に最初の requestAnimationFrame コールバックが来るまでの時間を firstFrameMs、最初の5回の経過時間を startupFramesMs に分離し、そこからファイルを開いて描画が終わるまでのフレーム間隔を集計します。resaveMs は Save クリックからダウンロードイベントまでです。
 
 ```powershell
 $env:DRAWPILE_SERVER = "target/native/release/server.exe"

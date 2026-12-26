@@ -7,6 +7,7 @@ use std::collections::{BTreeSet, VecDeque};
 
 pub const MAX_COMMANDS: usize = 64;
 pub(crate) mod project;
+mod strokes;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum Command {
@@ -112,6 +113,7 @@ struct ProjectLog {
 }
 
 enum ProjectPage {
+    Strokes(Vec<u8>),
     Columns(Vec<u8>),
     Rows(Vec<u8>),
 }
@@ -122,6 +124,11 @@ impl ProjectLog {
     fn push(&mut self, entry: (u64, Command)) {
         self.tail.push(entry);
         if self.tail.len() == Self::PAGE {
+            if let Some(data) = strokes::pack(&self.tail) {
+                self.pages.push(ProjectPage::Strokes(data));
+                self.tail.clear();
+                return;
+            }
             self.pages.push(
                 match crate::columns::pack::<_, { Self::PAGE }>(&self.tail) {
                     Some(data) => ProjectPage::Columns(data),

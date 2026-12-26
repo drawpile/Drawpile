@@ -299,13 +299,18 @@ async function openProject(browser, url, path, png, mode) {
   await local.goto(url);
   await local.locator("#startup button").first().click();
   await local.waitForSelector("body[data-ready]");
-  const firstFrameMs = await local.evaluate(() => new Promise(resolve => {
+  const warmup = await local.evaluate(() => new Promise(resolve => {
     const start = performance.now();
     window.openGaps = [];
+    const startup = [];
     let last;
     requestAnimationFrame(function frame(now) {
-      if (last === undefined) resolve(performance.now() - start);
-      else window.openGaps.push(now - last);
+      if (startup.length < 5) {
+        startup.push(performance.now() - start);
+        if (startup.length === 5) resolve({ firstFrameMs: startup[0], startupFramesMs: startup });
+      } else {
+        window.openGaps.push(now - last);
+      }
       last = now;
       requestAnimationFrame(frame);
     });
@@ -342,7 +347,7 @@ async function openProject(browser, url, path, png, mode) {
     assert.deepEqual(issues, []);
   }
   await local.close();
-  return { bytes: data.length, firstFrameMs, openMs, openWasm, frameGapMs, maxGapMs: frameGapMs.max,
+  return { bytes: data.length, ...warmup, openMs, openWasm, frameGapMs, maxGapMs: frameGapMs.max,
     frames: gaps.length, stalls: gaps.filter(ms => ms >= 50).length, resaveMs, resaveWasm };
 }
 
