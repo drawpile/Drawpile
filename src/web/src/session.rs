@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, VecDeque};
 
 pub const MAX_COMMANDS: usize = 64;
-mod project;
+pub(crate) mod project;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum Command {

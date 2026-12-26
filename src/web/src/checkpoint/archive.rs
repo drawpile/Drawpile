@@ -114,46 +114,45 @@ impl Archive {
     }
 
     pub(crate) fn write<S: serde::ser::SerializeSeq>(&self, seq: &mut S) -> Result<(), S::Error> {
-        self.visit(|batch| {
-            for command in batch.commands {
-                seq.serialize_element(&(batch.client, command))?;
+        use serde::ser::Error;
+        let mut bytes = self.compressed.as_slice();
+        let mut remaining = self.count;
+        while !bytes.is_empty() {
+            let batches = Self::read_page(&mut bytes, &mut remaining)
+                .ok_or_else(|| S::Error::custom("invalid archive page"))?;
+            for batch in batches {
+                for command in batch.commands {
+                    seq.serialize_element(&(batch.client, command))?;
+                }
             }
-            Ok(())
-        })
-    }
-
-    pub(crate) fn visit<E: serde::ser::Error>(
-        &self,
-        mut accept: impl FnMut(crate::session::Batch) -> Result<(), E>,
-    ) -> Result<(), E> {
-        let mut remaining = self.compressed.as_slice();
-        let mut count = self.count;
-        let mut batch = Vec::new();
-        while !remaining.is_empty() {
-            let (block, next) = page(remaining).ok_or_else(|| E::custom("missing archive page"))?;
-            let raw = lz4_flex::block::decompress_size_prepended(block).map_err(E::custom)?;
-            let mut reader =
-                PageReader::new(&raw).ok_or_else(|| E::custom("invalid archive page"))?;
-            while !reader.headers.is_empty() {
-                count = count
-                    .checked_sub(1)
-                    .ok_or_else(|| E::custom("extra archived batch"))?;
-                reader
-                    .read(&mut batch)
-                    .ok_or_else(|| E::custom("truncated archived batch"))?;
-                let entry = wire::decode_batch(&batch)
-                    .ok_or_else(|| E::custom("invalid archived batch"))?;
-                accept(entry)?;
-            }
-            if reader.index != reader.width {
-                return Err(E::custom("unexpected archived samples"));
-            }
-            remaining = next;
         }
-        if count != 0 {
-            return Err(E::custom("incomplete archive"));
+        if remaining != 0 {
+            return Err(S::Error::custom("incomplete archive"));
         }
         Ok(())
+    }
+
+    // The enclosing Archive::parse checks every decompressed size in advance.
+    pub(crate) fn read_page(
+        input: &mut &[u8],
+        remaining: &mut usize,
+    ) -> Option<Vec<crate::session::Batch>> {
+        let (block, next) = page(input)?;
+        let (size, _) = lz4_flex::block::uncompressed_size(block).ok()?;
+        if size > PAGE + 4 {
+            return None;
+        }
+        let raw = lz4_flex::block::decompress_size_prepended(block).ok()?;
+        let mut reader = PageReader::new(&raw)?;
+        let mut buf = Vec::new();
+        let mut batches = Vec::new();
+        while !reader.headers.is_empty() {
+            *remaining = remaining.checked_sub(1)?;
+            reader.read(&mut buf)?;
+            batches.push(wire::decode_batch(&buf)?);
+        }
+        *input = next;
+        (reader.index == reader.width).then_some(batches)
     }
 }
 

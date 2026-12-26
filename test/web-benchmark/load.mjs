@@ -300,17 +300,12 @@ async function projectRoundTrip(browser, url, page, png, mode) {
       last = now;
       requestAnimationFrame(frame);
     });
-    const read = File.prototype.arrayBuffer;
-    File.prototype.arrayBuffer = function () {
-      return read.call(this).then(buffer => {
-        window.projectRead = true;
-        return buffer;
-      });
-    };
+    new MutationObserver(() => { window.loadStarted = true; })
+      .observe(document.body, { attributes: true, attributeFilter: ["data-loading"] });
   });
   const begin = performance.now();
   await local.locator("#project-file").setInputFiles(path);
-  await local.waitForFunction(() => window.projectRead && !document.body.hasAttribute("data-loading"));
+  await local.waitForFunction(() => window.loadStarted && !document.body.hasAttribute("data-loading"));
   await local.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await local.waitForFunction(() => !document.body.hasAttribute("data-painting"));
   const openMs = performance.now() - begin;
@@ -320,6 +315,15 @@ async function projectRoundTrip(browser, url, page, png, mode) {
   assert.deepEqual(issues, []);
   const actual = createHash("sha256").update(await exportPng({page: local, localMode: true})).digest("hex");
   assert.equal(actual, png, "project must restore every room pixel");
+  if (mode === "checkpoint") {
+    await local.locator("#project-file").setInputFiles(path);
+    await local.locator("#load-status").filter({ hasText: "%" }).waitFor({ state: "visible" });
+    await local.locator("#cancel-load").click();
+    await local.waitForFunction(() => !document.body.hasAttribute("data-loading"));
+    const kept = createHash("sha256").update(await exportPng({page: local, localMode: true})).digest("hex");
+    assert.equal(kept, png, "cancel must leave the current project untouched");
+    assert.deepEqual(issues, []);
+  }
   await local.close();
   return { bytes: data.length, saveMs, saveWasm, openMs, ...open };
 }

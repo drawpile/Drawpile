@@ -248,18 +248,21 @@ impl Board {
             let board = board.clone();
             wasm_bindgen_futures::spawn_local(async move {
                 let window = web_sys::window().unwrap();
-                let project = if file.size() <= 64. * 1024. * 1024. {
-                    wasm_bindgen_futures::JsFuture::from(file.array_buffer())
-                        .await
-                        .ok()
-                        .and_then(|buffer| {
-                            crate::session::Replica::from_file(
-                                &js_sys::Uint8Array::new(&buffer).to_vec(),
-                            )
-                        })
-                } else {
-                    None
-                };
+                let document = window.document().unwrap();
+                let body = document.body().unwrap();
+                if body.has_attribute("data-loading") {
+                    return;
+                }
+                let _ = body.set_attribute("data-loading", "");
+                let status = document.get_element_by_id("load-status").unwrap();
+                status.set_text_content(Some("Opening…"));
+                let cancelled = || body.get_attribute("data-loading").as_deref() == Some("cancel");
+                let project = read_project(file, &status, &cancelled).await;
+                let stopped = cancelled();
+                let _ = body.remove_attribute("data-loading");
+                if stopped {
+                    return;
+                }
                 let Some(project) = project else {
                     let _ = window.alert_with_message(
                         "Open a DPR project or a still PNG up to 2048 × 2048 (64 MiB limit).",
@@ -309,6 +312,68 @@ impl Board {
                 .alert_with_message("Project export failed");
         }
     }
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn read_project(
+    file: web_sys::File,
+    status: &web_sys::Element,
+    cancelled: &impl Fn() -> bool,
+) -> Option<crate::session::Replica> {
+    use wasm_bindgen_futures::JsFuture;
+    #[wasm_bindgen]
+    extern "C" {
+        #[wasm_bindgen(js_namespace = window, js_name = drawpileYield)]
+        fn yield_to_browser() -> js_sys::Promise;
+    }
+    if file.size() > 64. * 1024. * 1024. {
+        return None;
+    }
+    let buffer = JsFuture::from(file.array_buffer()).await.ok()?;
+    if cancelled() {
+        return None;
+    }
+    let src = js_sys::Uint8Array::new(&buffer);
+    if src.subarray(0, 4).to_vec() != b"DPR3" {
+        return crate::session::Replica::from_file(&src.to_vec());
+    }
+    let clock = web_sys::window()?.performance()?;
+    let mut deadline = clock.now() + 7.;
+    let mut bytes = Vec::with_capacity(src.length() as usize);
+    let mut crc = crc32fast::Hasher::new();
+    let end = src.length() - 4;
+    for start in (0..end).step_by(1024 * 1024) {
+        let chunk = src.subarray(start, end.min(start + 1024 * 1024)).to_vec();
+        crc.update(&chunk);
+        bytes.extend_from_slice(&chunk);
+        if clock.now() >= deadline {
+            JsFuture::from(yield_to_browser()).await.ok()?;
+            if cancelled() {
+                return None;
+            }
+            deadline = clock.now() + 7.;
+        }
+    }
+    bytes.extend(src.subarray(end, src.length()).to_vec());
+    let mut reader = crate::session::project::ProjectReader::checked(&bytes, crc.finalize())?;
+    let mut last = None;
+    while reader.advance()? {
+        if clock.now() < deadline {
+            continue;
+        }
+        let progress =
+            100 - (100u64 * reader.remaining_bytes() as u64).div_ceil(bytes.len() as u64);
+        if last != Some(progress) {
+            status.set_text_content(Some(&format!("Opening… {progress}%")));
+            last = Some(progress);
+        }
+        JsFuture::from(yield_to_browser()).await.ok()?;
+        if cancelled() {
+            return None;
+        }
+        deadline = clock.now() + 7.;
+    }
+    reader.finish()
 }
 
 #[cfg(target_arch = "wasm32")]

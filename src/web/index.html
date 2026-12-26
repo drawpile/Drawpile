@@ -11,11 +11,25 @@
     button { font: inherit; padding: 12px 32px; border: 0; border-radius: 6px; cursor: pointer; }
     #new-room { background: #465568; color: white; }
     canvas { touch-action: none; }
+    #load-progress { display: none; position: fixed; z-index: 2; bottom: 20px; left: 50%; transform: translateX(-50%); padding: 8px 14px; background: #24272e; border: 1px solid #465568; border-radius: 8px; font: 14px system-ui; align-items: center; gap: 12px; }
+    body[data-loading] #load-progress { display: flex; }
+    #load-progress button { color: white; background: #394455; padding: 5px 10px; }
   </style>
 </head>
 <body>
+  <div id="load-progress" role="status"><span id="load-status">Opening…</span><button id="cancel-load">Cancel</button></div>
   <div id="startup"><button>Start</button><button id="new-room">New room</button></div>
   <script type="module">
+    // Queue a regular task. A chain of boosted scheduler.yield continuations
+    // can starve the cancel button and other normal-priority work in Chrome.
+    const tasks = new MessageChannel();
+    const pending = [];
+    tasks.port1.onmessage = () => pending.shift()();
+    window.drawpileYield = () => new Promise(resolve => {
+      pending.push(resolve);
+      tasks.port2.postMessage(null);
+    });
+    document.querySelector("#cancel-load").onclick = () => { document.body.dataset.loading = "cancel"; };
     const startup = document.querySelector("#startup");
     const startButton = startup.querySelector("button");
     const newRoom = document.querySelector("#new-room");

@@ -122,16 +122,40 @@ impl Replica {
     }
 
     pub(super) fn from_paged_project(bytes: &[u8]) -> Option<Self> {
+        let mut reader = ProjectReader::new(bytes)?;
+        while reader.advance()? {}
+        reader.finish()
+    }
+}
+
+// Browser callers yield between steps. Native callers run the same decoder
+// to completion on the background executor. Only finish() exposes a drawing.
+pub(crate) struct ProjectReader<'a> {
+    local: Replica,
+    dirty: BTreeSet<crate::drawing::TileId>,
+    archive: &'a [u8],
+    batches: usize,
+    current: std::vec::IntoIter<super::Batch>,
+    input: &'a [u8],
+    pages: usize,
+}
+
+impl<'a> ProjectReader<'a> {
+    pub(crate) fn new(bytes: &'a [u8]) -> Option<Self> {
         if bytes.len() > MAX_BYTES {
             return None;
         }
+        Self::checked(bytes, crc32fast::hash(bytes.split_last_chunk::<4>()?.0))
+    }
+
+    pub(crate) fn checked(bytes: &'a [u8], checksum: u32) -> Option<Self> {
         let (payload, crc) = bytes.split_last_chunk::<4>()?;
-        if crc32fast::hash(payload) != u32::from_le_bytes(*crc) {
+        if bytes.len() > MAX_BYTES || checksum != u32::from_le_bytes(*crc) {
             return None;
         }
         let mut input = payload.strip_prefix(b"DPR3")?;
         let png = take_block(&mut input)?;
-        let mut local = Self::default();
+        let mut local = Replica::default();
         if !png.is_empty() {
             let (drawing, source) = Document::import_png(png)?;
             local.local_png = Some(source);
@@ -139,51 +163,92 @@ impl Replica {
         }
         let batches = take_u32(&mut input)?;
         let archive = take_block(&mut input)?;
-        let mut dirty = BTreeSet::new();
         if batches != 0 || !archive.is_empty() {
-            let prefix = Archive::parse(batches, archive)?;
-            prefix
-                .visit::<serde_json::Error>(|batch| {
-                    for cmd in batch.commands {
-                        cmd.apply(&mut local.drawing, batch.client, &mut dirty);
-                    }
-                    Ok(())
-                })
-                .ok()?;
-            local.archive = Some(prefix);
+            local.archive = Some(Archive::parse(batches, archive)?);
         }
-        let count = take_u32(&mut input)?;
-        if count > MAX_PAGES {
+        let pages = take_u32(&mut input)?;
+        if pages > MAX_PAGES {
             return None;
         }
-        let mut apply = |entries: &[(u64, Command)]| {
-            for (client, cmd) in entries {
-                if !cmd.valid() {
-                    return None;
-                }
-                cmd.apply(&mut local.drawing, *client, &mut dirty);
-            }
-            Some(())
-        };
-        for _ in 0..count {
-            let (&tag, rest) = input.split_first()?;
-            input = rest;
-            let data = take_block(&mut input)?;
-            let page = match tag {
-                0 => ProjectPage::Columns(data.to_vec()),
-                1 => ProjectPage::Rows(data.to_vec()),
-                _ => return None,
-            };
-            apply(&page.decode()?)?;
-            local.history.pages.push(page);
+        Some(Self {
+            local,
+            dirty: BTreeSet::new(),
+            archive,
+            batches,
+            current: Default::default(),
+            input,
+            pages,
+        })
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn remaining_bytes(&self) -> usize {
+        self.input.len() + self.archive.len()
+    }
+
+    pub(crate) fn advance(&mut self) -> Option<bool> {
+        if self.current.len() == 0 && !self.archive.is_empty() {
+            self.current = Archive::read_page(&mut self.archive, &mut self.batches)?.into_iter();
         }
-        let tail = take_u32(&mut input)?;
+        if self.current.len() != 0 {
+            let mut steps = 0;
+            for batch in self.current.by_ref() {
+                steps += batch.commands.len();
+                for command in batch.commands {
+                    command.apply(&mut self.local.drawing, batch.client, &mut self.dirty);
+                }
+                if steps >= PAGE {
+                    break;
+                }
+            }
+            return Some(true);
+        }
+        if self.batches != 0 {
+            return None;
+        }
+        if self.pages == 0 {
+            return Some(false);
+        }
+        let (&tag, rest) = self.input.split_first()?;
+        self.input = rest;
+        let data = take_block(&mut self.input)?;
+        let page = match tag {
+            0 => ProjectPage::Columns(data.to_vec()),
+            1 => ProjectPage::Rows(data.to_vec()),
+            _ => return None,
+        };
+        self.apply(&page.decode()?)?;
+        self.local.history.pages.push(page);
+        self.pages -= 1;
+        Some(true)
+    }
+
+    fn apply(&mut self, entries: &[(u64, Command)]) -> Option<()> {
+        for (client, cmd) in entries {
+            if !cmd.valid() {
+                return None;
+            }
+            cmd.apply(&mut self.local.drawing, *client, &mut self.dirty);
+        }
+        Some(())
+    }
+
+    pub(crate) fn finish(mut self) -> Option<Replica> {
+        if self.batches != 0
+            || !self.archive.is_empty()
+            || self.current.len() != 0
+            || self.pages != 0
+        {
+            return None;
+        }
+        let tail = take_u32(&mut self.input)?;
         if tail >= PAGE {
             return None;
         }
-        local.history.tail = rows(input, tail)?;
-        apply(&local.history.tail)?;
-        Some(local)
+        let entries = rows(self.input, tail)?;
+        self.apply(&entries)?;
+        self.local.history.tail = entries;
+        Some(self.local)
     }
 }
 
