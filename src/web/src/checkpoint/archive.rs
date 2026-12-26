@@ -3,13 +3,31 @@
 //! in bounded pages directly into the outgoing packet. Keep headers in order
 //! and group the bytes of x, y and pressure into twelve separate planes.
 use super::{MAX_BYTES, wire};
+use crate::columns::Predictor;
+use std::collections::HashMap;
 use wire::SAMPLE_BYTES;
 
 const PAGE: usize = 128 * 1024;
 // Signalled outside the compressed block so older readers reject the
 // checkpoint immediately instead of accepting an unreadable project log.
 const REFERENCES: u32 = 1 << 31;
+const COORDINATES: u32 = 1 << 30;
+const PREDICTED: u32 = REFERENCES | COORDINATES;
 mod headers;
+
+// Predictor state belongs to a single archive block. Only the author's
+// own preceding points contribute, regardless of interleaved edits.
+#[derive(Default)]
+struct Coordinates(HashMap<u64, Predictor>);
+
+impl Coordinates {
+    fn transform<const DECODE: bool>(&mut self, author: u64, points: &mut [u8]) {
+        let predictor = self.0.entry(author).or_default();
+        for point in points.chunks_exact_mut(SAMPLE_BYTES) {
+            predictor.transform::<DECODE>(point);
+        }
+    }
+}
 
 /// A sealed group of original wire batches. The server can retain the
 /// compressed bytes once and pass them straight through to a checkpoint.
@@ -69,7 +87,7 @@ pub(crate) fn encode<'a>(
     out: &mut Vec<u8>,
 ) -> Option<()> {
     encode_pages(batches, |block, _, _, references| {
-        let flag = if references { REFERENCES } else { 0 };
+        let flag = if references { PREDICTED } else { 0 };
         out.extend((block.len() as u32 | flag).to_le_bytes());
         out.extend_from_slice(block);
         (out.len() <= MAX_BYTES).then_some(())
@@ -124,6 +142,7 @@ fn encode_pages<'a>(
     let mut batches = batches.peekable();
     while batches.len() != 0 {
         let start = batches.len();
+        let original = batches.clone();
         raw.clear();
         samples.clear();
         while let Some(&batch) = batches.peek() {
@@ -145,6 +164,19 @@ fn encode_pages<'a>(
         // Short replay frames retain their original representation.
         let count = start - batches.len();
         let references = count > wire::REPLAY_LIMIT && headers::predict(&mut raw)?;
+        if references {
+            let mut coordinates = Coordinates::default();
+            let mut points = samples.as_mut_slice();
+            for batch in original.take(count) {
+                let n = wire::sample_tail(batch[16]);
+                if n != 0 {
+                    let (current, rest) = points.split_at_mut_checked(n)?;
+                    coordinates
+                        .transform::<false>(u64::from_le_bytes(*batch.first_chunk()?), current);
+                    points = rest;
+                }
+            }
+        }
         let split = raw.len() as u32;
         for byte in 0..SAMPLE_BYTES {
             raw.extend(samples.chunks_exact(SAMPLE_BYTES).map(|p| p[byte]));
@@ -156,16 +188,20 @@ fn encode_pages<'a>(
     Some(())
 }
 
-fn page(bytes: &[u8]) -> Option<(&[u8], &[u8], bool)> {
+fn page(bytes: &[u8]) -> Option<(&[u8], &[u8], u32)> {
     let (len, data) = bytes.split_first_chunk::<4>()?;
     let len = u32::from_le_bytes(*len);
-    let (block, rest) = data.split_at_checked((len & !REFERENCES) as usize)?;
-    Some((block, rest, len & REFERENCES != 0))
+    let flags = len & PREDICTED;
+    if flags == COORDINATES {
+        return None;
+    }
+    let (block, rest) = data.split_at_checked((len & !PREDICTED) as usize)?;
+    Some((block, rest, flags))
 }
 
 // A network catch-up frame contains exactly one bounded archive page.
 pub(crate) fn replay(bytes: &[u8], count: usize) -> Option<Vec<crate::session::Batch>> {
-    let (block, rest, false) = page(bytes)? else {
+    let (block, rest, 0) = page(bytes)? else {
         return None;
     };
     if !rest.is_empty() || count == 0 || count > wire::REPLAY_LIMIT {
@@ -262,21 +298,30 @@ fn read_wire_page(
     remaining: &mut usize,
     mut consume: impl FnMut(&[u8]) -> Option<()>,
 ) -> Option<()> {
-    let (block, next, references) = page(input)?;
+    let (block, next, flags) = page(input)?;
     let (size, _) = lz4_flex::block::uncompressed_size(block).ok()?;
     if size > PAGE + 4 {
         return None;
     }
     let mut raw = lz4_flex::block::decompress_size_prepended(block).ok()?;
-    if references {
+    if flags & REFERENCES != 0 {
         let (data, split) = raw.split_last_chunk_mut::<4>()?;
         headers::restore(data.get_mut(..u32::from_le_bytes(*split) as usize)?)?;
     }
     let mut reader = PageReader::new(&raw)?;
     let mut buf = Vec::new();
+    let mut coordinates = Coordinates::default();
     while !reader.headers.is_empty() {
         *remaining = remaining.checked_sub(1)?;
         reader.read(&mut buf)?;
+        if flags & COORDINATES != 0 {
+            let n = wire::sample_tail(buf[16]);
+            if n != 0 {
+                let start = buf.len().checked_sub(n)?;
+                let author = u64::from_le_bytes(*buf.first_chunk()?);
+                coordinates.transform::<true>(author, &mut buf[start..]);
+            }
+        }
         consume(&buf)?;
     }
     *input = next;
@@ -380,7 +425,7 @@ mod tests {
             assert!(meter.first() >= first && meter.first() < end);
         }
         assert!(meter.first() > 0);
-        assert!(page(&encoded).unwrap().2);
+        assert_eq!(page(&encoded).unwrap().2, PREDICTED);
         let mut cursor = encoded.as_slice();
         let mut remaining = batches.len();
         while !cursor.is_empty() {
@@ -400,6 +445,52 @@ mod tests {
         archive.write(&mut seq).unwrap();
         serde::ser::SerializeSeq::end(seq).unwrap();
         assert_eq!(actual, serde_json::to_vec(&expected).unwrap());
+    }
+
+    #[test]
+    fn restores_reference_only_pages_and_rejects_unknown_combinations() {
+        // A previous DPR3 page reused the first header but left coordinates
+        // absolute. Build the two runs without invoking the current encoder.
+        let mut expected = Vec::new();
+        let mut headers = Vec::new();
+        let mut samples = Vec::new();
+        for id in 1..=2 {
+            let batch = Batch {
+                client: 45,
+                id,
+                commands: vec![Command::LayerPoint(
+                    12,
+                    Brush::default(),
+                    Sample {
+                        x: 32.5 + id as f32,
+                        y: -0.,
+                        pressure: 0.25,
+                    },
+                )],
+            };
+            let wire = wire::encode_batch(&batch);
+            headers.extend((wire.len() as u16).to_le_bytes());
+            headers.extend(&wire[..33]);
+            samples.push(*wire[33..].first_chunk::<SAMPLE_BYTES>().unwrap());
+            expected.push(wire);
+        }
+        assert!(headers::predict(&mut headers).unwrap());
+        let split = headers.len() as u32;
+        crate::columns::planes(&mut headers, &samples);
+        headers.extend(split.to_le_bytes());
+        let block = lz4_flex::block::compress_prepend_size(&headers);
+        let mut payload = (block.len() as u32 | REFERENCES).to_le_bytes().to_vec();
+        payload.extend_from_slice(&block);
+        let mut input = payload.as_slice();
+        let mut count = 2;
+        let restored = Archive::read_page(&mut input, &mut count).unwrap();
+        assert_eq!(
+            restored.iter().map(wire::encode_batch).collect::<Vec<_>>(),
+            expected
+        );
+        assert!(input.is_empty() && count == 0);
+        payload[..4].copy_from_slice(&(block.len() as u32 | COORDINATES).to_le_bytes());
+        assert!(Archive::parse(2, &payload).is_none());
     }
 
     #[test]
