@@ -244,7 +244,11 @@ async function run(browser, url, count) {
   await waitFor(() => peers.every(p => p.ready), "initial sync");
   editor.send(edit(setup));
   await waitFor(() => peers.every(p => p.offset === 1), "initial layers");
-  for (let i = 0; i < count; i++) peers[i].send(edit([{ AddLayer: 1000 + i }]));
+  // Keep the stack deterministic across runs even when strokes overlap.
+  for (let i = 0; i < count; i++) {
+    peers[i].send(edit([{ AddLayer: 1000 + i }]));
+    await waitFor(() => peers[i].offset === i + 2, "layer " + i);
+  }
   await waitFor(() => peers.every(p => p.offset === count + 1), "personal layers");
   const live = await observe(browser, url, name);
   const before = resources();

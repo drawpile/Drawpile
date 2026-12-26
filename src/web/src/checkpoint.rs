@@ -218,8 +218,12 @@ pub(crate) mod tiles {
         }
         let mut decoded = Vec::with_capacity(data.len());
         for compressed in data {
-            let tile = Tile::unpack(compressed).ok_or_else(|| D::Error::custom("invalid tile"))?;
+            let mut tile =
+                Tile::unpack(compressed).ok_or_else(|| D::Error::custom("invalid tile"))?;
             decoded.push(Arc::new(if cfg!(target_arch = "wasm32") {
+                if index.len() > 16 {
+                    tile.compact();
+                }
                 tile
             } else {
                 Tile::Packed(compressed.to_vec())

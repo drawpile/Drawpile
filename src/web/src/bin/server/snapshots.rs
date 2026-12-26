@@ -82,6 +82,7 @@ impl Snapshot {
 pub async fn build(state: Arc<Mutex<Room>>, budget: Budget) {
     let mut updates = state.lock().await.updated.subscribe();
     let mut offset = 0;
+    let mut prefix_bytes = 0;
     let mut document = None;
     loop {
         if updates
@@ -113,12 +114,17 @@ pub async fn build(state: Arc<Mutex<Room>>, budget: Budget) {
                 .map(|s| s.document.clone())
                 .or_else(|| document.take());
             let first = if previous.is_none() { 0 } else { offset };
-            (
-                previous,
-                room.history[first..].to_vec(),
-                room.history_bytes,
-                room.history.len(),
-            )
+            // Bound rebuilds after a restart as well as during live bursts.
+            // A room that no longer fits can still use an earlier prefix.
+            let end = (first + REFRESH).min(room.history.len());
+            let batches = &room.history[first..end];
+            let bytes = if end == room.history.len() {
+                room.history_bytes
+            } else {
+                (if first == 0 { 0 } else { prefix_bytes })
+                    + batches.iter().map(|b| b.len() + 2).sum::<usize>()
+            };
+            (previous, batches.to_vec(), bytes, end)
         };
         let result = tokio::task::spawn_blocking(move || {
             let _worker = worker;
@@ -138,34 +144,80 @@ pub async fn build(state: Arc<Mutex<Room>>, budget: Budget) {
             return;
         };
         offset = next_offset;
+        prefix_bytes = history_bytes;
+        // Never discard the last complete prefix just because the next
+        // one exceeds the per-checkpoint budget. Subsequent operations
+        // already stream from the log, including edits to older strokes.
+        // Stop speculative rasterization once this room hits the bound.
+        let Some(sizes) = capacity else { return };
         let mut room = state.lock().await;
         room.snapshot = None;
-        if let Some(sizes) = capacity {
-            let size = sizes.iter().sum::<usize>().div_ceil(1024 * 1024) as u32;
-            if let Ok(space) = budget.memory.clone().try_acquire_many_owned(size) {
-                room.snapshot = Some(Arc::new(Snapshot {
-                    offset,
-                    sending: sizes
-                        .into_iter()
-                        .map(|capacity| Part {
-                            capacity,
-                            buffer: Mutex::new(Weak::new()),
-                        })
-                        .collect(),
-                    document: next,
-                    workers: budget.workers.clone(),
-                    _space: space,
-                }));
-                continue;
-            }
+        let size = sizes.iter().sum::<usize>().div_ceil(1024 * 1024) as u32;
+        if let Ok(space) = budget.memory.clone().try_acquire_many_owned(size) {
+            room.snapshot = Some(Arc::new(Snapshot {
+                offset,
+                sending: sizes
+                    .into_iter()
+                    .map(|capacity| Part {
+                        capacity,
+                        buffer: Mutex::new(Weak::new()),
+                    })
+                    .collect(),
+                document: next,
+                workers: budget.workers.clone(),
+                _space: space,
+            }));
+            continue;
         }
         // If the cache is full, keep no extra image in an idle room.
         drop(room);
-        if tokio::time::timeout(Duration::from_secs(1), updates.wait_for(|&n| n > offset))
-            .await
-            .is_ok()
-        {
+        if matches!(
+            tokio::time::timeout(Duration::from_secs(1), updates.wait_for(|&n| n > offset)).await,
+            Ok(Ok(_))
+        ) {
             document = Some(next);
         }
     }
+}
+
+#[tokio::test]
+async fn oversized_refresh_keeps_an_installable_prefix_and_a_replayable_tail() {
+    use drawpile_web::session::{Batch, Command, Replica};
+    let mut room = Room::new();
+    for id in 1..=REFRESH + 1 {
+        assert!(room.append(Batch {
+            client: 1,
+            id: id as u64,
+            commands: vec![Command::End]
+        }));
+    }
+    // Simulate a final group whose encoded history exceeds the capacity,
+    // without allocating a giant fixture.
+    room.history_bytes = 128 * 1024 * 1024;
+    room.updated.send_replace(room.history.len());
+    let state = Arc::new(Mutex::new(room));
+    let budget = Budget {
+        workers: Arc::new(Semaphore::new(1)),
+        memory: Arc::new(Semaphore::new(128)),
+    };
+    tokio::time::timeout(Duration::from_secs(5), build(state.clone(), budget))
+        .await
+        .unwrap();
+    let snapshot = state.lock().await.snapshot.clone().unwrap();
+    assert_eq!(snapshot.offset, REFRESH);
+    let first = snapshot.payload(&state, 0).await.unwrap();
+    let mut incoming = checkpoint::Incoming::start(&first).unwrap();
+    for part in 1..snapshot.parts() {
+        incoming
+            .push(&snapshot.payload(&state, part).await.unwrap())
+            .unwrap();
+    }
+    let mut replica = Replica::new(99);
+    let mut dirty = BTreeSet::new();
+    incoming.install(&mut replica, &mut dirty).unwrap();
+    let (_, bytes) = state.lock().await.frame(replica.offset);
+    replica
+        .receive(wire::decode_sync(&bytes).unwrap(), &mut dirty)
+        .unwrap();
+    assert_eq!(replica.offset, REFRESH + 1);
 }
