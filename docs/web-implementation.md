@@ -344,3 +344,11 @@ Cargo キャッシュ内に qoi 0.4.1 の ext/qoi に4ファイル、ttf-parser 
 定期観測の終了後に残った描画の反映でフレームが遅れる場合を拾うため、`soak-report.mjs` に最終同期までの最大値と p95 を追加した。全体の最大値が定期観測の最大値よりも大きければ注記する。新しい計測データでは途中参加中の間隔も件数で表示する。旧版と新版の5件のログを再集計し、1nqSMG では定期観測の最大17.09 ms と最終同期を含む33.35 ms の違いを検出した。
 
 最終配布物で個人レイヤー128人・2分間の高頻度入力を追加検証し、参加中の4件の遅延を確認した（ropy5h）。条件と数値は性能記録を参照。Rust 1.100.1 の `cargo test --locked --offline --features desktop -j 1` はライブラリ90件、サーバー9件が合格、手動測定用5件を除外。整形確認は利用可能な stable の rustfmt 1.8.0 を使った。Node のフレーム計測と途中参加計測の4テストも合格。
+
+## rust-only ブランチへの分離
+
+2026-12-27、`local-validation` の `c67deaf09` から分岐。旧 Qt 版のソース、C/C++ に依存するライブラリと Rust FFI ラッパー、旧版専用のツール・テスト資材、CMake / Emscripten ビルド、従来のパッケージングをこのブランチから外した。旧版の未移植機能の調査には分岐元を使える。たとえば `git show local-validation:src/desktop/mainwindow.cpp` で旧クライアントの処理を参照できる。
+
+- ルートの Cargo ワークスペースを `src/web` に一本化し、分岐前の Rust 版の Cargo.lock を同一内容でルートに移した。リリース最適化と出力先も維持。ルートとパッケージから起動したサーバーで、HTML、JS、WASM、Worker の応答が配布ファイルと一致した。
+- Git 管理下の C/C++ ソース、ヘッダー、旧ビルドファイル、ネイティブバイナリと事前ビルド済み WASM を `node src/web/check-rust-build.mjs --sources` で検査する。配布用の WASM は Rust から生成する。ブラウザの起動処理、Worker、計測には HTML / JavaScript、Windows では SDK と OS の API を使う。
+- ローカルで Rust 99件と Node 4件のテスト、Windows GPUI 起動、Chrome の共同描画・再接続・レイヤー制限・画像書き出し、分岐後の128人負荷試験に合格。手動計測用の Rust 5件は通常テストから除外している。GitHub Actions 用の Windows ワークフローも Rust 用に変更した。リモートでの実行は未確認。

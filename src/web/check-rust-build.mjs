@@ -8,6 +8,15 @@ import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
 
 const cwd = fileURLToPath(new URL(".", import.meta.url));
+if (process.argv.includes("--sources")) {
+  const workspace = fileURLToPath(new URL("../../", import.meta.url));
+  const files = execFileSync("git", ["ls-files", "-z"], { cwd: workspace, encoding: "utf8" })
+    .split("\0").filter(Boolean);
+  const native = files.filter(path =>
+    /(?:^|\/)CMakeLists\.txt$|\.(?:cmake|c|cc|cpp|cxx|m|mm|h|hh|hpp|hxx|a|obj|o|lib|dll|so|dylib|wasm(?:\.gz)?)$/i.test(path));
+  assert.deepEqual(native, [], "Review tracked native sources or binaries: " + native.join(", "));
+  console.log("Checked tracked files for native sources, CMake and prebuilt WASM");
+}
 const inspected = new Set();
 const reviewedTools = new Map([
   ["qoi v0.4.1", /^ext\/qoi\/(?:qoi\.h|qoi(?:bench|conv|fuzz)\.c)$/],
