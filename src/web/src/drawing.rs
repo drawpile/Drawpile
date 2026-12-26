@@ -15,6 +15,13 @@ pub const TILE_BYTES: usize = (TILE * TILE * 4) as usize;
 const BLOCK: usize = 8;
 const GRID: usize = TILE as usize / BLOCK;
 const BLOCK_BYTES: usize = BLOCK * BLOCK * 4;
+const ROW_BYTES: usize = BLOCK * 4;
+// Two bytes of byte offset plus one run of eight premultiplied pixels.
+type TileRow = [u8; 2 + ROW_BYTES];
+
+fn row_offset(row: &TileRow) -> usize {
+    u16::from_le_bytes([row[0], row[1]]) as usize
+}
 
 // A thin stroke usually occupies only a few 8x8 blocks in a 64x64 tile.
 // Zero means transparent, otherwise the slot is a one-based block index.
@@ -61,18 +68,34 @@ impl SparseTile {
         self.spans(|offset, bytes| pixels[offset..offset + bytes.len()].copy_from_slice(bytes));
         pixels
     }
+
+    fn from_rows(rows: &[TileRow]) -> Self {
+        let mut sparse = Self::new();
+        for row in rows {
+            let offset = row_offset(row) / 4;
+            let y = offset / TILE as usize;
+            let x = offset % TILE as usize;
+            let block = sparse.block_mut(y / BLOCK * GRID + x / BLOCK);
+            let start = y % BLOCK * ROW_BYTES;
+            block[start..start + ROW_BYTES].copy_from_slice(&row[2..]);
+        }
+        sparse
+    }
 }
 
 // Reuse the compression workspace across tiles. Each tile remains independently decodable.
 thread_local! {
     static ENCODER: RefCell<Vec<u8>> =
         RefCell::new(vec![0; lz4_flex::block::get_maximum_output_size(TILE_BYTES)]);
+    static ROWS: RefCell<Vec<TileRow>> =
+        RefCell::new(Vec::with_capacity(TILE_BYTES / ROW_BYTES));
 }
 
 #[derive(Debug, Clone)]
 pub enum Tile {
     Pixels(Vec<u8>),
     Sparse(SparseTile),
+    Rows(Box<[TileRow]>),
     Packed(Vec<u8>),
 }
 
@@ -87,6 +110,14 @@ impl Tile {
         match self {
             Self::Pixels(bytes) => Cow::Borrowed(bytes),
             Self::Sparse(sparse) => Cow::Owned(sparse.expand()),
+            Self::Rows(rows) => {
+                let mut pixels = vec![0; TILE_BYTES];
+                for row in rows {
+                    let offset = row_offset(row);
+                    pixels[offset..offset + ROW_BYTES].copy_from_slice(&row[2..]);
+                }
+                Cow::Owned(pixels)
+            }
             Self::Packed(bytes) => Cow::Owned(
                 Self::unpack(bytes)
                     .expect("invalid internal tile")
@@ -99,7 +130,34 @@ impl Tile {
     pub(crate) fn spans(&self, mut visit: impl FnMut(usize, &[u8])) {
         match self {
             Self::Sparse(sparse) => sparse.spans(visit),
+            Self::Rows(rows) => {
+                for row in rows {
+                    visit(row_offset(row), &row[2..]);
+                }
+            }
             _ => visit(0, &self.pixels()),
+        }
+    }
+
+    // Brush writes need random access. Between strokes the compositor
+    // only visits non-empty rows and can drop the spare block capacity.
+    pub(crate) fn compact(&mut self) {
+        let Self::Sparse(sparse) = self else { return };
+        let compact = ROWS.with_borrow_mut(|rows| {
+            rows.clear();
+            sparse.spans(|offset, bytes| {
+                if bytes != [0; ROW_BYTES] {
+                    let mut row = [0; 2 + ROW_BYTES];
+                    row[..2].copy_from_slice(&(offset as u16).to_le_bytes());
+                    row[2..].copy_from_slice(bytes);
+                    rows.push(row);
+                }
+            });
+            (rows.len() * size_of::<TileRow>() * 4 < sparse.blocks.capacity() * BLOCK_BYTES * 3)
+                .then(|| Self::Rows(rows.as_slice().into()))
+        });
+        if let Some(tile) = compact {
+            *self = tile;
         }
     }
 
@@ -135,6 +193,7 @@ impl Tile {
         let mut positions = [0; GRID * GRID];
         let (count, bytes) = match self {
             Self::Pixels(bytes) => (u8::MAX, bytes.as_slice()),
+            Self::Rows(rows) => return Self::Sparse(SparseTile::from_rows(rows)).pack(),
             Self::Sparse(sparse) => {
                 for (index, &slot) in sparse.slots.iter().enumerate() {
                     if slot != 0 {
@@ -192,7 +251,7 @@ impl Tile {
                     x = end;
                 }
             }
-            Self::Packed(_) => unreachable!(),
+            Self::Packed(_) | Self::Rows(_) => unreachable!(),
         }
     }
 }
@@ -226,6 +285,8 @@ pub struct Drawing {
     #[serde(with = "crate::checkpoint::tiles")]
     pub tiles: BTreeMap<TileId, Arc<Tile>>,
     pens: BTreeMap<u64, Pen>,
+    #[serde(skip)]
+    touched: std::collections::BTreeSet<TileId>,
     // Only scratch drawings used for selective undo constrain raster writes.
     #[serde(skip)]
     pub(crate) clip: Option<std::collections::BTreeSet<TileId>>,
@@ -260,12 +321,17 @@ impl Drawing {
     }
 
     fn brush_tile(&mut self, id: TileId) -> &mut Tile {
+        if cfg!(any(test, target_arch = "wasm32")) && self.tiles.len() >= 16 {
+            self.touched.insert(id);
+        }
         let tile = self
             .tiles
             .entry(id)
             .or_insert_with(|| Arc::new(Tile::Sparse(SparseTile::new())));
         if let Tile::Packed(bytes) = tile.as_ref() {
             *tile = Arc::new(Tile::unpack(bytes).expect("invalid internal tile"));
+        } else if let Tile::Rows(rows) = tile.as_ref() {
+            *tile = Arc::new(Tile::Sparse(SparseTile::from_rows(rows)));
         }
         Arc::make_mut(tile)
     }
@@ -274,12 +340,18 @@ impl Drawing {
         Self {
             tiles: self.tiles.clone(),
             pens: BTreeMap::new(),
+            touched: Default::default(),
             clip: None,
         }
     }
 
     pub fn end_stroke(&mut self, client: u64) {
         self.pens.remove(&client);
+        for id in std::mem::take(&mut self.touched) {
+            if let Some(tile) = self.tiles.get_mut(&id).and_then(Arc::get_mut) {
+                tile.compact();
+            }
+        }
     }
 
     pub(crate) fn pen(&self, client: u64) -> Option<Pen> {
@@ -464,6 +536,37 @@ mod tests {
 
     fn sample(x: f32, y: f32, pressure: f32) -> Sample {
         Sample { x, y, pressure }
+    }
+
+    #[test]
+    fn compact_rows_round_trip_repaint_and_composite_without_expanding() {
+        let mut drawing = Drawing::default();
+        let mut dense = Drawing::default();
+        let mut brush = Brush {
+            diameter: 6.,
+            color: [17, 95, 208],
+            erase: false,
+        };
+        for erase in [false, true] {
+            brush.erase = erase;
+            for p in [sample(0., 56., 0.4), sample(2047., 63., 0.9)] {
+                drawing.draw(1, brush, p, |_| {});
+                dense.draw(1, brush, p, |_| {});
+            }
+            drawing.end_stroke(1);
+            dense.touched.clear();
+            dense.end_stroke(1);
+            assert_eq!(drawing.tiles, dense.tiles);
+            assert!(drawing.tiles.values().any(|t| matches!(**t, Tile::Rows(_))));
+            for tile in drawing.tiles.values() {
+                let mut pixels = vec![0; TILE_BYTES];
+                tile.spans(|start, bytes| {
+                    pixels[start..start + bytes.len()].copy_from_slice(bytes)
+                });
+                assert_eq!(pixels.as_slice(), tile.pixels().as_ref());
+                assert_eq!(Tile::unpack(&tile.pack()).unwrap(), **tile);
+            }
+        }
     }
 
     #[test]

@@ -37,6 +37,7 @@ struct Board {
     ready: bool,
     tile_pixels: u32,
     painting: bool,
+    last_block: Option<TileId>,
     filter: crate::resample::TileFilter,
     active: u64,
     keyboard: Option<Closure<dyn FnMut(web_sys::KeyboardEvent)>>,
@@ -215,7 +216,7 @@ impl Board {
         }
         // Keep document updates at 64px granularity, but upload a single image
         // per 4x4 block. Only the changed tiles need recompositing.
-        let mut changed = BTreeMap::<TileId, Vec<TileId>>::new();
+        let mut changed = BTreeMap::<(bool, TileId), Vec<TileId>>::new();
         // Offscreen edits remain dirty until the viewport reaches them.
         // They must not schedule endless redraws while the view stays still.
         self.dirty.retain(|&(x, y)| {
@@ -223,7 +224,10 @@ impl Board {
             if !visible.contains(&id) {
                 return true;
             }
-            changed.entry(id).or_default().push((x, y));
+            // Continue after the last block. A stream of new changes on
+            // the left must not starve dirty blocks on the right.
+            let wrap = self.last_block.is_some_and(|last| id <= last);
+            changed.entry((wrap, id)).or_default().push((x, y));
             false
         });
         let tile = pixels.min(TILE) as usize;
@@ -232,7 +236,8 @@ impl Board {
         let clock = web_sys::window().unwrap().performance().unwrap();
         let start = clock.now();
         let mut changed = changed.into_iter();
-        for (block, ids) in changed.by_ref() {
+        for ((_, block), ids) in changed.by_ref() {
+            self.last_block = Some(block);
             let (mut mask, mut bytes) = if let Some((mask, old)) = self.images.remove(&block) {
                 let bytes = old.as_bytes(0).unwrap().to_vec();
                 let _ = window.drop_image(old);
@@ -269,6 +274,9 @@ impl Board {
             }
         }
         let painting = changed.len() > 0;
+        if !painting {
+            self.last_block = None;
+        }
         for (_, ids) in changed {
             self.dirty.extend(ids);
         }
