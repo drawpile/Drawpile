@@ -106,8 +106,13 @@ pub struct Sync {
 // needed only for .dpr export, so never grow a canvas-sized Vec of Commands.
 #[derive(Default)]
 struct ProjectLog {
-    pages: Vec<Vec<u8>>,
+    pages: Vec<ProjectPage>,
     tail: Vec<(u64, Command)>,
+}
+
+enum ProjectPage {
+    Columns(Vec<u8>),
+    Rows(Vec<u8>),
 }
 
 impl ProjectLog {
@@ -116,9 +121,16 @@ impl ProjectLog {
     fn push(&mut self, entry: (u64, Command)) {
         self.tail.push(entry);
         if self.tail.len() == Self::PAGE {
-            let raw = bincode::serialize(&self.tail).expect("serializable project commands");
-            self.pages
-                .push(lz4_flex::block::compress_prepend_size(&raw));
+            self.pages.push(
+                match crate::columns::pack::<_, { Self::PAGE }>(&self.tail) {
+                    Some(data) => ProjectPage::Columns(data),
+                    None => {
+                        let raw =
+                            bincode::serialize(&self.tail).expect("serializable project commands");
+                        ProjectPage::Rows(lz4_flex::block::compress_prepend_size(&raw))
+                    }
+                },
+            );
             self.tail.clear();
         }
     }
@@ -126,9 +138,17 @@ impl ProjectLog {
     fn write<S: serde::ser::SerializeSeq>(&self, seq: &mut S) -> Result<(), S::Error> {
         use serde::ser::Error;
         for page in &self.pages {
-            let raw = lz4_flex::block::decompress_size_prepended(page).map_err(S::Error::custom)?;
-            let commands: Vec<(u64, Command)> =
-                bincode::deserialize(&raw).map_err(S::Error::custom)?;
+            let commands: Vec<(u64, Command)> = match page {
+                ProjectPage::Columns(bytes) => {
+                    crate::columns::unpack::<_, { Self::PAGE }>(bytes)
+                        .ok_or_else(|| S::Error::custom("invalid project page"))?
+                }
+                ProjectPage::Rows(bytes) => {
+                    let raw = lz4_flex::block::decompress_size_prepended(bytes)
+                        .map_err(S::Error::custom)?;
+                    bincode::deserialize(&raw).map_err(S::Error::custom)?
+                }
+            };
             for command in commands {
                 seq.serialize_element(&command)?;
             }

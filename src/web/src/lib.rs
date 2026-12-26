@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pub mod checkpoint;
+mod columns;
 pub mod document;
 pub mod drawing;
 #[cfg(any(test, target_arch = "wasm32", all(windows, feature = "desktop")))]

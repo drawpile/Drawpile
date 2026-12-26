@@ -50,31 +50,17 @@ enum MarkPage {
 
 mod sealed_marks {
     use super::{Mark, MarkKind, MarkLog};
-    use bincode::Options;
     use serde::{Deserializer, Serializer, de::Error};
-
-    const MAX_RAW: usize = 64 * 1024;
 
     pub(super) fn encode(marks: &[Mark]) -> Option<Vec<u8>> {
         if marks.iter().any(|m| matches!(m.kind, MarkKind::Paste(..))) {
             return None;
         }
-        let raw = bincode::DefaultOptions::new()
-            .with_limit(MAX_RAW as u64)
-            .serialize(marks)
-            .ok()?;
-        Some(lz4_flex::block::compress_prepend_size(&raw))
+        crate::columns::pack::<_, { MarkLog::PAGE_SIZE }>(marks)
     }
 
     pub(super) fn decode(bytes: &[u8]) -> Option<Vec<Mark>> {
-        if lz4_flex::block::uncompressed_size(bytes).ok()?.0 > MAX_RAW {
-            return None;
-        }
-        let raw = lz4_flex::block::decompress_size_prepended(bytes).ok()?;
-        let marks: Vec<Mark> = bincode::DefaultOptions::new()
-            .with_limit(MAX_RAW as u64)
-            .deserialize(&raw)
-            .ok()?;
+        let marks = crate::columns::unpack::<Mark, { MarkLog::PAGE_SIZE }>(bytes)?;
         (marks.len() == MarkLog::PAGE_SIZE
             && !marks.iter().any(|m| matches!(m.kind, MarkKind::Paste(..))))
         .then_some(marks)

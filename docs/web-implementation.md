@@ -29,3 +29,7 @@
 
 - Rust 版は独立した `src/web/Cargo.toml` から wasm-pack で `dist/drawpile_bg.wasm` を作る。サーバーの配信先もこのファイル。Git 管理下に既成 WASM はない。旧 `src/desktop/CMakeLists.txt` の Emscripten 経路は別に `drawpile.wasm` を生成できる。
 - 調査時点で `src` に残る .c / .cc / .cpp / .cxx / .mm は desktop 259、libclient 165、drawdance 159、thinsrv 40、libshared 27、libserver 24、win-shell-ext 4、tools 3、drawpile-bouncer 1。既存 CMake ビルドとルートの FFI 経路は維持している。新クライアントは Qt 版の全機能を移植し終えていない。筆圧、IME、ファイル形式、アニメーション、チャットや管理機能、他 OS 対応が残る。
+
+## 編集履歴の圧縮 v12
+
+確定した Undo 履歴256件とプロジェクト履歴1,024件を、それぞれバイト位置ごとに並べて LZ4 で圧縮する。固定長整数を使い、連続した点の同じ位置にブラシ設定や座標の上位バイトが並ぶようにした。行の長さと展開サイズを検証し、長いレコードは従来形式で扱う。貼り付け元はタイル共有を維持する。チェックポイントとブラウザキャッシュを v12 に更新したため、Web、Windows とサーバーを一緒に更新する。redb と DPR の形式には影響しない。負のゼロ、非正規化数、不正な長さ、過去の Undo と書き出し順をテストした。
