@@ -625,10 +625,18 @@ impl Board {
             )
             .child(
                 div()
+                    .id("actual-size")
+                    .cursor_pointer()
+                    .hover(|s| s.bg(rgb(0x39404c)))
+                    .rounded_sm()
                     .text_color(rgb(0xb8c3d3))
                     .text_center()
                     .w(px(48.))
-                    .child(format!("{zoom:.0}%")),
+                    .child(format!("{zoom:.0}%"))
+                    .on_click(cx.listener(|board, _, window, cx| {
+                        board.view.actual_size(window);
+                        cx.notify();
+                    })),
             )
             .child(
                 button("Clear", false).on_click(cx.listener(|board, _, _, cx| {

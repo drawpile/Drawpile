@@ -182,7 +182,13 @@ impl Board {
             }
             cx.stop_propagation();
         } else if !stroke.modifiers.alt {
-            self.shortcut(key, stroke.modifiers.control, stroke.modifiers.shift, cx);
+            self.shortcut(
+                key,
+                stroke.modifiers.control,
+                stroke.modifiers.shift,
+                window,
+                cx,
+            );
         }
     }
 
@@ -488,6 +494,12 @@ pub fn start_desktop() {
                         window.on_next_frame(move |window, cx| {
                             test_board.update(cx, |b, cx| {
                                 let center = b.view.bounds(window).center();
+                                assert!(b.shortcut("1", false, false, window, cx));
+                                assert!((f32::from(b.view.bounds(window).size.width) - SIDE as f32).abs() < 0.01);
+                                assert!(b.shortcut("-", true, false, window, cx));
+                                assert!(b.shortcut("=", true, false, window, cx));
+                                assert!(b.shortcut("0", true, false, window, cx));
+                                assert_eq!(b.view.bounds(window).center(), center);
                                 assert!(b.pressure_available(), "Windows Ink listener failed to attach");
                                 for kind in ["pointerdown", "pointerup"] {
                                     b.pointer(
@@ -511,7 +523,7 @@ pub fn start_desktop() {
                                 test_board.update(cx, |b, cx| {
                                     assert!(!b.images.is_empty());
                                     input::smoke_test(b, window, cx);
-                                    assert!(b.shortcut("escape", false, false, cx));
+                                    assert!(b.shortcut("escape", false, false, window, cx));
                                     assert!(b.blend_menu.is_none());
                                     b.edit(false, cx);
                                     assert!(b.session.can_edit(true));
@@ -524,7 +536,7 @@ pub fn start_desktop() {
                                         w: 128,
                                         h: 128,
                                     });
-                                    assert!(b.shortcut("g", false, true, cx));
+                                    assert!(b.shortcut("g", false, true, window, cx));
                                     for (kind, position) in [
                                         ("pointerdown", center),
                                         ("pointerup", center + point(px(80.), px(0.))),
@@ -548,7 +560,7 @@ pub fn start_desktop() {
                                     assert_eq!(b.session.drawing.color(1048, 1024), [255; 3]);
                                     b.edit(true, cx);
                                     assert_eq!(b.session.drawing.color(1048, 1024), shade);
-                                    assert!(b.shortcut("b", false, false, cx));
+                                    assert!(b.shortcut("b", false, false, window, cx));
                                     b.pen.settings.mode = crate::stabilizer::Mode::Average;
                                     b.brush.diameter = 12.;
                                     b.brush.color = [30, 40, 50];

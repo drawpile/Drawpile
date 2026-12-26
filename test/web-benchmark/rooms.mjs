@@ -504,6 +504,14 @@ async function exerciseRooms(url, room, first, second) {
   await page.keyboard.up("Space");
   await page.keyboard.press("Control+0");
   await waitFor(async () => matches(saved, await pixels(page)), "fit");
+  await page.keyboard.press("Control+=");
+  await waitFor(async () => !matches(saved, await pixels(page)), "keyboard zoom in");
+  await page.keyboard.press("Control+-");
+  await waitFor(async () => matches(saved, await pixels(page)), "keyboard zoom out");
+  await page.keyboard.press("1");
+  await waitFor(async () => !matches(saved, await pixels(page)), "actual size");
+  await page.keyboard.press("Control+0");
+  await waitFor(async () => matches(saved, await pixels(page)), "fit after actual size");
   await page.keyboard.press("s");
   await page.mouse.move(230, 160);
   await page.mouse.down();

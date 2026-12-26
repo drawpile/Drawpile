@@ -147,7 +147,14 @@ fn paper(window: &Window) -> Bounds<Pixels> {
 }
 
 impl Board {
-    fn shortcut(&mut self, key: &str, ctrl: bool, shift: bool, cx: &mut Context<Self>) -> bool {
+    fn shortcut(
+        &mut self,
+        key: &str,
+        ctrl: bool,
+        shift: bool,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         if self.export.open {
             return self.export_key(key, cx);
         }
@@ -166,9 +173,17 @@ impl Board {
             ),
             (true, "o") if self.connection.is_none() => self.open_file(cx),
             (false, "p") => self.show_export(cx),
-            (true, "0") => {
-                self.view.reset_zoom();
-                cx.notify();
+            (true, "0" | "=" | "+" | "-") | (false, "1") => {
+                // Keep pointer coordinates stable until an edit is finished.
+                if self.pointer.is_none() && self.view.drag.is_none() {
+                    match key {
+                        "0" => self.view.reset_zoom(),
+                        "1" => self.view.actual_size(window),
+                        "-" => self.view.zoom_at(window, 0.8, None),
+                        _ => self.view.zoom_at(window, 1.25, None),
+                    }
+                    cx.notify();
+                }
             }
             (true, "a" | "d") if !shift => self.select_canvas(key == "a", cx),
             (true, "c" | "x") => self.copy_selection(key == "x", cx),
@@ -617,11 +632,12 @@ pub fn start(webgl2: bool) {
                 move |event: web_sys::KeyboardEvent| {
                     let key = event.key().to_ascii_lowercase();
                     if !event.alt_key() {
-                        let _ = handle.update(&mut keyboard_app, |board, _, cx| {
+                        let _ = handle.update(&mut keyboard_app, |board, window, cx| {
                             if board.shortcut(
                                 &key,
                                 event.ctrl_key() || event.meta_key(),
                                 event.shift_key(),
+                                window,
                                 cx,
                             ) {
                                 event.prevent_default();

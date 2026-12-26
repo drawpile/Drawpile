@@ -26,7 +26,7 @@ pub enum Tool {
 pub struct View {
     pub tool: Tool,
     pub(super) fill: super::bucket::Settings,
-    pub zoom: f32,
+    zoom: Zoom,
     pub offset: (f32, f32),
     pub drag: Option<Drag>,
     pub selection: Option<Rect>,
@@ -41,12 +41,39 @@ pub enum Drag {
     Gradient((u32, u32), (u32, u32)),
 }
 
+#[derive(Default, Clone, Copy)]
+enum Zoom {
+    #[default]
+    Fit,
+    Actual,
+    Relative(f32),
+}
+
+impl Zoom {
+    fn scale(self, fitted: Pixels) -> f32 {
+        let actual = SIDE as f32 / f32::from(fitted);
+        match self {
+            Self::Fit => 1.,
+            Self::Actual => actual,
+            Self::Relative(scale) => scale.clamp(actual.min(1.), actual.max(16.)),
+        }
+    }
+
+    fn pan_limit(self, fitted: Pixels) -> f32 {
+        f32::from(fitted) * (self.scale(fitted) - 1.).max(0.) / 2.
+    }
+}
+
 impl View {
     pub fn bounds(&self, window: &Window) -> Bounds<Pixels> {
         let mut bounds = paper(window);
-        let zoom = self.zoom.max(1.);
+        let zoom = self.zoom.scale(bounds.size.width);
+        let limit = self.zoom.pan_limit(bounds.size.width);
         let delta = bounds.size.width * ((zoom - 1.) / 2.);
-        bounds.origin += point(px(self.offset.0) - delta, px(self.offset.1) - delta);
+        bounds.origin += point(
+            px(self.offset.0.clamp(-limit, limit)) - delta,
+            px(self.offset.1.clamp(-limit, limit)) - delta,
+        );
         bounds.size.width *= zoom;
         bounds.size.height *= zoom;
         bounds
@@ -54,25 +81,66 @@ impl View {
 
     pub fn zoom_at(&mut self, window: &Window, factor: f32, cursor: Option<(f32, f32)>) {
         let base = paper(window);
+        let scale = self.zoom.scale(base.size.width) * factor;
+        self.set_scale(base, Zoom::Relative(scale), cursor);
+    }
+
+    pub fn actual_size(&mut self, window: &Window) {
+        self.set_scale(paper(window), Zoom::Actual, None);
+    }
+
+    fn set_scale(&mut self, base: Bounds<Pixels>, zoom: Zoom, cursor: Option<(f32, f32)>) {
         let center = (
             f32::from(base.origin.x + base.size.width / 2.),
             f32::from(base.origin.y + base.size.height / 2.),
         );
         let (x, y) = cursor.unwrap_or(center);
-        let old = self.zoom.max(1.);
-        self.zoom = (old * factor).clamp(1., 16.);
-        let ratio = self.zoom / old;
-        let limit = f32::from(base.size.width) * (self.zoom - 1.) / 2.;
-        self.offset.0 =
-            ((self.offset.0 + center.0 - x) * ratio + x - center.0).clamp(-limit, limit);
-        self.offset.1 =
-            ((self.offset.1 + center.1 - y) * ratio + y - center.1).clamp(-limit, limit);
+        let width = base.size.width;
+        let old_limit = self.zoom.pan_limit(width);
+        let ratio = zoom.scale(width) / self.zoom.scale(width);
+        self.zoom = zoom;
+        let limit = zoom.pan_limit(width);
+        self.offset.0 = ((self.offset.0.clamp(-old_limit, old_limit) + center.0 - x) * ratio + x
+            - center.0)
+            .clamp(-limit, limit);
+        self.offset.1 = ((self.offset.1.clamp(-old_limit, old_limit) + center.1 - y) * ratio + y
+            - center.1)
+            .clamp(-limit, limit);
     }
 
     pub fn reset_zoom(&mut self) {
-        self.zoom = 1.;
+        self.zoom = Zoom::Fit;
         self.offset = (0., 0.);
     }
+}
+
+#[test]
+fn actual_size_stays_one_to_one_on_resize_and_preserves_the_view_center() {
+    let mut view = View::default();
+    for width in [708., 2048., 3072., 100.] {
+        let base = Bounds {
+            origin: point(px(86.), px(68.)),
+            size: gpui::size(px(width), px(width)),
+        };
+        view.set_scale(base, Zoom::Actual, None);
+        assert!((view.zoom.scale(px(width)) * width - SIDE as f32).abs() < 0.01);
+        assert_eq!(view.offset, (0., 0.));
+        assert_eq!(
+            view.zoom.pan_limit(px(width)),
+            ((SIDE as f32 - width) / 2.).max(0.)
+        );
+    }
+    let base = Bounds {
+        origin: point(px(86.), px(68.)),
+        size: gpui::size(px(512.), px(512.)),
+    };
+    view.set_scale(base, Zoom::Relative(2.), None);
+    view.offset = (64., -32.);
+    view.set_scale(base, Zoom::Actual, None);
+    assert_eq!(view.offset, (128., -64.));
+    view.reset_zoom();
+    assert_eq!(view.zoom.scale(px(512.)), 1.);
+    assert_eq!(view.offset, (0., 0.));
 }
 
 fn position(event: &PointerEvent, bounds: Bounds<Pixels>) -> (u32, u32) {
@@ -193,12 +261,13 @@ impl Board {
                 }
             }
             Drag::Pan(x, y) => {
-                let limit =
-                    f32::from(paper(window).size.width) * (self.view.zoom.max(1.) - 1.) / 2.;
+                let limit = self.view.zoom.pan_limit(paper(window).size.width);
                 self.view.offset.0 =
-                    (self.view.offset.0 + event.client_x() as f32 - *x).clamp(-limit, limit);
+                    (self.view.offset.0.clamp(-limit, limit) + event.client_x() as f32 - *x)
+                        .clamp(-limit, limit);
                 self.view.offset.1 =
-                    (self.view.offset.1 + event.client_y() as f32 - *y).clamp(-limit, limit);
+                    (self.view.offset.1.clamp(-limit, limit) + event.client_y() as f32 - *y)
+                        .clamp(-limit, limit);
                 *x = event.client_x() as f32;
                 *y = event.client_y() as f32;
             }
