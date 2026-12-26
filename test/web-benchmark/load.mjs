@@ -27,6 +27,14 @@ assert(Number.isInteger(interval) && interval >= 100 && interval <= 1000
   && 6000 % interval === 0 && (ticks * interval) % 6000 === 0,
   "Choose 100–1000 ms dividing 6000 evenly and a whole number of 6 s windows");
 const windowTicks = 6000 / interval;
+const joinSeconds = Number(process.env.DRAWPILE_LOAD_JOIN_SECONDS ?? 0);
+const joinProcess = process.env.DRAWPILE_LOAD_JOIN_PROCESS ?? "shared";
+assert(["shared", "separate"].includes(joinProcess)
+  && (joinSeconds || joinProcess === "shared"), "Choose shared or separate Chrome for a live join");
+const joinTick = Math.ceil(joinSeconds * 1000 / interval);
+assert(Number.isSafeInteger(joinSeconds) && joinSeconds >= 0
+  && (!joinSeconds || joinTick + windowTicks <= ticks),
+  "Choose an integer join time in seconds leaving at least 6 s of drawing");
 // The browser pen stays on the frame clock as simulated writers slow down.
 const penBudget = activePen ? 1 + Math.ceil(ticks * interval * 80 / 1000) : 0;
 assert(sizes.every(n => n * (ticks + 1) + 13 * cycles + 3 + penBudget <= 1048576), "Workload exceeds the room history limit");
@@ -35,6 +43,7 @@ mkdirSync("results", { recursive: true });
 const out = resolve(mkdtempSync("results/load-"));
 const replaySource = process.env.DRAWPILE_REPLAY_SOURCE;
 const projectSource = process.env.DRAWPILE_PROJECT_SOURCE;
+assert(!joinSeconds || (!projectSource && !replaySource), "Joining during drawing requires a live run");
 assert(!projectSource || (!replaySource && /^load-[a-zA-Z0-9_-]+$/.test(projectSource)),
   "Expected one saved project directory and no room replay");
 let fixture;
@@ -62,7 +71,7 @@ const metadata = {
   started: new Date().toISOString(), node: process.version, platform: process.platform,
   serverSha256: fingerprint(binary), wasmSha256: fingerprint("dist/drawpile_bg.wasm"),
   indexSha256: fingerprint("dist/index.html"), workerSha256: fingerprint("dist/export-worker.js"),
-  sizes, pattern, cycles, interval, stressUndo, activePen, replaySource, projectSource,
+  sizes, pattern, cycles, interval, stressUndo, activePen, joinSeconds, joinProcess, replaySource, projectSource,
 };
 writeFileSync(resolve(out, "run.json"), JSON.stringify(metadata, null, 2));
 const server = spawn(executable, [], {
@@ -270,7 +279,12 @@ async function observe(browser, url, name) {
             stats.replay.maxMs = Math.max(ms, stats.replay.maxMs);
           }
           stats.offset = offset;
-          stats.ready = data.getUint8(12) === 1;
+          // Ready marks the first arrival at the live edge. Later bursts
+          // can span several frames; do not count those as initial replay.
+          if (!stats.ready && data.getUint8(12) === 1) {
+            stats.ready = true;
+            stats.firstReady = { offset, bytes: stats.bytes, navigationMs: performance.now() };
+          }
           if (stats.recording) {
             const elapsed = performance.now() - apply;
             stats.calls.push(elapsed);
@@ -292,10 +306,46 @@ async function join(page, address) {
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await page.waitForFunction(() => !document.body.hasAttribute("data-painting"));
   const joinMs = performance.now() - start;
-  const { bytes, checkpoint, offset, wasmBytes, replay } = await page.evaluate(() => ({
-    ...window.stats, wasmBytes: window.benchmarkMemory.buffer.byteLength,
-  }));
-  return { joinMs, checkpoint, bytes, offset, wasmBytes, replay };
+  const metrics = await page.evaluate(() => {
+    const { bytes, checkpoint, firstReady, offset, replay } = window.stats;
+    return { bytes, checkpoint, firstReady, offset, replay, wasmBytes: window.benchmarkMemory.buffer.byteLength };
+  });
+  return { joinMs, ...metrics };
+}
+
+// The sending loop must continue on its own schedule while the additional
+// browser starts, catches up, and renders its first complete canvas.
+async function joinWhileDrawing(browser, url, name, live, latency, start) {
+  const beganMs = performance.now() - start;
+  const from = await live.page.evaluate(() => {
+    const s = window.stats;
+    return { offset: s.offset, frames: s.gaps.length, calls: s.calls.length,
+      tasks: s.longTasks.length, sent: s.sent,
+      edits: Object.fromEntries(Object.entries(s.edits).map(([name, calls]) => [name, calls.length])) };
+  });
+  const ackStart = latency.length;
+  const memoryBefore = memory.read();
+  const { page, errors, ...metrics } = await observe(browser, url, name);
+  const readyMs = performance.now() - start;
+  const memoryAfter = memory.read();
+  const acks = latency.slice(ackStart);
+  const during = await live.page.evaluate(from => {
+    const s = window.stats;
+    return { offset: s.offset, gaps: s.gaps.slice(from.frames), calls: s.calls.slice(from.calls),
+      edits: Object.entries(s.edits).map(([name, calls]) => [name, calls.slice(from.edits[name] ?? 0)]),
+      tasks: s.longTasks.length - from.tasks, sent: s.sent - from.sent };
+  }, from);
+  assert(metrics.firstReady.offset >= from.offset, "observer reached a stale prefix");
+  assert(during.offset > from.offset && acks.length, "writers made no progress while joining");
+  const report = { ...metrics, joinProcess, beganMs, readyMs, memoryBefore, memoryAfter,
+    incumbent: { from: from.offset, through: during.offset, sent: during.sent,
+      frames: during.gaps.length, frameGapMs: during.gaps.length ? summary(during.gaps) : null,
+      syncMs: during.calls.length ? summary(during.calls) : null, longTasks: during.tasks,
+      editMs: Object.fromEntries(during.edits.filter(([, v]) => v.length)
+        .map(([name, v]) => [name, { count: v.length, ...summary(v) }])),
+      acknowledgements: acks.length, ackMs: summary(acks) } };
+  if (activePen) assert(during.sent > 0, "incumbent pen stopped sending during join");
+  return { page, errors, report };
 }
 
 async function exportPng({page, localMode = false}) {
@@ -427,7 +477,7 @@ async function run(browser, url, count) {
   const before = resources();
   latency.length = 0;
   const schedule = [], delivery = [], windows = [];
-  let sampling, sampleError;
+  let sampling, sampleError, joining, lastAck = 0;
   const sample = async target => {
     const snapshot = await live.page.evaluate(() => {
       const s = window.stats;
@@ -439,8 +489,12 @@ async function run(browser, url, count) {
         painting: document.body.hasAttribute("data-painting") };
     });
     const { gaps, ...metrics } = snapshot;
+    const acknowledged = latency.slice(lastAck);
+    lastAck = latency.length;
     const record = { writers: count, pattern, interval, elapsedMs: Math.round(performance.now() - start),
       serverMemory: memory.read(),
+      ackMs: acknowledged.length ? summary(acknowledged) : null,
+      slowAcks: acknowledged.filter(ms => ms >= 100).length,
       target: target + metrics.sent, ...metrics, frames: gaps.length, frameGapMs: gaps.length ? summary(gaps) : null };
     windows.push(record);
     appendFileSync(resolve(out, "windows.jsonl"), JSON.stringify(record) + "\n");
@@ -475,7 +529,10 @@ async function run(browser, url, count) {
     window.finishPen = () => {
       cancelAnimationFrame(request);
       if (step % 30) dispatch("pointerup");
-      return { costs, samples: step, batches: window.stats.sent };
+      // Keep the full timing array in Chrome until all ACKs arrive.
+      // Serializing a long pen trace here can stall the sender clock.
+      window.penCosts = costs;
+      return { samples: step, batches: window.stats.sent };
     };
   }, activePen);
   const start = performance.now();
@@ -483,6 +540,10 @@ async function run(browser, url, count) {
     const due = start + tick * interval;
     await sleep(Math.max(0, due - performance.now()));
     schedule.push(performance.now() - due);
+    if (joinSeconds && tick === joinTick) {
+      joining = joinWhileDrawing(joinBrowser ?? browser, url, name, live, latency, start)
+        .catch(error => { sampleError = error; });
+    }
     for (let i = 0; i < count; i++) {
       // A writer with a long history undoes the last completed stroke while
       // other clients keep drawing on their own layers, then redoes it.
@@ -521,11 +582,23 @@ async function run(browser, url, count) {
     }
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     window.stats.recording = false;
-    return { ...window.stats, wasmBytes: window.benchmarkMemory.buffer.byteLength };
+    return { ...window.stats, penCosts: window.penCosts, wasmBytes: window.benchmarkMemory.buffer.byteLength };
   }, expected);
   assert.equal(liveStats.offset, expected);
   const settledMs = performance.now() - start;
   const after = resources();
+  const observer = await joining;
+  if (sampleError) throw sampleError;
+  if (observer) {
+    assert(observer.report.readyMs < elapsed && observer.report.offset < expected,
+      "Observer did not finish joining during drawing. Choose an earlier join time");
+    await observer.page.waitForFunction(n => window.stats.offset === n
+      && !document.body.hasAttribute("data-painting"), expected, { timeout: 45000 });
+    observer.report.finalOffset = expected;
+    observer.report.png = createHash("sha256").update(await exportPng(observer)).digest("hex");
+    assert.deepEqual(observer.errors, []);
+    await observer.page.close();
+  }
   writeFileSync(resolve(out, "live-" + count + ".json"), JSON.stringify({
     expected, elapsed, settledMs, windows, frameGapMs: summary(liveStats.gaps),
     wasmBytes: liveStats.wasmBytes, longTasks: liveStats.longTasks.length, server: after,
@@ -557,6 +630,7 @@ async function run(browser, url, count) {
     throw new Error("live and replay PNG exports differ");
   }
   const png = createHash("sha256").update(exports[0]).digest("hex");
+  if (observer) assert.equal(observer.report.png, png, "mid-session observer diverged from writers");
   // A fully populated canvas should only upload the blocks in the viewport.
   const zoom = await live.page.evaluate(async () => {
     const frame = () => new Promise(requestAnimationFrame);
@@ -626,12 +700,14 @@ async function run(browser, url, count) {
   await late.page.close();
   for (const peer of peers) peer.ws.close();
   const result = {
-    room: name, writers: count, editors: 1, observers: activePen ? 0 : 1, batches: expected,
-    browserPen: pen && { samples: pen.samples, batches: pen.batches, dispatchMs: summary(pen.costs) },
+    room: name, writers: count, editors: 1, observers: (activePen ? 0 : 1) + Number(!!observer),
+    midJoin: observer?.report, batches: expected,
+    browserPen: pen && { ...pen, dispatchMs: summary(liveStats.penCosts) },
     samples: (count * ticks - (stressUndo ? 4 * cycles : 0)) * 6,
     elapsedMs: elapsed, settledMs, pattern, windows, senderDelayMs: summary(schedule),
     replay: { png, maxDiff, meanDiff },
     maxBufferedBytes: Math.max(...delivery), ackMs: summary(latency),
+    slowAcks: latency.filter(ms => ms >= 100).length, totalAcks: latency.length,
     server: { cores: (after.cpu - before.cpu) * 1000 / (after.at - before.at), rssBytes: after.rss,
       peakBytes: after.peak, joinedRssBytes: joined.rss, joinedPeakBytes: joined.peak,
       deliveredBytes: peers.reduce((total,p) => total + p.bytes,0) },
@@ -647,14 +723,17 @@ async function run(browser, url, count) {
   return result;
 }
 
-let browser, memory;
+let browser, joinBrowser, memory;
 try {
   const [data] = await once(server.stdout, "data", { signal: AbortSignal.timeout(10000) });
   const url = data.toString().trim();
   if (!projectSource && !fixture) memory = monitorMemory(server.pid);
   browser = await chromium.launch({ channel: "chrome" });
+  // Launch the second process before the sender clock starts. Page startup
+  // and loading the Rust UI are still part of the timed join.
+  if (joinProcess === "separate") joinBrowser = await chromium.launch({ channel: "chrome" });
   const report = { browser: browser.version(), cpu: cpus()[0].model, cores: availableParallelism(),
-    interval, ticks, stressUndo, activePen, runs: [] };
+    interval, ticks, stressUndo, activePen, joinSeconds, joinProcess, runs: [] };
   console.log(out);
   if (projectSource) {
     const source = resolve("results", projectSource);
@@ -677,6 +756,7 @@ try {
   }
 } finally {
   memory?.close();
+  await joinBrowser?.close();
   await browser?.close();
   server.kill();
 }

@@ -40,5 +40,22 @@ for (const dir of dirs) {
       console.log(`| ${Math.round(end.elapsedMs/1000)} | ${mb(end.wasmBytes)} | ${delta} | ${server} | ${gap} | ${tasks} | ${lag} |`);
     }
     console.log();
+    if (complete?.totalAcks) {
+      console.log(`100 ms以上の ACK は全${complete.totalAcks}件中${complete.slowAcks}件、最大${complete.ackMs.max} ms。\n`);
+    }
+    for (const row of group.filter(r => r.slowAcks)) {
+      console.log(`- 約${Math.round(row.elapsedMs / 1000)}秒までの計測区間で ACK 100 ms以上が${row.slowAcks}件、最大${row.ackMs.max} ms`);
+    }
+    if (group.some(r => r.slowAcks)) console.log();
+    if (complete?.midJoin) {
+      const { beganMs, joinMs, firstReady, wasmBytes, incumbent, finalOffset, png } = complete.midJoin;
+      assert.equal(complete.batches, finalOffset);
+      assert.equal(complete.replay.png, png);
+      const mode = complete.midJoin.joinProcess === "separate" ? "別の Chrome" : "同じ Chrome";
+      console.log(`描画開始${(beganMs / 1000).toFixed(1)}秒後に${mode}から参加。表示まで${(joinMs / 1000).toFixed(2)}秒、`
+        + `初回同期までの受信量${mb(firstReady.bytes)} MB、表示時の WASM ${mb(wasmBytes)} MB。\n`);
+      console.log(`参加中の既存画面は最大フレーム間隔${incumbent.frameGapMs?.max ?? "欠測"} ms、`
+        + `長いタスク${incumbent.longTasks}件、ACK p95 ${incumbent.ackMs.p95} ms。終了時の PNG 一致。\n`);
+    }
   }
 }
