@@ -19,115 +19,137 @@ pub struct Layer {
     pub blend: Blend,
     base: Drawing,
     pub(crate) drawing: Drawing,
-    #[serde(with = "history_codec")]
     history: MarkLog,
     #[serde(skip)]
     boundary: Option<Arc<Boundary>>,
 }
 
-// Keep only the last raster edit per layer. Arc-backed tiles make both
-// snapshots cheap to capture, even when another user is mid-stroke.
+// Raster edits retain both sides. Small brush layers periodically keep
+// just the input at the start of a stroke to bound ordinary undo replay.
 struct Boundary {
     stroke: u64,
     next: usize,
     before: Drawing,
-    after: Drawing,
+    after: Option<Drawing>,
 }
 
 // Rebase and snapshot creation share completed pages. Only the partially
 // filled tail needs copying when another replica appends to this layer.
 #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 struct MarkLog {
-    pages: Vec<Arc<Vec<Mark>>>,
+    pages: Vec<Arc<MarkPage>>,
 }
 
-// Large point histories repeat brush settings, client IDs and stroke numbers.
-// Paste records already contain packed image tiles, so leave those logs intact.
-mod history_codec {
-    use super::{MarkKind, MarkLog};
+// Sealed pages are shared by snapshots, optimistic edits and the live
+// document. Paste sources are packed separately and can share tile data.
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+enum MarkPage {
+    Open(Vec<Mark>),
+    Packed(#[serde(with = "sealed_marks")] Vec<u8>),
+}
+
+mod sealed_marks {
+    use super::{Mark, MarkKind, MarkLog};
     use bincode::Options;
-    use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error, ser::Error as _};
-    use serde_bytes::Bytes;
+    use serde::{Deserializer, Serializer, de::Error};
 
-    const MAX_SIZE: usize = 64 * 1024 * 1024;
+    const MAX_RAW: usize = 64 * 1024;
 
-    #[derive(Serialize)]
-    enum Encoded<'a> {
-        Raw(&'a MarkLog),
-        Packed(&'a Bytes),
-    }
-
-    #[derive(Deserialize)]
-    enum Decoded<'a> {
-        Raw(MarkLog),
-        Packed(#[serde(borrow)] &'a Bytes),
-    }
-
-    pub fn serialize<S: Serializer>(history: &MarkLog, serializer: S) -> Result<S::Ok, S::Error> {
-        if history.pages.len() < 2
-            || history
-                .iter()
-                .any(|mark| matches!(mark.kind, MarkKind::Paste(..)))
-        {
-            return Encoded::Raw(history).serialize(serializer);
+    pub(super) fn encode(marks: &[Mark]) -> Option<Vec<u8>> {
+        if marks.iter().any(|m| matches!(m.kind, MarkKind::Paste(..))) {
+            return None;
         }
         let raw = bincode::DefaultOptions::new()
-            .serialize(history)
-            .map_err(S::Error::custom)?;
-        if raw.len() > MAX_SIZE {
-            return Encoded::Raw(history).serialize(serializer);
-        }
-        let packed = lz4_flex::block::compress_prepend_size(&raw);
-        if packed.len() >= raw.len() {
-            return Encoded::Raw(history).serialize(serializer);
-        }
-        Encoded::Packed(Bytes::new(&packed)).serialize(serializer)
+            .with_limit(MAX_RAW as u64)
+            .serialize(marks)
+            .ok()?;
+        Some(lz4_flex::block::compress_prepend_size(&raw))
     }
 
-    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<MarkLog, D::Error> {
-        let bytes = match Decoded::deserialize(deserializer)? {
-            Decoded::Raw(history) => return Ok(history),
-            Decoded::Packed(bytes) => bytes,
-        };
-        let (size, _) = lz4_flex::block::uncompressed_size(bytes).map_err(D::Error::custom)?;
-        if size > MAX_SIZE {
-            return Err(D::Error::custom("history too large"));
+    pub(super) fn decode(bytes: &[u8]) -> Option<Vec<Mark>> {
+        if lz4_flex::block::uncompressed_size(bytes).ok()?.0 > MAX_RAW {
+            return None;
         }
-        let raw = lz4_flex::block::decompress_size_prepended(bytes).map_err(D::Error::custom)?;
-        bincode::DefaultOptions::new()
-            .with_limit(MAX_SIZE as u64)
+        let raw = lz4_flex::block::decompress_size_prepended(bytes).ok()?;
+        let marks: Vec<Mark> = bincode::DefaultOptions::new()
+            .with_limit(MAX_RAW as u64)
             .deserialize(&raw)
-            .map_err(D::Error::custom)
+            .ok()?;
+        (marks.len() == MarkLog::PAGE_SIZE
+            && !marks.iter().any(|m| matches!(m.kind, MarkKind::Paste(..))))
+        .then_some(marks)
+    }
+
+    pub fn serialize<S: Serializer>(bytes: &[u8], serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_bytes(bytes)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<u8>, D::Error> {
+        let bytes: &[u8] = serde::Deserialize::deserialize(deserializer)?;
+        decode(bytes).ok_or_else(|| D::Error::custom("invalid sealed mark page"))?;
+        Ok(bytes.to_vec())
+    }
+}
+
+impl MarkPage {
+    fn len(&self) -> usize {
+        match self {
+            Self::Open(marks) => marks.len(),
+            Self::Packed(_) => MarkLog::PAGE_SIZE,
+        }
+    }
+
+    fn read(&self) -> Vec<Mark> {
+        match self {
+            Self::Open(marks) => marks.clone(),
+            Self::Packed(bytes) => sealed_marks::decode(bytes).expect("validated mark page"),
+        }
     }
 }
 
 impl MarkLog {
     const PAGE_SIZE: usize = 256;
 
+    fn len(&self) -> usize {
+        self.pages.last().map_or(0, |last| {
+            (self.pages.len() - 1) * Self::PAGE_SIZE + last.len()
+        })
+    }
+
     fn push(&mut self, mark: Mark) {
         if self
             .pages
             .last()
-            .is_none_or(|page| page.len() == Self::PAGE_SIZE)
+            .is_none_or(|page| page.len() >= Self::PAGE_SIZE)
         {
-            self.pages
-                .push(Arc::new(Vec::with_capacity(Self::PAGE_SIZE)));
+            self.pages.push(Arc::new(MarkPage::Open(Vec::with_capacity(
+                Self::PAGE_SIZE,
+            ))));
         }
-        Arc::make_mut(self.pages.last_mut().unwrap()).push(mark);
+        let page = Arc::make_mut(self.pages.last_mut().unwrap());
+        let MarkPage::Open(marks) = page else {
+            unreachable!()
+        };
+        marks.push(mark);
+        if marks.len() == Self::PAGE_SIZE
+            && let Some(bytes) = sealed_marks::encode(marks)
+        {
+            *page = MarkPage::Packed(bytes);
+        }
     }
 
-    fn iter(&self) -> impl DoubleEndedIterator<Item = &Mark> {
+    fn iter(&self) -> impl DoubleEndedIterator<Item = Mark> {
         self.from(0)
     }
 
-    fn from(&self, start: usize) -> impl DoubleEndedIterator<Item = &Mark> {
+    fn from(&self, start: usize) -> impl DoubleEndedIterator<Item = Mark> {
         self.pages
             .iter()
             .skip(start / Self::PAGE_SIZE)
             .enumerate()
             .flat_map(move |(i, page)| {
                 let skip = if i == 0 { start % Self::PAGE_SIZE } else { 0 };
-                page.iter().skip(skip)
+                page.read().into_iter().skip(skip)
             })
     }
 }
@@ -139,11 +161,15 @@ impl Layer {
         }
         let (base, start) = match &self.boundary {
             Some(b) if hidden.contains(&b.stroke) => (&b.before, b.next),
-            Some(b) => (&b.after, b.next),
+            Some(b) => (b.after.as_ref().unwrap_or(&b.before), b.next),
             None => (&self.base, 0),
         };
         let marks = || self.history.from(start);
-        if self.boundary.as_ref().is_some_and(|b| b.stroke == stroke) {
+        if self
+            .boundary
+            .as_ref()
+            .is_some_and(|b| b.stroke == stroke && b.after.is_some())
+        {
             // Switching between the cached raster inputs and outputs only
             // requires replaying the subsequent strokes.
             let mut drawing = base.clone();
@@ -353,13 +379,19 @@ impl Document {
             layer.base.pack(&mut shared);
             layer.drawing.pack(&mut shared);
             for page in &mut layer.history.pages {
-                if !page
+                let MarkPage::Open(marks) = page.as_ref() else {
+                    continue;
+                };
+                if !marks
                     .iter()
                     .any(|mark| matches!(mark.kind, MarkKind::Paste(..)))
                 {
                     continue;
                 }
-                for mark in Arc::make_mut(page) {
+                let MarkPage::Open(marks) = Arc::make_mut(page) else {
+                    unreachable!()
+                };
+                for mark in marks {
                     if let MarkKind::Paste(source, ..) = &mut mark.kind {
                         Arc::make_mut(source).pack(&mut shared);
                     }
@@ -563,6 +595,21 @@ impl Document {
         let (_, stroke) = *edits.current.get_or_insert_with(|| {
             self.next_stroke += 1;
             edits.redo.clear();
+            // Keep one bounded checkpoint per small personal layer. The
+            // starting stroke itself must be replayed on redo. An earlier
+            // undo invalidates this prefix just like a raster boundary.
+            let next = layer.history.len();
+            if layer.owner == client
+                && layer.drawing.tiles.len() <= 16
+                && next >= layer.boundary.as_ref().map_or(0, |b| b.next) + MarkLog::PAGE_SIZE
+            {
+                layer.boundary = Some(Arc::new(Boundary {
+                    stroke: self.next_stroke,
+                    next,
+                    before: layer.drawing.clone(),
+                    after: None,
+                }));
+            }
             (id, self.next_stroke)
         });
         let mut segment = Segment {
@@ -676,9 +723,9 @@ impl Document {
         layer.history.push(mark);
         layer.boundary = Some(Arc::new(Boundary {
             stroke,
-            next: layer.history.pages.iter().map(|page| page.len()).sum(),
+            next: layer.history.len(),
             before,
-            after: layer.drawing.clone(),
+            after: Some(layer.drawing.clone()),
         }));
     }
 
@@ -885,6 +932,43 @@ mod tests {
     }
 
     #[test]
+    fn undo_across_sealed_brush_pages_matches_full_replay() {
+        let mut drawing = Document::default();
+        drawing.add_owned(7, 1);
+        let mut dirty = BTreeSet::new();
+        for i in 0..300 {
+            drawing.point(
+                1,
+                7,
+                Brush::default(),
+                Sample {
+                    x: (i % 60 + 1) as f32,
+                    y: (i / 60 + 1) as f32 * 10.,
+                    pressure: 0.75,
+                },
+                &mut dirty,
+            );
+            drawing.end(1);
+        }
+        assert_eq!(
+            drawing.layer(7).unwrap().boundary.as_ref().unwrap().next,
+            512
+        );
+        let mut reference = drawing.clone();
+        reference.layers[1].boundary = None;
+        for redo in [false, true] {
+            for _ in 0..46 {
+                drawing.undo(1, redo, &mut dirty);
+                reference.undo(1, redo, &mut dirty);
+                assert_eq!(
+                    drawing.layers[1].drawing.tiles,
+                    reference.layers[1].drawing.tiles
+                );
+            }
+        }
+    }
+
+    #[test]
     fn history_shares_completed_pages_when_appending_after_a_clone() {
         let mut drawing = Document::default();
         let mut dirty = BTreeSet::new();
@@ -906,6 +990,12 @@ mod tests {
         let before = &snapshot.layers[0].history;
         let after = &drawing.layers[0].history;
         assert!(Arc::ptr_eq(&before.pages[0], &after.pages[0]));
+        assert!(matches!(before.pages[0].as_ref(), MarkPage::Packed(_)));
+        let bytes = bincode::serialize(before).unwrap();
+        let restored: MarkLog = bincode::deserialize(&bytes).unwrap();
+        assert_eq!(restored.from(249).count(), 8);
+        assert_eq!(restored.from(249).rev().count(), 8);
+        assert!(sealed_marks::decode(&[255; 20]).is_none());
         assert_eq!(before.pages[1].len(), 1);
         assert_eq!(after.pages[1].len(), 2);
         drawing.undo(1, false, &mut dirty);

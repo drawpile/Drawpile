@@ -14,7 +14,7 @@ use std::{
 };
 
 const MAX_BYTES: usize = 64 * 1024 * 1024;
-pub const TAG: u8 = 10;
+pub const TAG: u8 = 11;
 const HEADER: usize = 15;
 
 fn codec() -> impl Options {

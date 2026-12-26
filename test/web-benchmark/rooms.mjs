@@ -59,7 +59,7 @@ function batch(frame) {
 }
 
 function sync(frame) {
-  if (frame[12] === 10) {
+  if (frame[12] === 11) {
     return { epoch: Number(frame.readBigUInt64LE(0)), offset: frame.readUInt32LE(8), ready: false, batches: [] };
   }
   const batches = [];

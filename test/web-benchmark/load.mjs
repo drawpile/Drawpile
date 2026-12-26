@@ -183,7 +183,7 @@ async function observe(browser, url, name) {
           const data = new DataView(event.data);
           stats.bytes += data.byteLength;
           let offset = data.getUint32(8, true);
-          if (data.getUint8(12) === 10) {
+          if (data.getUint8(12) === 11) {
             stats.checkpoint ??= { offset, bytes: 0, decodeMs: 0, parts: 0 };
             handler.call(this, event);
             stats.checkpoint.bytes += data.byteLength;
@@ -388,7 +388,7 @@ async function run(browser, url, count) {
   let warm, restoredEditMs;
   if (late.checkpoint) {
     await late.page.waitForFunction(async () => {
-      const cache = await caches.open("drawpile-checkpoint-v10");
+      const cache = await caches.open("drawpile-checkpoint-v11");
       return !!(await cache.match("/.drawpile/last-checkpoint"));
     });
     // A cached prefix must still accept new commands sent after the initial join.
