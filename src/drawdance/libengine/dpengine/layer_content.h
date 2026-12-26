@@ -67,6 +67,10 @@ int DP_layer_content_refcount(DP_LayerContent *lc);
 
 bool DP_layer_content_transient(DP_LayerContent *lc);
 
+#ifdef DP_PERSISTENCE_DEBUG
+void DP_layer_content_persistent_check(DP_LayerContent *lc);
+#endif
+
 void DP_layer_content_diff(DP_LayerContent *lc, DP_LayerProps *lp,
                            DP_LayerContent *prev_lc, DP_LayerProps *prev_lp,
                            DP_CanvasDiff *diff, int only_layer_id);

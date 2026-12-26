@@ -50,6 +50,10 @@ int DP_annotation_refcount(DP_Annotation *a);
 
 bool DP_annotation_transient(DP_Annotation *a);
 
+#ifdef DP_PERSISTENCE_DEBUG
+void DP_annotation_persistent_check(DP_Annotation *a);
+#endif
+
 int DP_annotation_id(DP_Annotation *a);
 
 int DP_annotation_x(DP_Annotation *a);

@@ -97,6 +97,10 @@ int DP_canvas_state_refcount(DP_CanvasState *cs);
 
 bool DP_canvas_state_transient(DP_CanvasState *cs);
 
+#ifdef DP_PERSISTENCE_DEBUG
+void DP_canvas_state_persistent_check(DP_CanvasState *cs);
+#endif
+
 bool DP_canvas_state_null(DP_CanvasState *cs);
 
 int DP_canvas_state_width(DP_CanvasState *cs);

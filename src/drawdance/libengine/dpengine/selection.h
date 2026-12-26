@@ -23,6 +23,10 @@ int DP_selection_refcount(DP_Selection *sel);
 
 bool DP_selection_transient(DP_Selection *sel);
 
+#ifdef DP_PERSISTENCE_DEBUG
+void DP_selection_persistent_check(DP_Selection *sel);
+#endif
+
 unsigned int DP_selection_context_id(DP_Selection *sel);
 
 int DP_selection_id(DP_Selection *sel);

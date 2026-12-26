@@ -49,6 +49,10 @@ int DP_layer_props_refcount(DP_LayerProps *lp);
 
 bool DP_layer_props_transient(DP_LayerProps *lp);
 
+#ifdef DP_PERSISTENCE_DEBUG
+void DP_layer_props_persistent_check(DP_LayerProps *lp);
+#endif
+
 int DP_layer_props_id(DP_LayerProps *lp);
 
 uint16_t DP_layer_props_opacity(DP_LayerProps *lp);

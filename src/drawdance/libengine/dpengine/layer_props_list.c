@@ -131,6 +131,24 @@ bool DP_layer_props_list_transient(DP_LayerPropsList *lpl)
     return lpl->transient;
 }
 
+#ifdef DP_PERSISTENCE_DEBUG
+void DP_layer_props_list_persistent_check(DP_LayerPropsList *lpl)
+{
+    DP_ASSERT(lpl);
+    DP_ASSERT(DP_atomic_get(&lpl->refcount) > 0);
+    if (lpl->transient) {
+        DP_warn("Layer props list is transient");
+    }
+    else {
+        int count = lpl->count;
+        for (int i = 0; i < count; ++i) {
+            DP_ASSERT(lpl->elements[i].layer_props);
+            DP_layer_props_persistent_check(lpl->elements[i].layer_props);
+        }
+    }
+}
+#endif
+
 int DP_layer_props_list_count(DP_LayerPropsList *lpl)
 {
     DP_ASSERT(lpl);

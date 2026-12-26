@@ -142,6 +142,22 @@ bool DP_layer_props_transient(DP_LayerProps *lp)
     return lp->transient;
 }
 
+#ifdef DP_PERSISTENCE_DEBUG
+void DP_layer_props_persistent_check(DP_LayerProps *lp)
+{
+    DP_ASSERT(lp);
+    DP_ASSERT(DP_atomic_get(&lp->refcount) > 0);
+    if (lp->transient) {
+        DP_warn("Layer props %d is transient", lp->id);
+    }
+    else {
+        DP_LayerPropsList *children = lp->children;
+        if (children)
+            DP_layer_props_list_persistent_check(children);
+    }
+}
+#endif
+
 int DP_layer_props_id(DP_LayerProps *lp)
 {
     DP_ASSERT(lp);

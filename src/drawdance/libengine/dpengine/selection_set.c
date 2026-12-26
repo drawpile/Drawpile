@@ -105,6 +105,24 @@ bool DP_selection_set_transient(DP_SelectionSet *ss)
     return ss->transient;
 }
 
+#ifdef DP_PERSISTENCE_DEBUG
+void DP_selection_set_persistent_check(DP_SelectionSet *ss)
+{
+    DP_ASSERT(ss);
+    DP_ASSERT(DP_atomic_get(&ss->refcount) > 0);
+    if (ss->transient) {
+        DP_warn("Selection set is transient");
+    }
+    else {
+        int count = ss->count;
+        for (int i = 0; i < count; ++i) {
+            DP_ASSERT(ss->elements[i].sel);
+            DP_selection_persistent_check(ss->elements[i].sel);
+        }
+    }
+}
+#endif
+
 bool DP_selection_set_null(DP_SelectionSet *ss)
 {
     if (ss) {

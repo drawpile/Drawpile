@@ -123,6 +123,17 @@ bool DP_key_frame_transient(DP_KeyFrame *kf)
     return kf->transient;
 }
 
+#ifdef DP_PERSISTENCE_DEBUG
+void DP_key_frame_persistent_check(DP_KeyFrame *kf)
+{
+    DP_ASSERT(kf);
+    DP_ASSERT(DP_atomic_get(&kf->refcount) > 0);
+    if (kf->transient) {
+        DP_warn("Key frame is transient");
+    }
+}
+#endif
+
 const char *DP_key_frame_title(DP_KeyFrame *kf, size_t *out_length)
 {
     DP_ASSERT(kf);

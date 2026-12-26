@@ -29,6 +29,10 @@ int DP_timeline_refcount(DP_Timeline *tl);
 
 bool DP_timeline_transient(DP_Timeline *tl);
 
+#ifdef DP_PERSISTENCE_DEBUG
+void DP_timeline_persistent_check(DP_Timeline *tl);
+#endif
+
 bool DP_timeline_null(DP_Timeline *tl);
 
 int DP_timeline_track_count(DP_Timeline *tl);

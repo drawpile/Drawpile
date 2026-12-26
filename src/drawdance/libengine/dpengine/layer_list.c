@@ -232,6 +232,31 @@ bool DP_layer_list_transient(DP_LayerList *ll)
     return ll->transient;
 }
 
+#ifdef DP_PERSISTENCE_DEBUG
+void DP_layer_list_persistent_check(DP_LayerList *ll)
+{
+    DP_ASSERT(ll);
+    DP_ASSERT(DP_atomic_get(&ll->refcount) > 0);
+    if (ll->transient) {
+        DP_warn("Layer list is transient");
+    }
+    else {
+        int count = ll->count;
+        for (int i = 0; i < count; ++i) {
+            DP_LayerListEntry *lle = &ll->elements[i];
+            if (lle->is_group) {
+                DP_ASSERT(lle->group);
+                DP_layer_group_persistent_check(lle->group);
+            }
+            else {
+                DP_ASSERT(lle->content);
+                DP_layer_content_persistent_check(lle->content);
+            }
+        }
+    }
+}
+#endif
+
 
 static void mark_layer_list_entry(DP_CanvasDiff *diff, DP_LayerListEntry *lle,
                                   bool is_group)

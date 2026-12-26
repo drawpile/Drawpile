@@ -52,6 +52,10 @@ int DP_layer_props_list_refcount(DP_LayerPropsList *lpl);
 
 bool DP_layer_props_list_transient(DP_LayerPropsList *lpl);
 
+#ifdef DP_PERSISTENCE_DEBUG
+void DP_layer_props_list_persistent_check(DP_LayerPropsList *lpl);
+#endif
+
 int DP_layer_props_list_count(DP_LayerPropsList *lpl);
 
 DP_LayerProps *DP_layer_props_list_at_noinc(DP_LayerPropsList *lpl, int index);

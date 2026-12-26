@@ -2354,6 +2354,9 @@ DP_CanvasState *DP_paint_engine_view_canvas_state_inc(DP_PaintEngine *pe)
     DP_CanvasState *cs = pe->view_cs;
     if (DP_canvas_state_transient(cs)) {
         DP_transient_canvas_state_persist((DP_TransientCanvasState *)cs);
+#ifdef DP_PERSISTENCE_DEBUG
+        DP_canvas_state_persistent_check(cs);
+#endif
     }
     return DP_canvas_state_incref(pe->view_cs);
 }

@@ -121,6 +121,24 @@ bool DP_track_transient(DP_Track *t)
     return t->transient;
 }
 
+#ifdef DP_PERSISTENCE_DEBUG
+void DP_track_persistent_check(DP_Track *t)
+{
+    DP_ASSERT(t);
+    DP_ASSERT(DP_atomic_get(&t->refcount) > 0);
+    if (t->transient) {
+        DP_warn("Track %d is transient", t->id);
+    }
+    else {
+        int count = t->count;
+        for (int i = 0; i < count; ++i) {
+            DP_ASSERT(t->elements[i].key_frame);
+            DP_key_frame_persistent_check(t->elements[i].key_frame);
+        }
+    }
+}
+#endif
+
 int DP_track_id(DP_Track *t)
 {
     DP_ASSERT(t);

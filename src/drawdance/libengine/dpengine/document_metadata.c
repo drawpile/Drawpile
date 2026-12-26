@@ -171,6 +171,17 @@ bool DP_document_metadata_transient(DP_DocumentMetadata *dm)
     return dm->transient;
 }
 
+#ifdef DP_PERSISTENCE_DEBUG
+void DP_document_metadata_persistent_check(DP_DocumentMetadata *dm)
+{
+    DP_ASSERT(dm);
+    DP_ASSERT(DP_atomic_get(&dm->refcount) > 0);
+    if (dm->transient) {
+        DP_warn("Document metadata is transient");
+    }
+}
+#endif
+
 bool DP_document_metadata_null(DP_DocumentMetadata *dm)
 {
     if (dm) {

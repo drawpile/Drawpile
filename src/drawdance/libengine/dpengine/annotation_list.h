@@ -51,6 +51,10 @@ int DP_annotation_list_refcount(DP_AnnotationList *al);
 
 bool DP_annotation_list_transient(DP_AnnotationList *al);
 
+#ifdef DP_PERSISTENCE_DEBUG
+void DP_annotation_list_persistent_check(DP_AnnotationList *al);
+#endif
+
 int DP_annotation_list_count(DP_AnnotationList *al);
 
 DP_Annotation *DP_annotation_list_at_noinc(DP_AnnotationList *al, int index);

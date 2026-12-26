@@ -27,6 +27,10 @@ int DP_track_refcount(DP_Track *t);
 
 bool DP_track_transient(DP_Track *t);
 
+#ifdef DP_PERSISTENCE_DEBUG
+void DP_track_persistent_check(DP_Track *t);
+#endif
+
 int DP_track_id(DP_Track *t);
 
 const char *DP_track_title(DP_Track *t, size_t *out_length);
