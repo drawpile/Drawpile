@@ -114,7 +114,10 @@ impl Board {
             ));
         }
         #[cfg(target_arch = "wasm32")]
-        {
+        let pressure_available = true;
+        #[cfg(windows)]
+        let pressure_available = self.pressure_available();
+        if pressure_available {
             controls = controls.child(button("Pen pressure", settings.pressure).on_click(
                 cx.listener(|b, _, _, cx| {
                     b.pen.settings.pressure = !b.pen.settings.pressure;

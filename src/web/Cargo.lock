@@ -1065,6 +1065,7 @@ dependencies = [
  "libm",
  "lz4_flex",
  "png",
+ "raw-window-handle",
  "redb",
  "serde",
  "serde_bytes",
@@ -1077,6 +1078,7 @@ dependencies = [
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

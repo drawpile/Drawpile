@@ -8,11 +8,13 @@ use std::{cell::Cell, rc::Rc};
 
 mod files;
 mod room;
+mod tablet;
 use files::Launch;
 pub(super) use room::Connection;
 
 #[derive(Default)]
 pub(super) struct Native {
+    tablet: Option<Rc<tablet::Tablet>>,
     focus: Option<FocusHandle>,
     dialog: Option<Dialog>,
     text: String,
@@ -28,6 +30,7 @@ enum Dialog {
 }
 
 pub(super) struct PointerEvent {
+    pen: Option<tablet::Pen>,
     kind: &'static str,
     position: gpui::Point<Pixels>,
     button: Option<MouseButton>,
@@ -40,6 +43,9 @@ impl PointerEvent {
     }
 
     pub(super) fn time_stamp(&self) -> f64 {
+        if let Some(pen) = self.pen {
+            return pen.millis as f64;
+        }
         static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
         START
             .get_or_init(std::time::Instant::now)
@@ -55,13 +61,13 @@ impl PointerEvent {
         f32::from(self.position.y).round() as i32
     }
     pub(super) fn pointer_id(&self) -> i32 {
-        1
+        self.pen.map_or(1, |pen| -1 - i32::from(pen.id))
     }
     pub(super) fn pointer_type(&self) -> &'static str {
-        "mouse"
+        if self.pen.is_some() { "pen" } else { "mouse" }
     }
     pub(super) fn pressure(&self) -> f32 {
-        1.
+        self.pen.map_or(1., |pen| pen.pressure)
     }
     pub(super) fn type_(&self) -> String {
         self.kind.into()
@@ -78,7 +84,8 @@ impl PointerEvent {
     }
     pub(super) fn buttons(&self) -> u16 {
         match (self.kind, self.button) {
-            ("pointerup", _) => 0,
+            ("pointerup" | "pointercancel", _) => 0,
+            _ if self.pen.is_some_and(|pen| pen.erase) => 32,
             (_, Some(MouseButton::Left)) => 1,
             (_, Some(MouseButton::Middle)) => 4,
             _ => 0,
@@ -87,6 +94,10 @@ impl PointerEvent {
 }
 
 impl Board {
+    pub(super) fn pressure_available(&self) -> bool {
+        self.native.tablet.is_some()
+    }
+
     fn dialog(&mut self, dialog: Dialog, text: String, cx: &mut Context<Self>) {
         self.native.dialog = Some(dialog);
         self.native.text = text;
@@ -201,6 +212,17 @@ impl Board {
             focus
         });
         let modal = self.native.dialog.is_some();
+        if let Some(tablet) = &self.native.tablet {
+            let enabled = !modal
+                && !self.export.open
+                && self.view.tool == Tool::Draw
+                && !self.view.space
+                && self.color_drag.is_none();
+            tablet.viewport(
+                enabled.then(|| workspace(window).intersect(&self.view.bounds(window))),
+                window.scale_factor(),
+            );
+        }
         let mut root = if let Some(dialog) = &self.native.dialog {
             let label = match dialog {
                 Dialog::Rename(_) => "Layer name",
@@ -278,6 +300,7 @@ impl Board {
                 if b.pointer.is_some() || b.color_drag.is_some() {
                     b.pointer(
                         PointerEvent {
+                            pen: None,
                             kind: "pointermove",
                             position: e.position,
                             button: e.pressed_button,
@@ -309,6 +332,7 @@ impl Board {
                     cx.listener(move |b, e: &MouseDownEvent, w, cx| {
                         b.pointer(
                             PointerEvent {
+                                pen: None,
                                 kind: "pointerdown",
                                 position: e.position,
                                 button: Some(button),
@@ -324,6 +348,7 @@ impl Board {
                     cx.listener(move |b, e: &MouseUpEvent, w, cx| {
                         b.pointer(
                             PointerEvent {
+                                pen: None,
                                 kind: "pointerup",
                                 position: e.position,
                                 button: Some(button),
@@ -464,6 +489,7 @@ pub fn start_desktop() {
                     window.set_window_title("Drawpile Rust");
                     let board = cx.new(|cx| {
                         let mut board = Board::default();
+                        board.native.tablet = tablet::attach(window, cx);
                         match launch {
                             Launch::Room(room) => board.join_room(&room, cx),
                             Launch::Open(path) => board.load_path(path, cx),
@@ -484,9 +510,11 @@ pub fn start_desktop() {
                         window.on_next_frame(move |window, cx| {
                             test_board.update(cx, |b, cx| {
                                 let center = b.view.bounds(window).center();
+                                assert!(b.pressure_available(), "Windows Ink listener failed to attach");
                                 for kind in ["pointerdown", "pointerup"] {
                                     b.pointer(
                                         PointerEvent {
+                                            pen: None,
                                             kind,
                                             position: center,
                                             button: Some(MouseButton::Left),
@@ -520,6 +548,7 @@ pub fn start_desktop() {
                                     ] {
                                         b.pointer(
                                             PointerEvent {
+                                                pen: None,
                                                 kind,
                                                 position,
                                                 button: Some(MouseButton::Left),
@@ -546,6 +575,7 @@ pub fn start_desktop() {
                                         ("pointermove", end), ("pointerup", end),
                                     ] {
                                         b.pointer(PointerEvent {
+                                            pen: None,
                                             kind, position, button: Some(MouseButton::Left), shift:false,
                                         },window,cx);
                                     }
@@ -553,10 +583,11 @@ pub fn start_desktop() {
                                     assert_eq!(b.session.drawing.color(x,1024),b.brush.color);
                                     b.edit(false,cx);
                                     assert_eq!(b.session.drawing.color(x,1024),[255;3]);
+                                    tablet::smoke_test(b, window, cx);
                                 });
                                 success.set(true);
                                 eprintln!(
-                                    "GPUI stroke, smoothing, tile upload, gradient, undo and redo passed"
+                                    "GPUI stroke, Windows Ink samples, erasing, smoothing, tile upload, gradient, undo and redo passed"
                                 );
                                 window.remove_window();
                             });

@@ -12,7 +12,7 @@ publish = false
 crate-type = ["cdylib", "rlib"]
 
 [features]
-desktop = ["dep:gpui", "dep:gpui_platform_windows", "dep:image", "dep:smallvec", "dep:futures-util", "dep:getrandom", "dep:tokio-tungstenite", "dep:tempfile"]
+desktop = ["dep:gpui", "dep:gpui_platform_windows", "dep:image", "dep:smallvec", "dep:futures-util", "dep:getrandom", "dep:tokio-tungstenite", "dep:tempfile", "dep:raw-window-handle", "dep:windows-sys"]
 
 [[bin]]
 name = "drawpile"
@@ -30,6 +30,8 @@ bincode = "1.3.3"
 lz4_flex = { version = "0.11", default-features = false, features = ["std", "safe-encode", "safe-decode", "checked-decode"] }
 
 [target.'cfg(windows)'.dependencies]
+raw-window-handle = { version = "0.6.2", optional = true }
+windows-sys = { version = "0.61.2", optional = true, features = ["Win32_Graphics_Gdi", "Win32_UI_Input_Pointer", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 tempfile = { version = "3", default-features = false, optional = true }
 futures-util = { version = "0.3", features = ["sink"], optional = true }
 getrandom = { version = "0.4", optional = true }
