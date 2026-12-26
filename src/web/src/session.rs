@@ -110,9 +110,11 @@ pub struct Sync {
 struct ProjectLog {
     pages: Vec<ProjectPage>,
     tail: Vec<(u64, Command)>,
+    writers: strokes::Writers,
 }
 
 enum ProjectPage {
+    Predicted(Vec<u8>),
     Strokes(Vec<u8>),
     Columns(Vec<u8>),
     Rows(Vec<u8>),
@@ -124,8 +126,8 @@ impl ProjectLog {
     fn push(&mut self, entry: (u64, Command)) {
         self.tail.push(entry);
         if self.tail.len() == Self::PAGE {
-            if let Some(data) = strokes::pack(&self.tail) {
-                self.pages.push(ProjectPage::Strokes(data));
+            if let Some(data) = strokes::pack(&self.tail, &mut self.writers) {
+                self.pages.push(ProjectPage::Predicted(data));
                 self.tail.clear();
                 return;
             }
@@ -145,9 +147,10 @@ impl ProjectLog {
 
     fn write<S: serde::ser::SerializeSeq>(&self, seq: &mut S) -> Result<(), S::Error> {
         use serde::ser::Error;
+        let mut writers = strokes::Writers::default();
         for page in &self.pages {
             let commands = page
-                .decode()
+                .decode(&mut writers)
                 .ok_or_else(|| S::Error::custom("invalid project page"))?;
             for command in commands {
                 seq.serialize_element(&command)?;

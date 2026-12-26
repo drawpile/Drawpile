@@ -51,11 +51,16 @@ impl ProjectPage {
             Self::Columns(data) => (0, data),
             Self::Rows(data) => (1, data),
             Self::Strokes(data) => (2, data),
+            Self::Predicted(data) => (3, data),
         }
     }
 
-    pub(super) fn decode(&self) -> Option<Vec<(u64, Command)>> {
+    pub(super) fn decode(
+        &self,
+        writers: &mut super::strokes::Writers,
+    ) -> Option<Vec<(u64, Command)>> {
         match self {
+            Self::Predicted(bytes) => super::strokes::unpack_predicted(bytes, writers),
             Self::Columns(bytes) => crate::columns::unpack::<_, PAGE>(bytes),
             Self::Strokes(bytes) => super::strokes::unpack(bytes),
             Self::Rows(bytes) => {
@@ -96,6 +101,7 @@ impl Replica {
         let mut last = ProjectLog {
             pages: Vec::new(),
             tail: self.history.tail.clone(),
+            writers: self.history.writers.clone(),
         };
         for batch in &self.pending {
             for command in &batch.commands {
@@ -247,9 +253,11 @@ impl<R: Read> ProjectReader<R> {
             0 => ProjectPage::Columns(data),
             1 => ProjectPage::Rows(data),
             2 => ProjectPage::Strokes(data),
+            3 => ProjectPage::Predicted(data),
             _ => return None,
         };
-        self.apply(&page.decode()?)?;
+        let commands = page.decode(&mut self.local.history.writers)?;
+        self.apply(&commands)?;
         self.local.history.pages.push(page);
         self.pages -= 1;
         Some(true)
@@ -290,6 +298,36 @@ impl<R: Read> ProjectReader<R> {
 mod tests {
     use super::*;
     use crate::drawing::{Brush, Sample};
+
+    #[test]
+    fn pending_points_use_a_private_dictionary_and_reopened_pages_can_continue() {
+        let mut state = Replica::new(7);
+        let mut dirty = BTreeSet::new();
+        let point = |x| {
+            Command::LayerPoint(
+                0,
+                Brush::default(),
+                Sample {
+                    x,
+                    y: 5.,
+                    pressure: 1.,
+                },
+            )
+        };
+        for i in 0..PAGE * 2 - 1 {
+            state.history.push((7, point((i % 8) as f32)));
+        }
+        state.enqueue(point(14.), &mut dirty);
+        let bytes = state.paged_project().unwrap();
+        assert_eq!(bytes, state.paged_project().unwrap());
+        let mut local = Replica::from_project(&bytes).unwrap();
+        assert_eq!(bytes, local.paged_project().unwrap());
+        for i in 0..PAGE {
+            local.history.push((7, point((i % 11) as f32)));
+        }
+        let loaded = Replica::from_project(&local.paged_project().unwrap()).unwrap();
+        assert_eq!(local.project().unwrap(), loaded.project().unwrap());
+    }
 
     #[test]
     fn saves_sealed_pages_and_pending_edits_once() {
