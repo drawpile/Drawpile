@@ -495,12 +495,17 @@ pub(super) fn download_array(
     mime: &str,
     name: &str,
 ) -> Result<(), JsValue> {
-    let window = web_sys::window().unwrap();
     let parts = js_sys::Array::new();
     parts.push(data);
+    download_parts(&parts, mime, name)
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(super) fn download_parts(parts: &js_sys::Array, mime: &str, name: &str) -> Result<(), JsValue> {
+    let window = web_sys::window().unwrap();
     let options = BlobPropertyBag::new();
     options.set_type(mime);
-    let blob = Blob::new_with_u8_array_sequence_and_options(&parts, &options)?;
+    let blob = Blob::new_with_u8_array_sequence_and_options(parts, &options)?;
     let url = Url::create_object_url_with_blob(&blob)?;
     let link: HtmlAnchorElement = window
         .document()

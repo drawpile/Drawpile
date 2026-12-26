@@ -45,7 +45,7 @@
       pending.push(resolve);
       tasks.port2.postMessage(null);
     });
-    window.drawpileEncode = async (module, pixels, mime, quality) => {
+    window.drawpileEncode = async (module, pixels, mime, quality, width, height) => {
       const worker = new Worker("./export-worker.js", {type: "module"});
       let timer;
       try {
@@ -56,7 +56,7 @@
             event.preventDefault();
             reject(new Error(event.message || "Image worker failed"));
           };
-          worker.postMessage({module, pixels, mime, quality}, [pixels.buffer]);
+          worker.postMessage({module, pixels, mime, quality, width, height}, [pixels.buffer]);
         });
       } finally {
         clearTimeout(timer);

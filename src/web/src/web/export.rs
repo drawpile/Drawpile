@@ -9,7 +9,6 @@ pub(super) enum ExportFormat {
     Png,
     Jpeg(u8),
     Webp,
-    #[cfg(windows)]
     Ora,
 }
 
@@ -20,7 +19,6 @@ impl ExportFormat {
             Self::Png => "drawpile.png",
             Self::Jpeg(_) => "drawpile.jpg",
             Self::Webp => "drawpile.webp",
-            #[cfg(windows)]
             Self::Ora => "drawpile.ora",
         }
     }
@@ -32,6 +30,7 @@ impl ExportFormat {
             Self::Png => "image/png",
             Self::Jpeg(_) => "image/jpeg",
             Self::Webp => "image/webp",
+            Self::Ora => "image/openraster",
         }
     }
 
@@ -41,8 +40,7 @@ impl ExportFormat {
             Self::Png => drawing.png().ok(),
             Self::Jpeg(quality) => drawing.jpeg(quality).ok(),
             Self::Webp => drawing.webp().ok(),
-            #[cfg(windows)]
-            Self::Ora => None, // streamed directly to a temporary file
+            Self::Ora => None, // streamed separately
         }
     }
 }
@@ -96,7 +94,6 @@ impl Board {
             "arrowright" | "right" if matches!(self.export.format, ExportFormat::Jpeg(_)) => {
                 self.change_quality(1, cx)
             }
-            #[cfg(windows)]
             "4" => {
                 self.export.format = ExportFormat::Ora;
                 cx.notify();
@@ -120,7 +117,6 @@ impl Board {
             ("PNG", ExportFormat::Png),
             ("JPEG", ExportFormat::Jpeg(self.export.quality)),
             ("WebP", ExportFormat::Webp),
-            #[cfg(windows)]
             ("ORA", ExportFormat::Ora),
         ] {
             formats = formats.child(
@@ -133,11 +129,7 @@ impl Board {
                     })),
             );
         }
-        let layered = match self.export.format {
-            #[cfg(windows)]
-            ExportFormat::Ora => true,
-            _ => false,
-        };
+        let layered = self.export.format == ExportFormat::Ora;
         let scope = if layered {
             "All layers, including hidden"
         } else {
