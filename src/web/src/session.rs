@@ -60,7 +60,7 @@ impl Command {
                     && drawing.layers.len() > count
                     && let Some(layer) = drawing.layers.iter_mut().find(|layer| layer.id == new)
                 {
-                    layer.owner = client;
+                    std::sync::Arc::make_mut(layer).owner = client;
                 }
             }
             Self::Raster(id, op) => drawing.raster(client, id, op, dirty),
@@ -303,6 +303,12 @@ impl Replica {
                 self.pending.pop_front();
                 self.sent = self.sent.saturating_sub(1);
             } else {
+                // A pending edit must be rebased once this remote batch
+                // arrives. Release the optimistic view before applying the
+                // batch so unrelated layers stay unique in the confirmed copy.
+                if !rebase && self.confirmed.is_some() {
+                    self.drawing = Document::default();
+                }
                 rebase = true;
             }
             // Once all pending commands are acknowledged, the optimistic drawing
@@ -323,9 +329,12 @@ impl Replica {
                 self.history.push((batch.client, command));
             }
         }
-        if rebase && let Some(confirmed) = &self.confirmed {
+        if rebase && let Some(confirmed) = self.confirmed.take() {
             dirty.extend(confirmed_tiles);
-            self.drawing = confirmed.clone();
+            self.drawing = confirmed;
+            if !self.pending.is_empty() {
+                self.confirmed = Some(self.drawing.clone());
+            }
             for batch in &self.pending {
                 for command in &batch.commands {
                     command.apply(&mut self.drawing, batch.client, dirty);
@@ -380,6 +389,101 @@ mod tests {
             batches,
             ready: true,
         }
+    }
+
+    #[test]
+    fn speculative_strokes_share_untouched_layers_across_a_remote_edit() {
+        use std::sync::Arc;
+        let mut local = Replica::new(1);
+        let mut dirty = BTreeSet::new();
+        local.receive(sync(0, vec![]), &mut dirty).unwrap();
+        local.drawing.add_owned(1, 2);
+        local.drawing.add_owned(2, 3);
+        let spectator = local.drawing.layers[2].clone();
+        let remote = Arc::as_ptr(&local.drawing.layers[1]);
+        local.enqueue(point(20.), &mut dirty);
+        let confirmed = local.confirmed.as_ref().unwrap();
+        assert!(!Arc::ptr_eq(&local.drawing.layers[0], &confirmed.layers[0]));
+        assert!(Arc::ptr_eq(&local.drawing.layers[1], &confirmed.layers[1]));
+        let change = Batch {
+            client: 2,
+            id: 1,
+            commands: vec![Command::Rename(1, "ink".into())],
+        };
+        local.receive(sync(0, vec![change]), &mut dirty).unwrap();
+        assert_eq!(local.drawing.layers[1].name, "ink");
+        assert_eq!(Arc::as_ptr(&local.drawing.layers[1]), remote);
+        assert!(Arc::ptr_eq(&local.drawing.layers[2], &spectator));
+        assert!(local.drawing.composite((0, 0)).is_some());
+        assert!(
+            local
+                .confirmed
+                .as_ref()
+                .unwrap()
+                .composite((0, 0))
+                .is_none()
+        );
+    }
+
+    #[test]
+    #[ignore = "timing probe, run in release mode with --ignored --nocapture"]
+    fn active_writer_128_layers() {
+        let mut local = Replica::new(1);
+        let mut dirty = BTreeSet::new();
+        local.receive(sync(0, vec![]), &mut dirty).unwrap();
+        for id in 0..128 {
+            local.drawing.add_owned(id, id + 1);
+            local.drawing.raster(
+                id + 1,
+                id,
+                Raster::Fill {
+                    x: 0,
+                    y: 0,
+                    color: [250; 3],
+                },
+                &mut dirty,
+            );
+        }
+        let mut times = Vec::new();
+        for i in 0..100 {
+            dirty.clear();
+            let start = std::time::Instant::now();
+            local.enqueue(point(10. + i as f32), &mut dirty);
+            local.enqueue(Command::End, &mut dirty);
+            let mut sent = Vec::new();
+            local.flush(|b| {
+                sent.push(b.clone());
+                true
+            });
+            let remote = Batch {
+                client: 2,
+                id: i + 1,
+                commands: vec![
+                    Command::LayerPoint(
+                        1,
+                        Brush::default(),
+                        Sample {
+                            x: 128.,
+                            y: 10. + i as f32,
+                            pressure: 1.,
+                        },
+                    ),
+                    Command::End,
+                ],
+            };
+            local
+                .receive(sync(local.offset, vec![remote]), &mut dirty)
+                .unwrap();
+            local.receive(sync(local.offset, sent), &mut dirty).unwrap();
+            times.push(start.elapsed().as_micros());
+            assert!(dirty.contains(&(2, (10 + i as u32) / 64)));
+            assert_eq!(local.pending_count(), 0);
+        }
+        times.sort_unstable();
+        println!(
+            "active writer (us) median={} p95={} max={}",
+            times[49], times[94], times[99]
+        );
     }
 
     #[test]

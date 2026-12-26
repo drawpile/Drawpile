@@ -353,8 +353,10 @@ struct Edits {
 pub struct Document {
     // Checkpoints transmit each layer independently of the document metadata.
     #[serde(skip)]
-    pub layers: Vec<Layer>,
-    edits: BTreeMap<u64, Edits>,
+    // A speculative local edit must not copy unrelated tile maps, undo
+    // stacks or mark page lists. Ownership is checked before mutation.
+    pub layers: Vec<Arc<Layer>>,
+    edits: BTreeMap<u64, Arc<Edits>>,
     hidden_strokes: BTreeSet<u64>,
     next_stroke: u64,
     next_layer: usize,
@@ -378,6 +380,7 @@ impl Document {
     pub(crate) fn pack_tiles(&mut self) {
         let mut shared = std::collections::HashMap::new();
         for layer in &mut self.layers {
+            let layer = Arc::make_mut(layer);
             // The server keeps only the packed snapshot between refreshes.
             layer.boundary = None;
             layer.base.pack(&mut shared);
@@ -403,7 +406,9 @@ impl Document {
             }
         }
         for edit in self.edits.values_mut() {
-            if let Some((drawing, _)) = &mut edit.clipboard {
+            if edit.clipboard.is_some()
+                && let Some((drawing, _)) = &mut Arc::make_mut(edit).clipboard
+            {
                 Arc::make_mut(drawing).pack(&mut shared);
             }
         }
@@ -421,7 +426,7 @@ impl Document {
         if self.layers.len() >= MAX_LAYERS || self.layers.iter().any(|layer| layer.id == id) {
             return;
         }
-        self.layers.push(Layer {
+        self.layers.push(Arc::new(Layer {
             id,
             owner,
             name: format!("Layer {}", self.next_layer),
@@ -433,12 +438,15 @@ impl Document {
             drawing: Drawing::default(),
             history: MarkLog::default(),
             boundary: None,
-        });
+        }));
         self.next_layer += 1;
     }
 
     pub fn layer(&self, id: u64) -> Option<&Layer> {
-        self.layers.iter().find(|layer| layer.id == id)
+        self.layers
+            .iter()
+            .find(|layer| layer.id == id)
+            .map(Arc::as_ref)
     }
 
     pub fn owned_by(&self, id: u64, client: u64, base_owner: u64) -> bool {
@@ -454,7 +462,7 @@ impl Document {
 
     pub fn rename(&mut self, id: u64, name: &str) {
         if let Some(layer) = self.layers.iter_mut().find(|layer| layer.id == id) {
-            layer.name = name.to_owned();
+            Arc::make_mut(layer).name = name.to_owned();
         }
     }
 
@@ -463,6 +471,7 @@ impl Document {
             self.hidden_strokes.remove(&mark.stroke);
         }
         for edits in self.edits.values_mut() {
+            let edits = Arc::make_mut(edits);
             edits.undo.retain(|(layer, _)| *layer != id);
             edits.redo.retain(|(layer, _)| *layer != id);
             if edits.current.is_some_and(|(layer, _)| layer == id) {
@@ -510,7 +519,7 @@ impl Document {
         }
         let upper = self.layers.remove(index);
         self.forget_layer_history(upper.id, &upper.history);
-        let lower = &mut self.layers[index - 1];
+        let lower = Arc::make_mut(&mut self.layers[index - 1]);
         let history = std::mem::take(&mut lower.history);
         lower.base = merged.snapshot();
         lower.drawing = merged;
@@ -529,8 +538,8 @@ impl Document {
             dirty.extend(layer.drawing.tiles.keys().copied());
         }
         match change {
-            LayerChange::Lock(locked) => layer.locked = locked,
-            LayerChange::Blend(blend) => layer.blend = blend,
+            LayerChange::Lock(locked) => Arc::make_mut(layer).locked = locked,
+            LayerChange::Blend(blend) => Arc::make_mut(layer).blend = blend,
             LayerChange::Duplicate(new_id) => {
                 if new_id == 0 || self.layers.len() >= MAX_LAYERS || self.layer(new_id).is_some() {
                     return;
@@ -549,11 +558,11 @@ impl Document {
                     history: MarkLog::default(),
                     boundary: None,
                 };
-                self.layers.insert(index + 1, copy);
+                self.layers.insert(index + 1, Arc::new(copy));
             }
             LayerChange::MergeDown(below) => self.merge_down(index, below, dirty),
-            LayerChange::Visible(visible) => layer.visible = visible,
-            LayerChange::Opacity(opacity) => layer.opacity = opacity.min(100),
+            LayerChange::Visible(visible) => Arc::make_mut(layer).visible = visible,
+            LayerChange::Opacity(opacity) => Arc::make_mut(layer).opacity = opacity.min(100),
             LayerChange::Move(up) => {
                 let next = if up {
                     index + 1
@@ -594,7 +603,8 @@ impl Document {
         if layer.locked {
             return;
         }
-        let edits = self.edits.entry(client).or_default();
+        let layer = Arc::make_mut(layer);
+        let edits = Arc::make_mut(self.edits.entry(client).or_default());
         let (_, stroke) = *edits.current.get_or_insert_with(|| {
             self.next_stroke += 1;
             edits.redo.clear();
@@ -635,12 +645,14 @@ impl Document {
         let Some(edits) = self.edits.get_mut(&client) else {
             return;
         };
+        let edits = Arc::make_mut(edits);
         let Some((id, stroke)) = edits.current.take() else {
             return;
         };
         let Some(layer) = self.layers.iter_mut().find(|layer| layer.id == id) else {
             return;
         };
+        let layer = Arc::make_mut(layer);
         layer.history.push(Mark {
             client,
             stroke,
@@ -682,7 +694,8 @@ impl Document {
                 source.tiles.insert((x, y), tile.clone());
             }
         }
-        self.edits.entry(client).or_default().clipboard = Some((Arc::new(source), rect));
+        Arc::make_mut(self.edits.entry(client).or_default()).clipboard =
+            Some((Arc::new(source), rect));
     }
 
     pub fn clipboard_rect(&self, client: u64) -> Option<Rect> {
@@ -713,7 +726,8 @@ impl Document {
         }
         self.next_stroke += 1;
         let stroke = self.next_stroke;
-        let edits = self.edits.entry(client).or_default();
+        let layer = Arc::make_mut(layer);
+        let edits = Arc::make_mut(self.edits.entry(client).or_default());
         edits.redo.clear();
         edits.undo.push((id, stroke));
         let mark = Mark {
@@ -745,6 +759,7 @@ impl Document {
         let Some(edits) = self.edits.get_mut(&client) else {
             return;
         };
+        let edits = Arc::make_mut(edits);
         let (from, to) = if redo {
             (&mut edits.redo, &mut edits.undo)
         } else {
@@ -762,7 +777,7 @@ impl Document {
         let Some(layer) = self.layers.iter_mut().find(|layer| layer.id == id) else {
             return;
         };
-        layer.replay(stroke, &self.hidden_strokes, dirty);
+        Arc::make_mut(layer).replay(stroke, &self.hidden_strokes, dirty);
     }
 
     pub fn composite(&self, id: TileId) -> Option<Vec<u8>> {
@@ -958,7 +973,7 @@ mod tests {
             512
         );
         let mut reference = drawing.clone();
-        reference.layers[1].boundary = None;
+        Arc::make_mut(&mut reference.layers[1]).boundary = None;
         for redo in [false, true] {
             for _ in 0..46 {
                 drawing.undo(1, redo, &mut dirty);
