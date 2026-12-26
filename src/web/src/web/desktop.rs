@@ -7,6 +7,7 @@ use gpui::{
 use std::{cell::Cell, rc::Rc};
 
 mod files;
+mod input;
 mod room;
 mod tablet;
 use files::Launch;
@@ -17,8 +18,7 @@ pub(super) struct Native {
     tablet: Option<Rc<tablet::Tablet>>,
     focus: Option<FocusHandle>,
     dialog: Option<Dialog>,
-    text: String,
-    replace: bool,
+    field: input::Field,
 }
 
 enum Dialog {
@@ -100,8 +100,7 @@ impl Board {
 
     fn dialog(&mut self, dialog: Dialog, text: String, cx: &mut Context<Self>) {
         self.native.dialog = Some(dialog);
-        self.native.text = text;
-        self.native.replace = true;
+        self.native.field = input::Field::new(text);
         self.view.space = false;
         cx.notify();
     }
@@ -124,10 +123,13 @@ impl Board {
     }
 
     fn accept(&mut self, cx: &mut Context<Self>) {
+        if self.native.field.composing() {
+            return;
+        }
         let Some(dialog) = self.native.dialog.take() else {
             return;
         };
-        let text = self.native.text.trim();
+        let text = self.native.field.text().trim();
         match dialog {
             Dialog::Confirm(_, command) => self.confirmed_action(command, cx),
             Dialog::Open(project) => {
@@ -148,6 +150,7 @@ impl Board {
             Dialog::Color => {
                 let value = text.strip_prefix('#').unwrap_or(text);
                 if value.len() == 6
+                    && value.bytes().all(|c| c.is_ascii_hexdigit())
                     && let Ok(color) = u32::from_str_radix(value, 16)
                 {
                     let [_, r, g, b] = color.to_be_bytes();
@@ -161,40 +164,23 @@ impl Board {
         cx.notify();
     }
 
-    fn key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+    fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let stroke = &event.keystroke;
         let key = stroke.key.as_str();
         if self.native.dialog.is_some() {
-            match key {
-                "escape" => self.native.dialog = None,
-                "enter" => {
-                    self.accept(cx);
-                    return;
-                }
-                "a" if stroke.modifiers.control => self.native.replace = true,
-                "backspace" => {
-                    if self.native.replace {
-                        self.native.text.clear();
-                    }
-                    self.native.replace = false;
-                    self.native.text.pop();
-                }
-                _ if !stroke.modifiers.control && !stroke.modifiers.alt => {
-                    if let Some(s) = &stroke.key_char {
-                        if self.native.replace {
-                            self.native.text.clear();
-                        }
-                        self.native.replace = false;
-                        self.native.text.extend(
-                            s.chars()
-                                .filter(|c| !c.is_control())
-                                .take(48usize.saturating_sub(self.native.text.chars().count())),
-                        );
-                    }
-                }
-                _ => {}
+            if self.native.field.composing() {
+                return;
             }
-            cx.notify();
+            match key {
+                "escape" => {
+                    self.native.dialog = None;
+                    cx.notify();
+                }
+                "enter" => self.accept(cx),
+                _ if self.edit_field(stroke, window, cx) => {}
+                _ => return,
+            }
+            cx.stop_propagation();
         } else if !stroke.modifiers.alt {
             self.shortcut(key, stroke.modifiers.control, stroke.modifiers.shift, cx);
         }
@@ -251,18 +237,7 @@ impl Board {
                             .text_color(rgb(0xffffff))
                             .child(label.to_owned())
                             .when(matches!(dialog, Dialog::Color | Dialog::Rename(_)), |el| {
-                                el.child(
-                                    div()
-                                        .p_2()
-                                        .min_w(px(240.))
-                                        .rounded_md()
-                                        .bg(rgb(if self.native.replace {
-                                            0x315c9e
-                                        } else {
-                                            0x17191e
-                                        }))
-                                        .child(format!("{}│", self.native.text)),
-                                )
+                                el.child(input::render(focus.clone(), cx))
                             })
                             .child(
                                 div()
@@ -526,10 +501,12 @@ pub fn start_desktop() {
                                 }
                                 assert!(b.session.drawing.tile_ids().next().is_some());
                                 assert!(b.session.can_edit(false));
+                                b.rename_layer(b.active, "initial", cx);
                             });
                             window.on_next_frame(move |window, cx| {
                                 test_board.update(cx, |b, cx| {
                                     assert!(!b.images.is_empty());
+                                    input::smoke_test(b, window, cx);
                                     b.edit(false, cx);
                                     assert!(b.session.can_edit(true));
                                     b.edit(true, cx);
@@ -587,7 +564,7 @@ pub fn start_desktop() {
                                 });
                                 success.set(true);
                                 eprintln!(
-                                    "GPUI stroke, Windows Ink samples, erasing, smoothing, tile upload, gradient, undo and redo passed"
+                                    "GPUI stroke, Windows Ink samples, erasing, smoothing, tile upload, gradient, undo, redo and IME composition passed"
                                 );
                                 window.remove_window();
                             });
