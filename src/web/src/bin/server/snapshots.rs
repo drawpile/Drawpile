@@ -58,16 +58,12 @@ impl Snapshot {
         let offset = self.offset;
         let (epoch, batches) = {
             let state = room.lock().await;
-            let batches = if part == 0 {
-                state.history[..offset].to_vec()
-            } else {
-                Vec::new()
-            };
+            let batches = state.history.window(0..if part == 0 { offset } else { 0 });
             (state.epoch, batches)
         };
         let data = tokio::task::spawn_blocking(move || {
             let _worker = worker;
-            checkpoint::encode_part(epoch, &document, &batches, offset, part, capacity)
+            checkpoint::encode_part(epoch, &document, batches.iter(), offset, part, capacity)
         })
         .await
         .ok()??;
@@ -121,12 +117,15 @@ pub async fn build(state: Arc<Mutex<Room>>, budget: Budget) {
             // Bound rebuilds after a restart as well as during live bursts.
             // A room that no longer fits can still use an earlier prefix.
             let end = (first + REFRESH).min(room.history.len());
-            let batches = &room.history[first..end];
             let bytes = if end == room.history.len() {
                 room.history_bytes
             } else {
                 (if first == 0 { 0 } else { prefix_bytes })
-                    + batches.iter().map(|b| b.len() + 2).sum::<usize>()
+                    + room
+                        .history
+                        .iter(first..end)
+                        .map(|b| b.len() + 2)
+                        .sum::<usize>()
             };
             // Keep the decoder's uncompressed-size bound independent of the
             // actual transfer budget. Fall back to the last usable snapshot.
@@ -135,7 +134,7 @@ pub async fn build(state: Arc<Mutex<Room>>, budget: Budget) {
             }
             (
                 previous,
-                room.history[meter.first()..end].to_vec(),
+                room.history.window(meter.first()..end),
                 first - meter.first(),
                 bytes,
                 end,
@@ -145,13 +144,13 @@ pub async fn build(state: Arc<Mutex<Room>>, budget: Budget) {
             let _worker = worker;
             let mut doc = previous.map(Arc::unwrap_or_clone).unwrap_or_default();
             let mut dirty = BTreeSet::new();
-            for bytes in &batches[skip..] {
+            for bytes in batches.iter().skip(skip) {
                 let batch = wire::decode_batch(bytes)?;
                 for command in batch.commands {
                     command.apply(&mut doc, batch.client, &mut dirty);
                 }
             }
-            let capacity = checkpoint::prepare(&mut doc, meter.measure(&batches)?);
+            let capacity = checkpoint::prepare(&mut doc, meter.measure(batches.iter())?);
             Some((Arc::new(doc), capacity, meter))
         })
         .await;

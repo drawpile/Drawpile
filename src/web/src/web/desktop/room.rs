@@ -291,7 +291,7 @@ mod tests {
             let Message::Binary(batch) = socket.next().await.unwrap().unwrap() else {
                 panic!()
             };
-            let response = wire::encode_sync(1, 0, true, &[Arc::from(batch.as_ref())]);
+            let response = wire::encode_sync(1, 0, true, std::iter::once(batch.as_ref()));
             socket.send(Message::Binary(response.into())).await.unwrap();
             socket.close(None).await.unwrap();
         };

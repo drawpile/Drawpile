@@ -41,10 +41,10 @@ pub fn prepare(document: &mut Document, archive_bytes: usize) -> Option<Vec<usiz
 
 // The first packet contains the archive and metadata. Each following packet
 // owns just one layer, so the sender and receiver can release it independently.
-pub fn encode_part(
+pub fn encode_part<'a>(
     epoch: u64,
     document: &Document,
-    batches: &[Arc<[u8]>],
+    batches: impl ExactSizeIterator<Item = &'a [u8]> + Clone,
     offset: usize,
     part: usize,
     capacity: usize,
@@ -281,7 +281,9 @@ mod tests {
             batches.push(wire::encode_batch(&setup.batches[0]).into());
             live.receive(setup, &mut dirty).unwrap();
         }
-        let history_bytes = ArchiveMeter::default().measure(&batches).unwrap();
+        let history_bytes = ArchiveMeter::default()
+            .measure(batches.iter().map(AsRef::as_ref))
+            .unwrap();
         let sizes = prepare(&mut live.drawing, history_bytes).unwrap();
         let packets: Vec<_> = sizes
             .iter()
@@ -290,7 +292,7 @@ mod tests {
                 encode_part(
                     live.epoch,
                     &live.drawing,
-                    &batches,
+                    batches.iter().map(AsRef::as_ref),
                     batches.len(),
                     part,
                     capacity,

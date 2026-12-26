@@ -3,12 +3,14 @@
 //! in bounded pages directly into the outgoing packet. Keep headers in order
 //! and group the bytes of x, y and pressure into twelve separate planes.
 use super::{MAX_BYTES, wire};
-use std::sync::Arc;
 use wire::SAMPLE_BYTES;
 
 const PAGE: usize = 128 * 1024;
 
-pub(crate) fn encode(batches: &[Arc<[u8]>], out: &mut Vec<u8>) -> Option<()> {
+pub(crate) fn encode<'a>(
+    batches: impl ExactSizeIterator<Item = &'a [u8]> + Clone,
+    out: &mut Vec<u8>,
+) -> Option<()> {
     encode_pages(batches, |block, _, _| {
         out.extend((block.len() as u32).to_le_bytes());
         out.extend_from_slice(block);
@@ -29,7 +31,10 @@ impl ArchiveMeter {
         self.first
     }
 
-    pub fn measure(&mut self, batches: &[Arc<[u8]>]) -> Option<usize> {
+    pub fn measure<'a>(
+        &mut self,
+        batches: impl ExactSizeIterator<Item = &'a [u8]> + Clone,
+    ) -> Option<usize> {
         let mut total = self.bytes;
         encode_pages(batches, |block, count, last| {
             total = total.checked_add(4 + block.len())?;
@@ -43,22 +48,27 @@ impl ArchiveMeter {
     }
 }
 
-fn encode_pages(
-    mut batches: &[Arc<[u8]>],
+fn encode_pages<'a>(
+    batches: impl ExactSizeIterator<Item = &'a [u8]> + Clone,
     mut emit: impl FnMut(&[u8], usize, bool) -> Option<()>,
 ) -> Option<()> {
     let capacity = if batches.len() <= wire::REPLAY_LIMIT {
-        batches.iter().map(|b| b.len() + 2).sum::<usize>().min(PAGE)
+        batches
+            .clone()
+            .map(|b| b.len() + 2)
+            .sum::<usize>()
+            .min(PAGE)
     } else {
         PAGE
     };
     let mut raw = Vec::with_capacity(capacity + 4);
     let mut samples = Vec::with_capacity(capacity);
-    while !batches.is_empty() {
+    let mut batches = batches.peekable();
+    while batches.len() != 0 {
         let start = batches.len();
         raw.clear();
         samples.clear();
-        while let Some((batch, rest)) = batches.split_first() {
+        while let Some(&batch) = batches.peek() {
             let len = u16::try_from(batch.len()).ok()?;
             // A u16-sized batch always fits into an empty page.
             if raw.len() + samples.len() + batch.len() + 2 > PAGE {
@@ -72,7 +82,7 @@ fn encode_pages(
             raw.extend(len.to_le_bytes());
             raw.extend_from_slice(&batch[..head]);
             samples.extend_from_slice(&batch[head..]);
-            batches = rest;
+            batches.next();
         }
         let split = raw.len() as u32;
         for byte in 0..SAMPLE_BYTES {
@@ -80,7 +90,7 @@ fn encode_pages(
         }
         raw.extend(split.to_le_bytes());
         let block = lz4_flex::block::compress_prepend_size(&raw);
-        emit(&block, start - batches.len(), batches.is_empty())?;
+        emit(&block, start - batches.len(), batches.len() == 0)?;
     }
     Some(())
 }
@@ -269,20 +279,23 @@ mod tests {
                 _ => vec![point; 6],
             };
             expected.extend(commands.iter().cloned().map(|cmd| (client, cmd)));
-            batches.push(Arc::from(wire::encode_batch(&Batch {
+            batches.push(wire::encode_batch(&Batch {
                 client,
                 id,
                 commands,
-            })));
+            }));
         }
         let mut encoded = Vec::new();
-        encode(&batches, &mut encoded).unwrap();
+        encode(batches.iter().map(Vec::as_slice), &mut encoded).unwrap();
         let mut meter = ArchiveMeter::default();
         for end in [1, 37, 1024, 1900, 3401, batches.len()] {
             let mut full = Vec::new();
-            encode(&batches[..end], &mut full).unwrap();
+            encode(batches[..end].iter().map(Vec::as_slice), &mut full).unwrap();
             let first = meter.first();
-            assert_eq!(meter.measure(&batches[first..end]), Some(full.len()));
+            assert_eq!(
+                meter.measure(batches[first..end].iter().map(Vec::as_slice)),
+                Some(full.len())
+            );
             assert!(meter.first() >= first && meter.first() < end);
         }
         assert!(meter.first() > 0);

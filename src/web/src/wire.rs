@@ -120,10 +120,9 @@ pub const MAX_BATCHES: usize = 1 << 20;
 
 // Stop immediately before an edit, instead of discarding a whole page of
 // eligible pen input just because it is followed by an undo or transform.
-pub fn replay_prefix(batches: &[std::sync::Arc<[u8]>]) -> usize {
+pub fn replay_prefix<'a>(batches: impl Iterator<Item = &'a [u8]>) -> usize {
     let mut bytes = 0;
     batches
-        .iter()
         .take(REPLAY_LIMIT)
         .take_while(|b| {
             bytes += b.len() + 2;
@@ -134,21 +133,21 @@ pub fn replay_prefix(batches: &[std::sync::Arc<[u8]>]) -> usize {
 
 // Leave expensive raster and layer commands in ordinary small frames.
 // Only the initial backlog uses this negotiated representation.
-pub fn encode_replay(
+pub fn encode_replay<'a>(
     epoch: u64,
     offset: usize,
-    batches: &[std::sync::Arc<[u8]>],
+    batches: impl ExactSizeIterator<Item = &'a [u8]> + Clone,
 ) -> Option<Vec<u8>> {
-    if batches.is_empty()
+    if batches.len() == 0
         || batches.len() > REPLAY_LIMIT
         || offset.checked_add(batches.len())? > MAX_BATCHES
     {
         return None;
     }
-    if replay_prefix(batches) != batches.len() {
+    if replay_prefix(batches.clone()) != batches.len() {
         return None;
     }
-    let raw = batches.iter().map(|batch| batch.len() + 2).sum::<usize>();
+    let raw = batches.clone().map(|batch| batch.len() + 2).sum::<usize>();
     let mut data = Vec::with_capacity(raw + 15);
     data.extend(epoch.to_le_bytes());
     data.extend((offset as u32).to_le_bytes());
@@ -158,13 +157,13 @@ pub fn encode_replay(
     (data.len() < raw + 13).then_some(data)
 }
 
-pub fn encode_sync(
+pub fn encode_sync<'a>(
     epoch: u64,
     offset: usize,
     ready: bool,
-    batches: &[std::sync::Arc<[u8]>],
+    batches: impl Iterator<Item = &'a [u8]> + Clone,
 ) -> Vec<u8> {
-    let size = 13 + batches.iter().map(|batch| 2 + batch.len()).sum::<usize>();
+    let size = 13 + batches.clone().map(|batch| 2 + batch.len()).sum::<usize>();
     let mut data = Vec::with_capacity(size);
     data.extend(epoch.to_le_bytes());
     data.extend((offset as u32).to_le_bytes());
@@ -239,7 +238,7 @@ mod tests {
                 .into()
             })
             .collect();
-        let frame = encode_replay(4, 987, &batches).unwrap();
+        let frame = encode_replay(4, 987, batches.iter().map(AsRef::as_ref)).unwrap();
         let sync = decode_sync(&frame).unwrap();
         assert_eq!((sync.epoch, sync.offset, sync.ready), (4, 987, false));
         assert_eq!(sync.batches.len(), batches.len());
@@ -262,9 +261,9 @@ mod tests {
         });
         let mut prefix = batches[..110].to_vec();
         prefix.push(mixed.into());
-        assert_eq!(replay_prefix(&prefix), 110);
-        assert!(encode_replay(1, 0, &prefix).is_none());
-        assert_eq!(replay_prefix(&[vec![1; REPLAY_BYTES].into()]), 0);
+        assert_eq!(replay_prefix(prefix.iter().map(AsRef::as_ref)), 110);
+        assert!(encode_replay(1, 0, prefix.iter().map(AsRef::as_ref)).is_none());
+        assert_eq!(replay_prefix(std::iter::once(&[1; REPLAY_BYTES][..])), 0);
     }
 
     #[test]
@@ -305,7 +304,7 @@ mod tests {
             batches.push(bytes.into());
         }
         assert_eq!(batches[0].len(), 33 + 64 * 12);
-        let bytes = encode_sync(42, 19, true, &batches);
+        let bytes = encode_sync(42, 19, true, batches.iter().map(AsRef::as_ref));
         let sync = decode_sync(&bytes).unwrap();
         assert_eq!(
             (sync.epoch, sync.offset, sync.ready, sync.batches.len()),

@@ -4,6 +4,7 @@ fn main() {}
 
 #[cfg(not(target_arch = "wasm32"))]
 mod server {
+    mod history;
     mod snapshots;
     mod store;
     use axum::{
@@ -55,7 +56,7 @@ mod server {
 
     struct Room {
         epoch: u64,
-        history: Vec<Arc<[u8]>>,
+        history: history::History,
         history_bytes: usize,
         frames: HashMap<usize, Bytes>,
         last_id: HashMap<u64, u64>,
@@ -72,7 +73,7 @@ mod server {
                     .duration_since(UNIX_EPOCH)
                     .unwrap()
                     .as_micros() as u64,
-                history: Vec::new(),
+                history: history::History::default(),
                 history_bytes: 0,
                 frames: HashMap::new(),
                 last_id: HashMap::new(),
@@ -107,7 +108,7 @@ mod server {
                 update_layers(&mut self.layout, batch.client, command);
             }
             self.history_bytes += encoded.len() + 2;
-            self.history.push(encoded.into());
+            self.history.push(&encoded);
             self.frames.clear();
             true
         }
@@ -123,7 +124,7 @@ mod server {
                 self.epoch,
                 offset,
                 end == self.history.len(),
-                &self.history[offset..end],
+                self.history.iter(offset..end),
             ));
             // Limit the cache even if many peers are replaying different offsets.
             if self.frames.len() < 16 && frame.len() <= 64 * 1024 {
@@ -345,7 +346,10 @@ mod server {
             ..batch.clone()
         }));
         assert_eq!(room.history.len(), 1);
-        assert_eq!(room.history_bytes, room.history[0].len() + 2);
+        assert_eq!(
+            room.history_bytes,
+            room.history.iter(0..1).next().unwrap().len() + 2
+        );
         let (end, frame) = room.frame(0);
         assert_eq!(end, 1);
         assert_eq!(room.frame(0).1.as_ptr(), frame.as_ptr());
@@ -377,14 +381,13 @@ mod server {
             return room.frame(offset);
         }
         let epoch = room.epoch;
-        let candidates = &room.history[offset..end];
-        let count = wire::replay_prefix(candidates);
+        let count = wire::replay_prefix(room.history.iter(offset..end));
         if count <= wire::SYNC_LIMIT {
             return room.frame(offset);
         }
-        let page = candidates[..count].to_vec();
+        let page = room.history.window(offset..offset + count);
         drop(room);
-        if let Some(bytes) = wire::encode_replay(epoch, offset, &page) {
+        if let Some(bytes) = wire::encode_replay(epoch, offset, page.iter()) {
             (offset + count, Bytes::from(bytes))
         } else {
             state.lock().await.frame(offset)
@@ -483,7 +486,7 @@ mod server {
         let client = u64::from_le_bytes(hash[..8].try_into().unwrap()).max(1);
         let (mut updates, mut offset, snapshot, identity) = {
             let mut room = room.state.lock().await;
-            if room.base_owner == 0 && room.history.is_empty() {
+            if room.base_owner == 0 && room.history.len() == 0 {
                 room.base_owner = client;
             }
             let last = room.last_id.get(&client).copied().unwrap_or(0);
