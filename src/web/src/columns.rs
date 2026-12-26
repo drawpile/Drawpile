@@ -5,6 +5,17 @@
 use bincode::Options;
 use serde::{Serialize, de::DeserializeOwned};
 
+pub(crate) fn planes<const N: usize>(out: &mut Vec<u8>, rows: &[[u8; N]]) {
+    for i in 0..N {
+        out.extend(rows.iter().map(|r| r[i]));
+    }
+}
+
+pub(crate) fn row<const N: usize>(data: &[u8], index: usize) -> [u8; N] {
+    let width = data.len() / N;
+    std::array::from_fn(|i| data[i * width + index])
+}
+
 pub fn pack<T: Serialize, const N: usize>(entries: &[T]) -> Option<Vec<u8>> {
     if entries.len() != N {
         return None;

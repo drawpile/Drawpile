@@ -8,6 +8,7 @@ use std::{
 
 pub const MAX_LAYERS: usize = 255;
 
+mod pen_page;
 #[cfg(any(target_arch = "wasm32", all(windows, feature = "desktop")))]
 mod pictures;
 mod png_import;
@@ -53,17 +54,20 @@ enum MarkPage {
 }
 
 mod sealed_marks {
-    use super::{Mark, MarkKind, MarkLog};
+    use super::{Mark, MarkKind, MarkLog, pen_page};
     use serde::{Deserializer, Serializer, de::Error};
 
     pub(super) fn encode(marks: &[Mark]) -> Option<Vec<u8>> {
         if marks.iter().any(|m| matches!(m.kind, MarkKind::Paste(..))) {
             return None;
         }
-        crate::columns::pack::<_, { MarkLog::PAGE_SIZE }>(marks)
+        pen_page::pack(marks).or_else(|| crate::columns::pack::<_, { MarkLog::PAGE_SIZE }>(marks))
     }
 
     pub(super) fn decode(bytes: &[u8]) -> Option<Vec<Mark>> {
+        if let Some(data) = bytes.strip_prefix(pen_page::TAG) {
+            return pen_page::unpack(data);
+        }
         let marks = crate::columns::unpack::<Mark, { MarkLog::PAGE_SIZE }>(bytes)?;
         (marks.len() == MarkLog::PAGE_SIZE
             && !marks.iter().any(|m| matches!(m.kind, MarkKind::Paste(..))))

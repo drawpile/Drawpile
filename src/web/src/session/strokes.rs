@@ -3,23 +3,13 @@
 //! Transpose the header and sample bytes separately to preserve all float bits
 //! while allowing LZ4 to match similar coordinates and repeating brush values.
 use super::{Brush, Command, ProjectLog, Sample};
+use crate::columns::{planes, row};
 use lz4_flex::block;
 
 const PAGE: usize = ProjectLog::PAGE;
 const HEADER: usize = 26; // count/end flag, client, layer, brush
 const SAMPLE: usize = 12;
 const END: u16 = 1 << 15;
-
-fn planes<const N: usize>(out: &mut Vec<u8>, rows: &[[u8; N]]) {
-    for i in 0..N {
-        out.extend(rows.iter().map(|r| r[i]));
-    }
-}
-
-fn row<const N: usize>(data: &[u8], index: usize) -> [u8; N] {
-    let width = data.len() / N;
-    std::array::from_fn(|i| data[i * width + index])
-}
 
 pub(super) fn pack(commands: &[(u64, Command)]) -> Option<Vec<u8>> {
     if commands.len() != PAGE
