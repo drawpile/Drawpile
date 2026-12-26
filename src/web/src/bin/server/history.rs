@@ -115,6 +115,14 @@ impl History {
         page
     }
 
+    // Looking back for the latest strokes needs at most one sealed page
+    // and the unsealed tail, even when individual edits are very large.
+    pub fn recent(&mut self, limit: usize) -> Window {
+        let floor = self.sealed.last().map_or(0, |page| page.first);
+        let start = floor.max(self.len().saturating_sub(limit));
+        self.window(start..self.len())
+    }
+
     pub fn window(&mut self, range: Range<usize>) -> Window {
         assert!(range.start <= range.end && range.end <= self.len());
         let mut pages = Vec::new();
@@ -140,7 +148,7 @@ impl History {
 }
 
 impl Window {
-    pub fn iter(&self) -> impl ExactSizeIterator<Item = &[u8]> + Clone {
+    pub fn iter(&self) -> impl ExactSizeIterator<Item = &[u8]> + DoubleEndedIterator + Clone {
         self.range.clone().map(|offset| {
             let index = self.pages.partition_point(|page| page.first <= offset) - 1;
             self.pages[index].get(offset)

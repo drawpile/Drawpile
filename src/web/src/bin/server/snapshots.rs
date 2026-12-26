@@ -2,7 +2,7 @@
 use super::{Bytes, Room};
 use drawpile_web::{checkpoint, document::Document, wire};
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeSet, HashMap},
     sync::{Arc, Weak},
     time::Duration,
 };
@@ -10,6 +10,46 @@ use tokio::sync::{Mutex, OwnedSemaphorePermit, Semaphore};
 
 const THRESHOLD: usize = 1024;
 const REFRESH: usize = 4096;
+
+// A restored layer has no speculative undo boundary. Replay the most
+// recent complete pen stroke per active author to build it locally. Keep
+// the extra work small even for noisy rooms and expensive mixed edits.
+const LOOKBACK: usize = 2048;
+
+fn undo_tail<'a>(newest_first: impl Iterator<Item = &'a [u8]>) -> usize {
+    let mut writers = HashMap::new();
+    let mut bytes = 0;
+    let mut edits = 0;
+    let mut keep = 0;
+    for (i, data) in newest_first.take(LOOKBACK).enumerate() {
+        bytes += data.len() + 2;
+        if bytes > checkpoint::ArchiveBlock::MAX_RAW {
+            break;
+        }
+        let Some((author, points, end)) = wire::pen_header(data) else {
+            edits += 1;
+            if edits > 4 {
+                break;
+            }
+            continue;
+        };
+        // Work backwards. Once a second End is reached, the earliest
+        // point seen between the two Ends starts a complete stroke.
+        let (ends, first) = writers.entry(author).or_insert((0, None));
+        if end {
+            *ends += 1;
+            if *ends == 2
+                && let Some(start) = *first
+            {
+                keep = keep.max(start);
+            }
+        }
+        if *ends == 1 && points {
+            *first = Some(i + 1);
+        }
+    }
+    keep
+}
 
 #[derive(Clone)]
 pub struct Budget {
@@ -77,11 +117,12 @@ impl Snapshot {
 pub async fn build(state: Arc<Mutex<Room>>, budget: Budget) {
     let mut updates = state.lock().await.updated.subscribe();
     let mut offset = 0;
+    let mut observed = 0;
     let mut prefix_bytes = 0;
     let mut document = None;
     loop {
         if updates
-            .wait_for(|&n| n >= THRESHOLD && n > offset)
+            .wait_for(|&n| n >= THRESHOLD && n > observed)
             .await
             .is_err()
         {
@@ -103,6 +144,19 @@ pub async fn build(state: Arc<Mutex<Room>>, budget: Budget) {
         };
         let (previous, batches, (mut blocks, tail), history_bytes, next_offset) = {
             let mut room = state.lock().await;
+            let total = room.history.len();
+            let limit = if total >= REFRESH * 2 && total <= offset + REFRESH + LOOKBACK {
+                let tail = room.history.recent(LOOKBACK);
+                total - undo_tail(tail.iter().rev())
+            } else {
+                total
+            };
+            // Wait for genuinely new work once only the intentional tail
+            // remains. Never roll an already published cursor backwards.
+            if limit <= offset {
+                observed = total;
+                continue;
+            }
             let previous = room
                 .snapshot
                 .as_ref()
@@ -111,7 +165,8 @@ pub async fn build(state: Arc<Mutex<Room>>, budget: Budget) {
             let first = if previous.is_none() { 0 } else { offset };
             // Bound rebuilds after a restart as well as during live bursts.
             // A room that no longer fits can still use an earlier prefix.
-            let end = (first + REFRESH).min(room.history.len());
+            let end = (first + REFRESH).min(limit);
+            observed = if end == limit { total } else { end };
             let batches = room.history.window(first..end);
             let bytes = if end == room.history.len() {
                 room.history_bytes
@@ -184,6 +239,123 @@ pub async fn build(state: Arc<Mutex<Room>>, budget: Budget) {
             document = Some(next);
         }
     }
+}
+
+#[test]
+fn tail_covers_only_the_latest_complete_interleaved_strokes() {
+    use drawpile_web::{
+        drawing::{Brush, Sample},
+        session::{Batch, Command},
+    };
+    let pen = |client, points, end| {
+        let mut commands = Vec::new();
+        if points {
+            commands.push(Command::LayerPoint(
+                client,
+                Brush::default(),
+                Sample {
+                    x: 5.,
+                    y: 14.,
+                    pressure: 0.75,
+                },
+            ));
+        }
+        if end {
+            commands.push(Command::End);
+        }
+        wire::encode_batch(&Batch {
+            client,
+            id: 1,
+            commands,
+        })
+    };
+    let a = pen(1, true, true);
+    let b = pen(2, true, true);
+    let start = pen(1, true, false);
+    let end = pen(1, false, true);
+    let history = [&a, &a, &b, &a, &start, &b, &end, &start];
+    assert_eq!(undo_tail(history.into_iter().rev().map(Vec::as_slice)), 4);
+    assert_eq!(
+        undo_tail(history[4..].iter().rev().map(|b| b.as_slice())),
+        0
+    );
+    assert_eq!(undo_tail(std::iter::repeat(a.as_slice())), 1);
+    let edit = wire::encode_batch(&Batch {
+        client: 3,
+        id: 1,
+        commands: vec![Command::Undo],
+    });
+    let recent = [&a, &a, &edit, &edit, &edit, &edit, &edit];
+    assert_eq!(undo_tail(recent.into_iter().rev().map(Vec::as_slice)), 0);
+    let large = vec![0; checkpoint::ArchiveBlock::MAX_RAW];
+    assert_eq!(
+        undo_tail([&a, &a, &large].into_iter().rev().map(Vec::as_slice)),
+        0
+    );
+}
+
+#[tokio::test]
+async fn snapshot_cursor_leaves_a_stroke_and_advances_after_idle() {
+    use drawpile_web::{
+        drawing::{Brush, Sample},
+        session::{Batch, Command},
+    };
+    const TOTAL: usize = REFRESH * 2;
+    let batch = |id| Batch {
+        client: 1,
+        id: id as u64,
+        commands: vec![
+            Command::LayerPoint(
+                0,
+                Brush::default(),
+                Sample {
+                    x: 5.,
+                    y: 3.,
+                    pressure: 0.6,
+                },
+            ),
+            Command::End,
+        ],
+    };
+    let mut room = Room::new();
+    for id in 1..=TOTAL {
+        assert!(room.append(batch(id)));
+    }
+    room.updated.send_replace(TOTAL);
+    let state = Arc::new(Mutex::new(room));
+    let worker = tokio::spawn(build(
+        state.clone(),
+        Budget {
+            workers: Arc::new(Semaphore::new(1)),
+            memory: Arc::new(Semaphore::new(128)),
+        },
+    ));
+    for expected in [TOTAL - 1, TOTAL] {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                if let Some(snapshot) = &state.lock().await.snapshot
+                    && snapshot.offset >= expected
+                {
+                    assert_eq!(snapshot.offset, expected);
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        let mut room = state.lock().await;
+        if expected < TOTAL {
+            assert!(room.append(batch(TOTAL + 1)));
+            room.updated.send_replace(TOTAL + 1);
+        } else {
+            room.updated.send_replace(usize::MAX);
+        }
+    }
+    tokio::time::timeout(Duration::from_secs(2), worker)
+        .await
+        .unwrap()
+        .unwrap();
 }
 
 #[tokio::test]

@@ -9,6 +9,14 @@ use crate::{
 const END: u8 = 0x80;
 const JSON: u8 = 0;
 
+// Inspect a committed batch without allocating or decoding its samples.
+// Mixed edits do not have a brush header.
+pub fn pen_header(data: &[u8]) -> Option<(u64, bool, bool)> {
+    let tag = *data.get(16)?;
+    let author = u64::from_le_bytes(*data.first_chunk()?);
+    (tag != JSON).then_some((author, tag & !END != 0, tag & END != 0))
+}
+
 // Only brush-only batches have a trailing sequence of fixed-size samples.
 // This also works on a checkpoint header before the samples are restored.
 pub(crate) const SAMPLE_BYTES: usize = 12;
