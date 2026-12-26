@@ -20,6 +20,8 @@ pub struct Budget {
 
 pub struct Snapshot {
     pub offset: usize,
+    epoch: u64,
+    archive: Arc<[Arc<checkpoint::ArchiveBlock>]>,
     document: Arc<Document>,
     sending: Vec<Part>,
     workers: Arc<Semaphore>,
@@ -46,7 +48,7 @@ impl Snapshot {
         self.sending.len()
     }
 
-    pub async fn payload(&self, room: &Mutex<Room>, part: usize) -> Option<Bytes> {
+    pub async fn payload(&self, part: usize) -> Option<Bytes> {
         let packet = self.sending.get(part)?;
         let capacity = packet.capacity;
         let mut sending = packet.buffer.lock().await;
@@ -56,14 +58,11 @@ impl Snapshot {
         let worker = self.workers.clone().acquire_owned().await.ok()?;
         let document = self.document.clone();
         let offset = self.offset;
-        let (epoch, batches) = {
-            let state = room.lock().await;
-            let batches = state.history.window(0..if part == 0 { offset } else { 0 });
-            (state.epoch, batches)
-        };
+        let epoch = self.epoch;
+        let blocks = self.archive.clone();
         let data = tokio::task::spawn_blocking(move || {
             let _worker = worker;
-            checkpoint::encode_part(epoch, &document, batches.iter(), offset, part, capacity)
+            checkpoint::encode_cached_part(epoch, &document, &blocks, offset, part, capacity)
         })
         .await
         .ok()??;
@@ -79,7 +78,6 @@ pub async fn build(state: Arc<Mutex<Room>>, budget: Budget) {
     let mut updates = state.lock().await.updated.subscribe();
     let mut offset = 0;
     let mut prefix_bytes = 0;
-    let mut meter = checkpoint::ArchiveMeter::default();
     let mut document = None;
     loop {
         if updates
@@ -103,63 +101,54 @@ pub async fn build(state: Arc<Mutex<Room>>, budget: Budget) {
         let Ok(worker) = budget.workers.clone().acquire_owned().await else {
             return;
         };
-        let (previous, batches, skip, history_bytes, next_offset) = {
-            let room = state.lock().await;
+        let (previous, batches, (mut blocks, tail), history_bytes, next_offset) = {
+            let mut room = state.lock().await;
             let previous = room
                 .snapshot
                 .as_ref()
                 .map(|s| s.document.clone())
                 .or_else(|| document.take());
             let first = if previous.is_none() { 0 } else { offset };
-            if first == 0 {
-                meter = checkpoint::ArchiveMeter::default();
-            }
             // Bound rebuilds after a restart as well as during live bursts.
             // A room that no longer fits can still use an earlier prefix.
             let end = (first + REFRESH).min(room.history.len());
+            let batches = room.history.window(first..end);
             let bytes = if end == room.history.len() {
                 room.history_bytes
             } else {
                 (if first == 0 { 0 } else { prefix_bytes })
-                    + room
-                        .history
-                        .iter(first..end)
-                        .map(|b| b.len() + 2)
-                        .sum::<usize>()
+                    + batches.iter().map(|b| b.len() + 2).sum::<usize>()
             };
             // Keep the decoder's uncompressed-size bound independent of the
             // actual transfer budget. Fall back to the last usable snapshot.
             if bytes > checkpoint::MAX_BYTES {
                 return;
             }
-            (
-                previous,
-                room.history.window(meter.first()..end),
-                first - meter.first(),
-                bytes,
-                end,
-            )
+            (previous, batches, room.history.prefix(end), bytes, end)
         };
         let result = tokio::task::spawn_blocking(move || {
             let _worker = worker;
             let mut doc = previous.map(Arc::unwrap_or_clone).unwrap_or_default();
             let mut dirty = BTreeSet::new();
-            for bytes in batches.iter().skip(skip) {
+            for bytes in batches.iter() {
                 let batch = wire::decode_batch(bytes)?;
                 for command in batch.commands {
                     command.apply(&mut doc, batch.client, &mut dirty);
                 }
             }
-            let capacity = checkpoint::prepare(&mut doc, meter.measure(batches.iter())?);
-            Some((Arc::new(doc), capacity, meter))
+            if tail.iter().len() != 0 {
+                blocks.push(Arc::new(checkpoint::ArchiveBlock::seal(tail.iter())?));
+            }
+            let bytes = blocks.iter().map(|block| block.bytes().len()).sum();
+            let capacity = checkpoint::prepare(&mut doc, bytes);
+            Some((Arc::new(doc), capacity, blocks))
         })
         .await;
-        let Ok(Some((next, capacity, updated_meter))) = result else {
+        let Ok(Some((next, capacity, blocks))) = result else {
             return;
         };
         offset = next_offset;
         prefix_bytes = history_bytes;
-        meter = updated_meter;
         // Never discard the last complete prefix just because the next
         // one exceeds the per-checkpoint budget. Subsequent operations
         // already stream from the log, including edits to older strokes.
@@ -171,6 +160,8 @@ pub async fn build(state: Arc<Mutex<Room>>, budget: Budget) {
         if let Ok(space) = budget.memory.clone().try_acquire_many_owned(size) {
             room.snapshot = Some(Arc::new(Snapshot {
                 offset,
+                epoch: room.epoch,
+                archive: blocks.into(),
                 sending: sizes
                     .into_iter()
                     .map(|capacity| Part {
@@ -220,11 +211,11 @@ async fn oversized_refresh_keeps_an_installable_prefix_and_a_replayable_tail() {
         .unwrap();
     let snapshot = state.lock().await.snapshot.clone().unwrap();
     assert_eq!(snapshot.offset, REFRESH);
-    let first = snapshot.payload(&state, 0).await.unwrap();
+    let first = snapshot.payload(0).await.unwrap();
     let mut incoming = checkpoint::Incoming::start(&first).unwrap();
     for part in 1..snapshot.parts() {
         incoming
-            .push(&snapshot.payload(&state, part).await.unwrap())
+            .push(&snapshot.payload(part).await.unwrap())
             .unwrap();
     }
     let mut replica = Replica::new(99);

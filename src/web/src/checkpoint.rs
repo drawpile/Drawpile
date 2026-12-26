@@ -17,7 +17,7 @@ pub const MAX_BYTES: usize = 64 * 1024 * 1024;
 pub const TAG: u8 = 14;
 pub(crate) mod archive;
 pub(crate) use archive::Archive;
-pub use archive::ArchiveMeter;
+pub use archive::{ArchiveBlock, ArchiveMeter};
 const HEADER: usize = 15;
 
 fn codec() -> impl Options {
@@ -49,17 +49,54 @@ pub fn encode_part<'a>(
     part: usize,
     capacity: usize,
 ) -> Option<Vec<u8>> {
+    encode_with(epoch, document, offset, part, capacity, |bytes| {
+        if batches.len() != offset {
+            return None;
+        }
+        archive::encode(batches, bytes)
+    })
+}
+
+pub fn encode_cached_part(
+    epoch: u64,
+    document: &Document,
+    blocks: &[Arc<ArchiveBlock>],
+    offset: usize,
+    part: usize,
+    capacity: usize,
+) -> Option<Vec<u8>> {
+    encode_with(epoch, document, offset, part, capacity, |bytes| {
+        let mut count = 0usize;
+        for block in blocks {
+            count = count.checked_add(block.count())?;
+            if bytes.len().checked_add(block.bytes().len())? > capacity.min(MAX_BYTES) {
+                return None;
+            }
+            bytes.extend_from_slice(block.bytes());
+        }
+        (count == offset).then_some(())
+    })
+}
+
+fn encode_with(
+    epoch: u64,
+    document: &Document,
+    offset: usize,
+    part: usize,
+    capacity: usize,
+    write_archive: impl FnOnce(&mut Vec<u8>) -> Option<()>,
+) -> Option<Vec<u8>> {
+    if capacity > MAX_BYTES {
+        return None;
+    }
     let mut bytes = Vec::with_capacity(capacity);
     bytes.extend(epoch.to_le_bytes());
     bytes.extend(u32::try_from(offset).ok()?.to_le_bytes());
     bytes.extend([TAG, part as u8, document.layers.len() as u8]);
     let codec = bincode::DefaultOptions::new();
     if part == 0 {
-        if batches.len() != offset {
-            return None;
-        }
         bytes.extend(0u32.to_le_bytes());
-        archive::encode(batches, &mut bytes)?;
+        write_archive(&mut bytes)?;
         let length = u32::try_from(bytes.len() - HEADER - 4).ok()?;
         bytes[HEADER..HEADER + 4].copy_from_slice(&length.to_le_bytes());
         codec.serialize_into(&mut bytes, document).ok()?;

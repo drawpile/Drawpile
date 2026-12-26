@@ -11,6 +11,59 @@ const PAGE: usize = 128 * 1024;
 const REFERENCES: u32 = 1 << 31;
 mod headers;
 
+/// A sealed group of original wire batches. The server can retain the
+/// compressed bytes once and pass them straight through to a checkpoint.
+/// Only cursors reading individual batches need to expand them again.
+pub struct ArchiveBlock {
+    encoded: Box<[u8]>,
+    count: usize,
+}
+
+impl ArchiveBlock {
+    pub const MAX_RAW: usize = PAGE;
+
+    pub fn seal<'a>(batches: impl ExactSizeIterator<Item = &'a [u8]> + Clone) -> Option<Self> {
+        let count = batches.len();
+        if count == 0 || count > PAGE / 19 {
+            return None;
+        }
+        let mut total = 0;
+        for b in batches.clone() {
+            if b.len() < 17 || b.len() > u16::MAX as usize {
+                return None;
+            }
+            total += b.len() + 2;
+            if total > PAGE {
+                return None;
+            }
+        }
+        let mut encoded = Vec::new();
+        encode(batches, &mut encoded)?;
+        Some(Self {
+            encoded: encoded.into_boxed_slice(),
+            count,
+        })
+    }
+
+    pub fn bytes(&self) -> &[u8] {
+        &self.encoded
+    }
+
+    pub fn count(&self) -> usize {
+        self.count
+    }
+
+    pub fn visit(&self, mut consume: impl FnMut(&[u8])) -> Option<()> {
+        let mut input = self.bytes();
+        let mut remaining = self.count;
+        read_wire_page(&mut input, &mut remaining, |bytes| {
+            consume(bytes);
+            Some(())
+        })?;
+        (input.is_empty() && remaining == 0).then_some(())
+    }
+}
+
 pub(crate) fn encode<'a>(
     batches: impl ExactSizeIterator<Item = &'a [u8]> + Clone,
     out: &mut Vec<u8>,
@@ -195,27 +248,39 @@ impl Archive {
         input: &mut &[u8],
         remaining: &mut usize,
     ) -> Option<Vec<crate::session::Batch>> {
-        let (block, next, references) = page(input)?;
-        let (size, _) = lz4_flex::block::uncompressed_size(block).ok()?;
-        if size > PAGE + 4 {
-            return None;
-        }
-        let mut raw = lz4_flex::block::decompress_size_prepended(block).ok()?;
-        if references {
-            let (data, split) = raw.split_last_chunk_mut::<4>()?;
-            headers::restore(data.get_mut(..u32::from_le_bytes(*split) as usize)?)?;
-        }
-        let mut reader = PageReader::new(&raw)?;
-        let mut buf = Vec::new();
         let mut batches = Vec::new();
-        while !reader.headers.is_empty() {
-            *remaining = remaining.checked_sub(1)?;
-            reader.read(&mut buf)?;
-            batches.push(wire::decode_batch(&buf)?);
-        }
-        *input = next;
-        (reader.index == reader.width).then_some(batches)
+        read_wire_page(input, remaining, |bytes| {
+            batches.push(wire::decode_batch(bytes)?);
+            Some(())
+        })?;
+        Some(batches)
     }
+}
+
+fn read_wire_page(
+    input: &mut &[u8],
+    remaining: &mut usize,
+    mut consume: impl FnMut(&[u8]) -> Option<()>,
+) -> Option<()> {
+    let (block, next, references) = page(input)?;
+    let (size, _) = lz4_flex::block::uncompressed_size(block).ok()?;
+    if size > PAGE + 4 {
+        return None;
+    }
+    let mut raw = lz4_flex::block::decompress_size_prepended(block).ok()?;
+    if references {
+        let (data, split) = raw.split_last_chunk_mut::<4>()?;
+        headers::restore(data.get_mut(..u32::from_le_bytes(*split) as usize)?)?;
+    }
+    let mut reader = PageReader::new(&raw)?;
+    let mut buf = Vec::new();
+    while !reader.headers.is_empty() {
+        *remaining = remaining.checked_sub(1)?;
+        reader.read(&mut buf)?;
+        consume(&buf)?;
+    }
+    *input = next;
+    (reader.index == reader.width).then_some(())
 }
 
 struct PageReader<'a> {

@@ -124,7 +124,7 @@ mod server {
                 self.epoch,
                 offset,
                 end == self.history.len(),
-                self.history.iter(offset..end),
+                self.history.window(offset..end).iter(),
             ));
             // Limit the cache even if many peers are replaying different offsets.
             if self.frames.len() < 16 && frame.len() <= 64 * 1024 {
@@ -350,7 +350,7 @@ mod server {
         assert_eq!(room.history.len(), 1);
         assert_eq!(
             room.history_bytes,
-            room.history.iter(0..1).next().unwrap().len() + 2
+            room.history.window(0..1).iter().next().unwrap().len() + 2
         );
         let (end, frame) = room.frame(0);
         assert_eq!(end, 1);
@@ -383,13 +383,13 @@ mod server {
             return room.frame(offset);
         }
         let epoch = room.epoch;
-        let count = wire::replay_prefix(room.history.iter(offset..end));
+        let page = room.history.window(offset..end);
+        let count = wire::replay_prefix(page.iter());
         if count <= wire::SYNC_LIMIT {
             return room.frame(offset);
         }
-        let page = room.history.window(offset..offset + count);
         drop(room);
-        if let Some(bytes) = wire::encode_replay(epoch, offset, page.iter()) {
+        if let Some(bytes) = wire::encode_replay(epoch, offset, page.iter().take(count)) {
             (offset + count, Bytes::from(bytes))
         } else {
             state.lock().await.frame(offset)
@@ -514,7 +514,7 @@ mod server {
         let (reject, mut rejected) = mpsc::channel(1);
         if let Some(snapshot) = snapshot {
             for part in 0..snapshot.parts() {
-                let Some(data) = snapshot.payload(&room.state, part).await else {
+                let Some(data) = snapshot.payload(part).await else {
                     if part != 0 {
                         return;
                     }
