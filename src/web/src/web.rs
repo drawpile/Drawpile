@@ -446,6 +446,13 @@ pub fn start() {
                                 }
                                 "escape" => board.set_tool(Tool::Draw, cx),
                                 "delete" => board.delete_selection(cx),
+                                "[" | "]" if board.pointer.is_none() => {
+                                    let delta = if key == "[" { -1. } else { 1. };
+                                    board.brush.diameter =
+                                        (board.brush.diameter + delta).clamp(1., 128.);
+                                    cx.notify();
+                                    event.prevent_default();
+                                }
                                 "f" => board.set_tool(Tool::Fill, cx),
                                 "i" => board.set_tool(Tool::Pick, cx),
                                 "s" => board.set_tool(Tool::Select, cx),

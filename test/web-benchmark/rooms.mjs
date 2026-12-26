@@ -407,6 +407,27 @@ async function exerciseRooms(url, room, first, second) {
   await shapePage.screenshot({ path: "results/shapes.png" });
   const hasCommand = predicate => shapeObserver.received.some(msg =>
     msg.batches.some(batch => batch.commands.some(predicate)));
+  // Pick the 8px preset, then check single-pixel changes over the wire.
+  await shapePage.mouse.click(959, 420);
+  await shapePage.keyboard.press("]");
+  for (const [key, shape, y] of [["r", "Rectangle", 310], ["o", "Ellipse", 510], ["u", "Line", 650]]) {
+    await shapePage.keyboard.press(key);
+    await shapePage.keyboard.down("Shift");
+    await shapePage.mouse.move(425, y);
+    await shapePage.mouse.down();
+    await shapePage.mouse.move(524, y + 22);
+    await shapePage.mouse.up();
+    await shapePage.keyboard.up("Shift");
+    await waitFor(() => hasCommand(cmd => {
+      const op = cmd.Raster?.[1]?.Shape;
+      if (op?.shape !== shape || op.brush.diameter !== 9) return false;
+      const dx = Math.abs(op.end[0] - op.start[0]);
+      const dy = Math.abs(op.end[1] - op.start[1]);
+      return dx > 0 && (key === "u" ? dy === 0 : dx === dy);
+    }), "constrained " + shape);
+    await sameCanvas(shapeClient, shapeObserver, "constrained " + shape);
+  }
+  await shapePage.screenshot({ path: "results/constrained.png" });
   shapePage.once("dialog", dialog => dialog.accept("Outlines"));
   await shapePage.mouse.click(1090, 208);
   await waitFor(() => hasCommand(cmd => cmd.Rename?.[1] === "Outlines"), "rename");

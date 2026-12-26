@@ -160,12 +160,16 @@ impl Board {
         );
         match self.view.drag.as_mut().unwrap() {
             Drag::Shape(shape, start, end) => {
-                *end = point;
+                *end = if event.shift_key() {
+                    shape.constrained_end(*start, point)
+                } else {
+                    point
+                };
                 if done && !cancel {
                     let op = Raster::Shape {
                         shape: *shape,
                         start: *start,
-                        end: point,
+                        end: *end,
                         brush: self.brush,
                     };
                     self.action(Command::Raster(self.active, op), cx);
@@ -182,7 +186,12 @@ impl Board {
                 *y = event.client_y() as f32;
             }
             Drag::Select(start) => {
-                self.view.selection = (!cancel).then(|| Rect::between(*start, point))
+                let end = if event.shift_key() {
+                    Shape::Rectangle.constrained_end(*start, point)
+                } else {
+                    point
+                };
+                self.view.selection = (!cancel).then(|| Rect::between(*start, end))
             }
             Drag::Move(from, start) => {
                 let source = *from;
@@ -389,7 +398,7 @@ impl Board {
                     .items_center()
                     .justify_between()
                     .child(button("−", false).on_click(cx.listener(|board, _, _, cx| {
-                        board.brush.diameter = (board.brush.diameter / 2.).max(1.);
+                        board.brush.diameter = (board.brush.diameter / 2.).floor().max(1.);
                         cx.notify();
                     })))
                     .child(format!("{} px", self.brush.diameter))
@@ -397,6 +406,62 @@ impl Board {
                         board.brush.diameter = (board.brush.diameter * 2.).min(128.);
                         cx.notify();
                     }))),
+            );
+            let mut sizes = div().flex().items_center().justify_between().flex_none();
+            for size in [1, 2, 4, 8, 16, 32] {
+                let active = self.brush.diameter == size as f32;
+                let side = px((f32::from(width) - 20.) / 6.).min(px(32.));
+                sizes = sizes.child(
+                    div()
+                        .id(("brush-size", size as usize))
+                        .w(side)
+                        .h(px(46.))
+                        .rounded_md()
+                        .cursor_pointer()
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .justify_center()
+                        .bg(rgb(if active { 0x315c9e } else { 0x2d323b }))
+                        .hover(|style| style.bg(rgb(if active { 0x3769b6 } else { 0x414956 })))
+                        .child(
+                            div()
+                                .h(px(22.))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .child(
+                                    div()
+                                        .rounded_full()
+                                        .bg(rgb(0xe5edf9))
+                                        .size(px((size as f32 * 0.55 + 1.5).min(18.))),
+                                ),
+                        )
+                        .child(div().text_xs().child(size.to_string()))
+                        .on_click(cx.listener(move |board, _, _, cx| {
+                            board.brush.diameter = size as f32;
+                            cx.notify();
+                        })),
+                );
+            }
+            panel = panel.child(sizes);
+        }
+        let hint = match self.view.tool {
+            Tool::Line => Some("Shift · Snap to 45°"),
+            Tool::Rectangle | Tool::Select => Some("Shift · Square"),
+            Tool::Ellipse => Some("Shift · Circle"),
+            Tool::Draw => Some("[  ]   Adjust size"),
+            _ => None,
+        };
+        if let Some(hint) = hint {
+            panel = panel.child(div().text_xs().text_color(rgb(0xb7c4d7)).child(hint));
+        }
+        if let Some(Drag::Shape(_, start, end)) = &self.view.drag {
+            let rect = Rect::between(*start, *end);
+            panel = panel.child(
+                div()
+                    .text_color(rgb(0x9fc4ff))
+                    .child(format!("{} × {} px", rect.w, rect.h)),
             );
         }
         if self.view.tool == Tool::Select && self.view.selection.is_none() {

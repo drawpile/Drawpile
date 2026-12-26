@@ -110,6 +110,42 @@ pub enum Shape {
 }
 
 impl Shape {
+    // Resolve constraints before sending the command. Preview and all
+    // replicas then rasterize exactly the same pair of endpoints.
+    pub fn constrained_end(self, start: (u32, u32), cursor: (u32, u32)) -> (u32, u32) {
+        let (dx, dy) = (start.0.abs_diff(cursor.0), start.1.abs_diff(cursor.1));
+        let span = dx.max(dy);
+        if matches!(self, Self::Line) {
+            // Nearest multiple of 45 degrees, with ties going diagonal.
+            if (dx.min(dy) as f32) < span as f32 * (std::f32::consts::SQRT_2 - 1.) {
+                return if dx > dy {
+                    (cursor.0, start.1)
+                } else {
+                    (start.0, cursor.1)
+                };
+            }
+        }
+        let direction = |a: u32, b: u32| {
+            if b < a || (a == b && a >= SIDE / 2) {
+                (-1, a)
+            } else {
+                (1, SIDE - 1 - a)
+            }
+        };
+        let (sx, limit_x) = direction(start.0, cursor.0);
+        let (sy, limit_y) = direction(start.1, cursor.1);
+        let length = if matches!(self, Self::Line) {
+            (dx + dy).div_ceil(2)
+        } else {
+            span
+        };
+        let length = length.min(limit_x).min(limit_y) as i32;
+        (
+            start.0.saturating_add_signed(sx * length),
+            start.1.saturating_add_signed(sy * length),
+        )
+    }
+
     pub fn points(self, a: (u32, u32), b: (u32, u32)) -> Vec<(f32, f32)> {
         let (x, y) = (a.0 as f32 + 0.5, a.1 as f32 + 0.5);
         let (end_x, end_y) = (b.0 as f32 + 0.5, b.1 as f32 + 0.5);
@@ -429,6 +465,23 @@ impl Drawing {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shift_shapes_keep_equal_sides_and_stay_on_the_canvas() {
+        assert_eq!(Shape::Line.constrained_end((15, 20), (75, 35)), (75, 20));
+        assert_eq!(Shape::Line.constrained_end((15, 20), (12, 60)), (15, 60));
+        assert_eq!(Shape::Line.constrained_end((70, 70), (10, 110)), (20, 120));
+        for shape in [Shape::Rectangle, Shape::Ellipse] {
+            for start in [(0, 0), (1000, 1020), (SIDE - 1, SIDE - 1)] {
+                for cursor in [(27, 102), (0, 2000), (2047, 0), start] {
+                    let end = shape.constrained_end(start, cursor);
+                    let rect = Rect::between(start, end);
+                    assert!(rect.valid());
+                    assert_eq!(rect.w, rect.h);
+                }
+            }
+        }
+    }
 
     #[test]
     fn projected_tiles_cover_the_pixels_read_by_rotated_scaled_blits() {
