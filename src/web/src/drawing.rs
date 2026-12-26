@@ -383,7 +383,7 @@ impl Drawing {
                 255.,
             ]
         };
-        let Some((from, mut distance_to_dab)) = self.pens.remove(&client) else {
+        let Some((from, mut distance_to_dab)) = self.pens.get(&client).copied() else {
             let stamp = Stamp::new(brush.diameter, sample);
             self.stamp(&stamp, color, &mut changed);
             self.pens.insert(client, (sample, stamp.spacing));
@@ -460,6 +460,14 @@ struct Stamp {
     bottom: u32,
 }
 
+// Coverage interpolation stays in [0, 255]. WebAssembly has no direct
+// round-away-from-zero instruction. Guard the float immediately below 0.5
+// because adding 0.5 to that value rounds up to exactly 1.0.
+#[inline]
+fn round_component(value: f32) -> u8 {
+    if value < 0.5 { 0 } else { (value + 0.5) as u8 }
+}
+
 impl Stamp {
     fn new(diameter: f32, mut point: Sample) -> Self {
         point.pressure = point.pressure.clamp(0., 1.);
@@ -520,7 +528,9 @@ impl Stamp {
                         if alpha > 0. {
                             for (target, source) in pixel.iter_mut().zip(color) {
                                 let old = *target as f32;
-                                *target = (old + alpha * (source - old)).round() as u8;
+                                if old != source {
+                                    *target = round_component(old + alpha * (source - old));
+                                }
                             }
                         }
                     }
@@ -533,6 +543,16 @@ impl Stamp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn byte_rounding_agrees_at_all_half_steps() {
+        for i in 0..=255 {
+            let half = i as f32 + 0.5;
+            for v in [i as f32, half.next_down(), half, half.next_up()] {
+                assert_eq!(round_component(v), v.round() as u8, "{v:?}");
+            }
+        }
+    }
 
     #[test]
     #[ignore = "release timing for a small edit on a packed layer"]
