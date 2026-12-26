@@ -315,10 +315,6 @@ impl Board {
     }
 
     fn can_edit_selection(&self) -> bool {
-        #[cfg(windows)]
-        if self.connection.is_some() && self.status() != "Connected" {
-            return false;
-        }
         self.pointer.is_none()
             && self
                 .session

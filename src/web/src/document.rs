@@ -13,7 +13,7 @@ pub use blend::Blend;
 use blend::blend_tile;
 pub(crate) mod ora;
 mod pen_page;
-#[cfg(any(target_arch = "wasm32", all(windows, feature = "desktop")))]
+#[cfg(any(test, target_arch = "wasm32"))]
 mod pictures;
 mod png_import;
 
@@ -59,7 +59,7 @@ enum MarkPage {
 
 #[derive(Clone)]
 struct PackedMarks {
-    bytes: Vec<u8>,
+    bytes: crate::sealed::SealedBytes,
     pen: Option<PenIndex>,
 }
 
@@ -133,7 +133,7 @@ mod sealed_marks {
         page: &PackedMarks,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        serializer.serialize_bytes(&page.bytes)
+        serializer.serialize_bytes(&page.bytes.read())
     }
 
     pub(super) fn deserialize<'de, D: Deserializer<'de>>(
@@ -142,7 +142,7 @@ mod sealed_marks {
         let bytes: &[u8] = serde::Deserialize::deserialize(deserializer)?;
         let marks = decode(bytes).ok_or_else(|| D::Error::custom("invalid sealed mark page"))?;
         Ok(PackedMarks {
-            bytes: bytes.to_vec(),
+            bytes: bytes.to_vec().into(),
             pen: PenIndex::build(&marks),
         })
     }
@@ -159,7 +159,9 @@ impl MarkPage {
     fn read(&self) -> Vec<Mark> {
         match self {
             Self::Open(marks) => marks.clone(),
-            Self::Packed(page) => sealed_marks::decode(&page.bytes).expect("validated mark page"),
+            Self::Packed(page) => {
+                sealed_marks::decode(&page.bytes.read()).expect("validated mark page")
+            }
         }
     }
 }
@@ -192,7 +194,7 @@ impl MarkLog {
             && let Some(bytes) = sealed_marks::encode(marks)
         {
             *page = MarkPage::Packed(PackedMarks {
-                bytes,
+                bytes: bytes.into(),
                 pen: PenIndex::build(marks),
             });
         }

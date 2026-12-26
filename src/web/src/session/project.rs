@@ -46,7 +46,7 @@ fn rows(data: &[u8], count: usize) -> Option<Vec<(u64, Command)>> {
 }
 
 impl ProjectPage {
-    fn encoded(&self) -> (u8, &[u8]) {
+    fn encoded(&self) -> (u8, &crate::sealed::SealedBytes) {
         match self {
             Self::Columns(data) => (0, data),
             Self::Rows(data) => (1, data),
@@ -60,10 +60,12 @@ impl ProjectPage {
         writers: &mut super::strokes::Writers,
     ) -> Option<Vec<(u64, Command)>> {
         match self {
-            Self::Predicted(bytes) => super::strokes::unpack_predicted(bytes, writers),
-            Self::Columns(bytes) => crate::columns::unpack::<_, PAGE>(bytes),
-            Self::Strokes(bytes) => super::strokes::unpack(bytes),
+            Self::Predicted(bytes) => super::strokes::unpack_predicted(&bytes.read(), writers),
+            Self::Columns(bytes) => crate::columns::unpack::<_, PAGE>(&bytes.read()),
+            Self::Strokes(bytes) => super::strokes::unpack(&bytes.read()),
             Self::Rows(bytes) => {
+                let data = bytes.read();
+                let bytes = data.as_ref();
                 let (size, _) = lz4_flex::block::uncompressed_size(bytes).ok()?;
                 if size > 8 + 256 * PAGE {
                     return None;
@@ -114,13 +116,11 @@ impl Replica {
         }
         let pages = self.history.pages.iter().chain(&last.pages);
         let png = self.local_png.as_deref().unwrap_or_default();
-        let (batches, archive) = self
-            .archive
-            .as_ref()
-            .map(Archive::parts)
-            .unwrap_or_default();
+        let archive = self.archive.as_ref().map(Archive::parts);
+        let batches = archive.map_or(0, |(count, _)| count);
+        let archive_len = archive.map_or(0, |(_, data)| data.len());
         let tail = bincode::serialize(&last.tail).ok()?;
-        let mut size = 28 + png.len() + archive.len() + tail.len();
+        let mut size = 28 + png.len() + archive_len + tail.len();
         for page in pages.clone() {
             size = size.checked_add(5 + page.encoded().1.len())?;
         }
@@ -138,12 +138,18 @@ impl Replica {
         emit(b"DPR3");
         block(&mut emit, png);
         emit(&(batches as u32).to_le_bytes());
-        block(&mut emit, archive);
+        emit(&(archive_len as u32).to_le_bytes());
+        if let Some((_, data)) = archive {
+            const CHUNK: usize = 256 * 1024;
+            for start in (0..archive_len).step_by(CHUNK) {
+                emit(&data.range(start..(start + CHUNK).min(archive_len)));
+            }
+        }
         emit(&(count as u32).to_le_bytes());
         for page in pages {
             let (tag, data) = page.encoded();
             emit(&[tag]);
-            block(&mut emit, data);
+            block(&mut emit, &data.read());
         }
         emit(&(last.tail.len() as u32).to_le_bytes());
         emit(&tail);
@@ -222,10 +228,12 @@ impl<R: Read> ProjectReader<R> {
 
     pub(crate) fn advance(&mut self) -> Option<bool> {
         if self.current.len() == 0 && self.archive_left > 0 {
-            let bytes = self.local.archive.as_ref()?.parts().1;
-            let mut pending = &bytes[bytes.len() - self.archive_left..];
-            self.current = Archive::read_page(&mut pending, &mut self.batches)?.into_iter();
-            self.archive_left = pending.len();
+            self.current = self
+                .local
+                .archive
+                .as_ref()?
+                .next_page(&mut self.archive_left, &mut self.batches)?
+                .into_iter();
         }
         if self.current.len() != 0 {
             let mut steps = 0;
@@ -248,7 +256,7 @@ impl<R: Read> ProjectReader<R> {
         }
         let mut tag = [0];
         self.input.read_exact(&mut tag).ok()?;
-        let data = take_block(&mut self.input)?;
+        let data = take_block(&mut self.input)?.into();
         let page = match tag[0] {
             0 => ProjectPage::Columns(data),
             1 => ProjectPage::Rows(data),

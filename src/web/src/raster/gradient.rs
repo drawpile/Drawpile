@@ -195,7 +195,7 @@ impl Gradient {
         (t * 255. + 0.5) as usize
     }
 
-    #[cfg(any(target_arch = "wasm32", all(windows, feature = "desktop")))]
+    #[cfg(target_arch = "wasm32")]
     pub(crate) fn thumbnail(self, id: TileId) -> [u8; 3] {
         // A small sampling grid avoids rendering another 4M pixels after
         // a full-layer gradient just to update a 32x32 thumbnail.

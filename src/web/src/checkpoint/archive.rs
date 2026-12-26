@@ -188,14 +188,19 @@ fn encode_pages<'a>(
     Some(())
 }
 
-fn page(bytes: &[u8]) -> Option<(&[u8], &[u8], u32)> {
-    let (len, data) = bytes.split_first_chunk::<4>()?;
+fn page_header(bytes: &[u8]) -> Option<(usize, u32)> {
+    let (len, _) = bytes.split_first_chunk::<4>()?;
     let len = u32::from_le_bytes(*len);
     let flags = len & PREDICTED;
     if flags == COORDINATES {
         return None;
     }
-    let (block, rest) = data.split_at_checked((len & !PREDICTED) as usize)?;
+    Some(((len & !PREDICTED) as usize, flags))
+}
+
+fn page(bytes: &[u8]) -> Option<(&[u8], &[u8], u32)> {
+    let (len, flags) = page_header(bytes)?;
+    let (block, rest) = bytes[4..].split_at_checked(len)?;
     Some((block, rest, flags))
 }
 
@@ -227,7 +232,7 @@ pub(crate) fn replay(bytes: &[u8], count: usize) -> Option<Vec<crate::session::B
 
 pub(crate) struct Archive {
     count: usize,
-    compressed: Vec<u8>,
+    compressed: crate::sealed::SealedBytes,
 }
 
 impl Archive {
@@ -237,15 +242,28 @@ impl Archive {
     }
 
     pub(crate) fn from_owned(count: usize, compressed: Vec<u8>) -> Option<Self> {
+        Self::from_buffer(count, compressed.into())
+    }
+
+    pub(crate) fn from_buffer(
+        count: usize,
+        compressed: crate::sealed::SealedBytes,
+    ) -> Option<Self> {
         if count == 0 || count > wire::MAX_BATCHES || compressed.len() > MAX_BYTES {
             return None;
         }
-        let mut remaining = compressed.as_slice();
+        let mut offset = 0;
         let mut size = 0usize;
         let mut pages = 0;
-        while !remaining.is_empty() {
-            let (block, next, _) = page(remaining)?;
-            let (len, _) = lz4_flex::block::uncompressed_size(block).ok()?;
+        while offset < compressed.len() {
+            // Validate framing and decompressed limits without staging the
+            // archive in linear memory. The page reader verifies the payload.
+            let head = compressed.range(offset..(offset + 8).min(compressed.len()));
+            let (stored, _) = page_header(&head)?;
+            let len = u32::from_le_bytes(head[4..].try_into().ok()?) as usize;
+            if stored < 4 || stored > compressed.len() - offset - 4 {
+                return None;
+            }
             if !(19 + 4..=PAGE + 4).contains(&len) {
                 return None;
             }
@@ -256,7 +274,7 @@ impl Archive {
             if size > wire::MAX_LOG_BYTES || pages > count {
                 return None;
             }
-            remaining = next;
+            offset += stored + 4;
         }
         if count > size / 19 {
             return None;
@@ -264,16 +282,41 @@ impl Archive {
         Some(Self { count, compressed })
     }
 
-    pub(crate) fn parts(&self) -> (usize, &[u8]) {
+    pub(crate) fn parts(&self) -> (usize, &crate::sealed::SealedBytes) {
         (self.count, &self.compressed)
+    }
+
+    pub(crate) fn next_page(
+        &self,
+        left: &mut usize,
+        batches: &mut usize,
+    ) -> Option<Vec<crate::session::Batch>> {
+        let start = self.compressed.len().checked_sub(*left)?;
+        if *left < 8 {
+            return None;
+        }
+        let (stored, _) = page_header(&self.compressed.range(start..start + 4))?;
+        let len = stored + 4;
+        if len > *left {
+            return None;
+        }
+        let data = self.compressed.range(start..start + len);
+        let mut pending = data.as_ref();
+        let result = Self::read_page(&mut pending, batches)?;
+        if !pending.is_empty() {
+            return None;
+        }
+        *left -= len;
+        Some(result)
     }
 
     pub(crate) fn write<S: serde::ser::SerializeSeq>(&self, seq: &mut S) -> Result<(), S::Error> {
         use serde::ser::Error;
-        let mut bytes = self.compressed.as_slice();
+        let mut left = self.compressed.len();
         let mut remaining = self.count;
-        while !bytes.is_empty() {
-            let batches = Self::read_page(&mut bytes, &mut remaining)
+        while left != 0 {
+            let batches = self
+                .next_page(&mut left, &mut remaining)
                 .ok_or_else(|| S::Error::custom("invalid archive page"))?;
             for batch in batches {
                 for command in batch.commands {
@@ -423,7 +466,8 @@ mod tests {
         assert!(Archive::parse(pages - 1, &bytes).is_none());
         assert!(Archive::parse(wire::MAX_BATCHES + 1, &bytes).is_none());
         let archive = Archive::from_owned(count, bytes).unwrap();
-        let mut last = &archive.parts().1[(pages - 1) * block.bytes().len()..];
+        let data = archive.parts().1.read();
+        let mut last = &data[(pages - 1) * block.bytes().len()..];
         let mut left = block.count();
         let decoded = Archive::read_page(&mut last, &mut left).unwrap();
         assert_eq!(
@@ -431,7 +475,7 @@ mod tests {
             *batches.last().unwrap()
         );
         assert!(last.is_empty() && left == 0);
-        let mut over = archive.compressed;
+        let mut over = archive.compressed.read().into_owned();
         over.extend_from_slice(block.bytes());
         assert!(Archive::from_owned(count + block.count(), over).is_none());
     }

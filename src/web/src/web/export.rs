@@ -23,7 +23,6 @@ impl ExportFormat {
         }
     }
 
-    #[cfg(target_arch = "wasm32")]
     pub(super) fn mime(self) -> &'static str {
         match self {
             Self::Project => "application/octet-stream",

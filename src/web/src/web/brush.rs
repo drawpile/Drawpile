@@ -2,17 +2,10 @@
 use super::{Board, PointerEvent, button};
 use crate::stabilizer::Mode;
 use gpui::{Bounds, Context, Div, Pixels, div, prelude::*, px, rgb, rgba};
-#[cfg(target_arch = "wasm32")]
 use wasm_bindgen::{JsCast, prelude::*};
-
-#[cfg(windows)]
-pub(super) fn position(event: &PointerEvent) -> (f32, f32) {
-    event.precise_position()
-}
 
 // The stable web-sys MouseEvent bindings return integer CSS pixels.
 // Read the underlying PointerEvent values before scaling to the canvas.
-#[cfg(target_arch = "wasm32")]
 #[wasm_bindgen]
 extern "C" {
     type Contact;
@@ -22,7 +15,6 @@ extern "C" {
     fn y(this: &Contact) -> f32;
 }
 
-#[cfg(target_arch = "wasm32")]
 pub(super) fn position(event: &PointerEvent) -> (f32, f32) {
     let contact = event.unchecked_ref::<Contact>();
     (contact.x(), contact.y())
@@ -113,18 +105,13 @@ impl Board {
                 }),
             ));
         }
-        #[cfg(target_arch = "wasm32")]
-        let pressure_available = true;
-        #[cfg(windows)]
-        let pressure_available = self.pressure_available();
-        if pressure_available {
-            controls = controls.child(button("Pen pressure", settings.pressure).on_click(
-                cx.listener(|b, _, _, cx| {
-                    b.pen.settings.pressure = !b.pen.settings.pressure;
-                    cx.notify();
-                }),
-            ));
-        }
+
+        controls = controls.child(
+            button("Pen pressure", settings.pressure).on_click(cx.listener(|b, _, _, cx| {
+                b.pen.settings.pressure = !b.pen.settings.pressure;
+                cx.notify();
+            })),
+        );
         div().flex_none().child(controls)
     }
 }

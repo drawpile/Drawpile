@@ -9,14 +9,6 @@ publish = false
 [lib]
 crate-type = ["cdylib", "rlib"]
 
-[features]
-desktop = ["dep:gpui", "dep:gpui_platform_windows", "dep:image", "dep:smallvec", "dep:futures-util", "dep:getrandom", "dep:tokio-tungstenite", "dep:tempfile", "dep:raw-window-handle", "dep:windows-sys", "dep:unicode-segmentation"]
-
-[[bin]]
-name = "drawpile"
-path = "src/bin/drawpile.rs"
-required-features = ["desktop"]
-
 [dependencies]
 serde = { version = "1", features = ["derive", "rc"] }
 serde_bytes = "0.11"
@@ -27,18 +19,8 @@ crc32fast = "1"
 bincode = "1.3.3"
 lz4_flex = { version = "0.11", default-features = false, features = ["std", "safe-encode", "safe-decode", "checked-decode"] }
 
-[target.'cfg(windows)'.dependencies]
-unicode-segmentation = { version = "1", optional = true }
-raw-window-handle = { version = "0.6.2", optional = true }
-windows-sys = { version = "0.61.2", optional = true, features = ["Win32_Graphics_Gdi", "Win32_UI_Input_Pointer", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
-tempfile = { version = "3", default-features = false, optional = true }
-futures-util = { version = "0.3", features = ["sink"], optional = true }
-getrandom = { version = "0.4", optional = true }
-tokio-tungstenite = { version = "0.29", default-features = false, features = ["handshake"], optional = true }
-gpui = { version = "=0.3.0", default-features = false, optional = true }
-gpui_platform_windows = { version = "=0.3.0", default-features = false, features = ["d3d11"], optional = true }
-image = { version = "0.25", default-features = false, features = ["jpeg", "webp"], optional = true }
-smallvec = { version = "1", optional = true }
+[dev-dependencies]
+image = { version = "0.25", default-features = false, features = ["jpeg", "webp"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 redb = "5.0.1"
@@ -48,7 +30,7 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "sync",
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 gpui = { version = "=0.3.0", default-features = false }
-gpui_platform = { version = "=0.3.0", default-features = false }
+console_error_panic_hook = "0.1"
 gpui_platform_web = { version = "=0.3.0", default-features = false }
 image = { version = "0.25", default-features = false, features = ["jpeg", "webp"] }
 smallvec = "1"

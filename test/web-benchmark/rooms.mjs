@@ -251,9 +251,11 @@ async function exerciseRenderer(url, room, first, second) {
   await unavailable.locator("#startup button").click();
   const retry = unavailable.locator("#graphics-error a");
   await retry.waitFor({ state: "visible", timeout: 8000 });
-  assert.equal(await retry.getAttribute("href"), room);
+  const automatic = new URL(room);
+  automatic.searchParams.set("renderer", "auto");
+  assert.equal(await retry.getAttribute("href"), automatic.href);
   await retry.click();
-  await unavailable.waitForURL(room);
+  await unavailable.waitForURL(automatic.href);
   assert.equal(await unavailable.locator("#renderer").inputValue(), "auto");
   await unavailable.close();
   console.log("WebGL2 selection, renderer-independent invite, mixed drawing, undo and retry passed");
@@ -777,8 +779,13 @@ try {
   address.searchParams.delete("renderer");
   const room = address.href;
   assert.match(room, /[?]room=/);
-  const second = await open(room);
+  const second = await open(room, false, graphics ? "auto" : null);
   await waitFor(() => ready(first) && ready(second), "room handshake");
+  if (!graphics) {
+    for (const peer of [first, second]) {
+      assert.equal(await peer.page.evaluate(() => !!document.querySelector("canvas").getContext("webgl2")), true);
+    }
+  }
   if (graphics) {
     await exerciseRenderer(url, room, first, second);
   } else if (process.argv.includes("--pen") || process.argv.includes("--pen-traffic")) {

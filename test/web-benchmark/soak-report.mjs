@@ -32,8 +32,8 @@ for (const dir of dirs) {
       "Expected a single drawing run per writer count");
     const complete = done.find(run => run.writers === writers && run.pattern === pattern);
     console.log(`${writers}人 / ${pattern} / 6点ごとに${interval} ms / ${complete ? "完了" : "最終結果なし"}\n`);
-    console.log("| 経過秒 | WASM MB | 区間増分 MB | サーバー常駐 / ピーク MB | 最大フレーム間隔 ms | 長いタスク | 最大未反映バッチ数 |");
-    console.log("|---:|---:|---:|---:|---:|---:|---:|");
+    console.log("| 経過秒 | WASM MB | WASM 増分 MB | 外部履歴 MB | WASM＋履歴 MB | サーバー常駐 / ピーク MB | 最大フレーム間隔 ms | 長いタスク | 最大未反映バッチ数 |");
+    console.log("|---:|---:|---:|---:|---:|---:|---:|---:|---:|");
     for (let i = 0; i < group.length; i += 10) {
       const part = group.slice(i, i + 10);
       const end = part.at(-1);
@@ -41,9 +41,11 @@ for (const dir of dirs) {
       const gap = part.every(r => r.frameGapMs) ? Math.max(...part.map(r => r.frameGapMs.max)) : "欠測";
       const tasks = part.reduce((sum, r) => sum + r.tasks, 0);
       const lag = Math.max(0, ...part.map(r => r.target - r.offset));
+      const history = end.historyBufferBytes;
+      const buffers = history == null ? "— | —" : mb(history) + " | " + mb(end.wasmBytes + history);
       const mem = end.serverMemory;
       const server = mem ? mb(mem.rssBytes) + " / " + mb(mem.peakBytes) : "—";
-      console.log(`| ${Math.round(end.elapsedMs/1000)} | ${mb(end.wasmBytes)} | ${delta} | ${server} | ${gap} | ${tasks} | ${lag} |`);
+      console.log(`| ${Math.round(end.elapsedMs/1000)} | ${mb(end.wasmBytes)} | ${delta} | ${buffers} | ${server} | ${gap} | ${tasks} | ${lag} |`);
     }
     console.log();
     const { sampled, affected, missing, worst, counts, fullRun } = pauseSummary(group, complete);

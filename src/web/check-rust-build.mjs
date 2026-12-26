@@ -57,10 +57,7 @@ function inspectSources(target, features, tree) {
   console.log(target + ": cumulative packages " + inspected.size +
     ", new build scripts " + scripts + ", reviewed tool files " + tools);
 }
-const graphs = [
-  ["wasm32-unknown-unknown", [], ["js-sys", "web-sys"]],
-  ["x86_64-pc-windows-msvc", ["--features", "desktop"], ["windows-sys"]],
-];
+const graphs = [["wasm32-unknown-unknown", [], ["js-sys", "web-sys"]]];
 
 for (const [target, features, bindings] of graphs) {
   const tree = execFileSync("cargo", [
@@ -69,6 +66,9 @@ for (const [target, features, bindings] of graphs) {
   ], { cwd, encoding: "utf8" });
   const names = new Set(tree.trim().split(/\r?\n/).map(line => line.split(" ")[0]));
   assert(names.has("gpui"), `Missing GPUI for ${target}`);
+  assert(names.has("gpui_platform_web"), "Missing GPUI browser backend");
+  assert(![...names].some(name => /^(gpui_platform_windows|gpui_renderer_d3d11|windows|windows-sys)$/.test(name)),
+    "Native desktop dependency in WASM build");
   const review = [...names].filter(name =>
     !bindings.includes(name) &&
     /^(cc|cmake|cxx|cxx-build|bindgen|autotools|pkg-config|vcpkg|.*[-_](sys|src))$/.test(name)
@@ -89,7 +89,7 @@ const glue = readFileSync(new URL("drawpile.js", dist));
 assert(glue.equals(gunzipSync(readFileSync(new URL("drawpile.js.gz", dist)))));
 const mod = new WebAssembly.Module(wasm);
 assert.deepEqual([...new Set(WebAssembly.Module.imports(mod).map(entry => entry.module))], ["./drawpile_bg.js"]);
-for (const name of ["start", "encode_image"]) {
+for (const name of ["start", "encode_image", "history_buffer_bytes"]) {
   assert(WebAssembly.Module.exports(mod).some(entry => entry.name === name && entry.kind === "function"), name);
 }
 const worker = readFileSync(new URL("export-worker.js", dist));

@@ -30,6 +30,7 @@
     <button>Start</button><button id="new-room">New room</button>
     <label>Renderer
       <select id="renderer">
+        <option value="room">WebGL2 for shared rooms</option>
         <option value="auto">Automatic</option>
         <option value="webgl2">WebGL2</option>
       </select>
@@ -69,7 +70,8 @@
     const newRoom = document.querySelector("#new-room");
     const url = new URL(location.href);
     const renderer = document.querySelector("#renderer");
-    renderer.value = url.searchParams.get("renderer") === "webgl2" ? "webgl2" : "auto";
+    const requested = url.searchParams.get("renderer");
+    renderer.value = ["webgl2", "auto"].includes(requested) ? requested : "room";
     if (url.searchParams.has("room")) {
       startButton.textContent = "Join room";
       newRoom.remove();
@@ -80,18 +82,20 @@
       startButton.click();
     });
     startButton.addEventListener("click", async () => {
-      const webgl2 = renderer.value === "webgl2";
+      const webgl2 = renderer.value === "webgl2" ||
+        (renderer.value === "room" && url.searchParams.has("room"));
       const retry = new URL(url);
-      retry.searchParams.delete("renderer");
+      retry.searchParams.set("renderer", webgl2 ? "auto" : "webgl2");
       document.querySelector("#graphics-error a").href = retry.href;
-      if (webgl2) url.searchParams.set("renderer", "webgl2");
-      else url.searchParams.delete("renderer");
+      if (renderer.value === "room") url.searchParams.delete("renderer");
+      else url.searchParams.set("renderer", renderer.value);
       history.replaceState(null, "", url);
       startup.textContent = "Loading…";
       try {
-        const { default: init, start } = await import("./drawpile.js");
+        const { default: init, start, history_buffer_bytes } = await import("./drawpile.js");
         const wasm = await init();
         window.benchmarkMemory = wasm.memory;
+        window.benchmarkHistoryBytes = history_buffer_bytes;
         // GPUI 0.3 reports backend initialization failure before it calls
         // the Rust application callback. Keep a route back to this room.
         const failure = document.querySelector("#graphics-error");

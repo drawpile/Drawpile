@@ -8,6 +8,7 @@ use image::{
 };
 use std::io::Cursor;
 
+#[cfg(target_arch = "wasm32")]
 impl Document {
     pub(crate) fn jpeg(&self, quality: u8) -> image::ImageResult<Vec<u8>> {
         Self::jpeg_pixels(&self.flattened::<3>(), quality)
@@ -34,7 +35,9 @@ impl Document {
         )?;
         Ok(out)
     }
+}
 
+impl Document {
     pub(crate) fn import_jpeg(bytes: &[u8]) -> Option<(Self, Vec<u8>)> {
         Self::import_picture(JpegDecoder::new(Cursor::new(bytes)).ok()?)
     }

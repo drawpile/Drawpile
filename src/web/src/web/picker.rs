@@ -6,7 +6,6 @@ use gpui::{
     Bounds, Context, Pixels, Window, canvas, div, fill, linear_color_stop, linear_gradient, point,
     prelude::*, px, rgb, rgba, size,
 };
-#[cfg(target_arch = "wasm32")]
 use wasm_bindgen::JsCast;
 
 #[derive(Clone, Copy)]
@@ -95,7 +94,6 @@ impl Board {
                 return false;
             };
             self.color_drag = Some((id, channel));
-            #[cfg(target_arch = "wasm32")]
             if let Some(target) = event
                 .target()
                 .and_then(|target| target.dyn_into::<web_sys::Element>().ok())

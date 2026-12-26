@@ -1,11 +1,10 @@
 # Drawpile Rust
 
-`rust-only` は Web を優先した共同お絵描きクライアントとルームサーバーの開発ブランチです。描画、個人レイヤー、Undo、履歴圧縮、WebSocket の処理を [Rust ワークスペース](src/web/) で共有します。
+`rust-only` は ブラウザ専用の共同お絵描きクライアントとルームサーバーの開発ブランチです。描画、個人レイヤー、Undo、履歴圧縮、WebSocket の処理を [Rust ワークスペース](src/web/) で共有します。
 
 | 対象 | 構成 |
 | --- | --- |
 | Web | Rust / GPUI → WebAssembly。ブラウザでの起動と画像保存には JavaScript も使います |
-| Windows x64 | Rust / GPUI / D3D11。MSVC リンカーと Windows SDK が必要です |
 | ルームサーバー | Rust / axum / redb。Web 版の配信とルームの永続化を担当します |
 
 ## Web 版を起動する
@@ -19,11 +18,7 @@ cargo run --release --locked --bin server
 
 [ローカルの描画画面](http://127.0.0.1:8080/) の **Start** で単独描画、**New room** で共同描画を開始します。ルートと `src/web` のどちらで起動しても、配布先は `src/web/dist`、既定のデータベースは `src/web/data/rooms.redb` です。待受先は `DRAWPILE_ADDR`、保存先は `DRAWPILE_DB` で変更できます。
 
-## Windows 版を起動する
-
-```sh
-cargo run --locked --features desktop --bin drawpile
-```
+クライアントはブラウザで動作し、Windows SDK は不要です。ルームサーバーとビルド用ツールはホスト上で動作します。Windows で MSVC を使ってビルドする場合はホスト側のリンカーと SDK が必要です。旧 Windows クライアントは `6ed5a4c05` に残しています。
 
 ## 検証と移植状況
 

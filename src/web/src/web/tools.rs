@@ -7,18 +7,9 @@ use crate::{
     session::Command,
 };
 use gpui::{Context, Div, Stateful, div, prelude::*, px, rgb};
-#[cfg(target_arch = "wasm32")]
 use wasm_bindgen::prelude::*;
-#[cfg(target_arch = "wasm32")]
 use web_sys::{Blob, BlobPropertyBag, HtmlAnchorElement, HtmlInputElement, Url};
 
-#[cfg(windows)]
-pub fn random_id() -> u64 {
-    use std::hash::{BuildHasher, RandomState};
-    RandomState::new().hash_one(0u64).max(1)
-}
-
-#[cfg(target_arch = "wasm32")]
 pub fn random_id() -> u64 {
     let mut bytes = [0; 8];
     web_sys::window()
@@ -132,10 +123,6 @@ impl Board {
     }
 
     pub fn ensure_edit_layer(&mut self, cx: &mut Context<Self>) -> bool {
-        #[cfg(windows)]
-        if self.connection.is_some() && self.status() != "Connected" {
-            return false;
-        }
         if !self.owns(self.active) {
             if self.session.client() == 0 || self.session.drawing.layers.len() >= MAX_LAYERS {
                 return false;
@@ -151,10 +138,6 @@ impl Board {
     }
 
     pub fn action(&mut self, command: Command, cx: &mut Context<Self>) {
-        #[cfg(windows)]
-        if self.connection.is_some() && self.status() != "Connected" {
-            return;
-        }
         if self.connection.is_some() && self.session.client() == 0 {
             return;
         }
@@ -211,7 +194,6 @@ impl Board {
     }
 }
 
-#[cfg(target_arch = "wasm32")]
 impl Board {
     fn choose_color(&mut self, color: u32, _cx: &mut Context<Self>) {
         if let Some((input, _)) = &self.picker {
@@ -392,13 +374,11 @@ impl Board {
     }
 }
 
-#[cfg(target_arch = "wasm32")]
 struct BrowserFile {
     data: js_sys::Uint8Array,
     position: u32,
 }
 
-#[cfg(target_arch = "wasm32")]
 impl std::io::Read for BrowserFile {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         let n = buf.len().min((self.data.length() - self.position) as usize);
@@ -411,14 +391,12 @@ impl std::io::Read for BrowserFile {
     }
 }
 
-#[cfg(target_arch = "wasm32")]
 #[wasm_bindgen]
 extern "C" {
     #[wasm_bindgen(js_namespace = window, js_name = drawpileYield)]
     pub(super) fn yield_to_browser() -> js_sys::Promise;
 }
 
-#[cfg(target_arch = "wasm32")]
 async fn read_project(
     file: web_sys::File,
     status: &web_sys::Element,
@@ -484,12 +462,10 @@ async fn read_project(
     reader.finish()
 }
 
-#[cfg(target_arch = "wasm32")]
 fn download(data: &[u8], mime: &str, name: &str) -> Result<(), JsValue> {
     download_array(&js_sys::Uint8Array::from(data), mime, name)
 }
 
-#[cfg(target_arch = "wasm32")]
 pub(super) fn download_array(
     data: &js_sys::Uint8Array,
     mime: &str,
@@ -500,7 +476,6 @@ pub(super) fn download_array(
     download_parts(&parts, mime, name)
 }
 
-#[cfg(target_arch = "wasm32")]
 pub(super) fn download_parts(parts: &js_sys::Array, mime: &str, name: &str) -> Result<(), JsValue> {
     let window = web_sys::window().unwrap();
     let options = BlobPropertyBag::new();

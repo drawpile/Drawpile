@@ -33,10 +33,10 @@ const joinSeconds = Number(process.env.DRAWPILE_LOAD_JOIN_SECONDS ?? 0);
 const joinProcess = process.env.DRAWPILE_LOAD_JOIN_PROCESS ?? "shared";
 assert(["shared", "separate", "tab"].includes(joinProcess)
   && (joinSeconds || joinProcess === "shared"), "Choose shared, separate or tab for a live join");
-const graphics = process.env.DRAWPILE_LOAD_GRAPHICS ?? "auto";
+const graphics = process.env.DRAWPILE_LOAD_GRAPHICS ?? "default";
 const joinGraphics = process.env.DRAWPILE_LOAD_JOIN_GRAPHICS ?? graphics;
 for (const mode of [graphics, joinGraphics]) {
-  assert(["auto", "webgl2", "select-webgl2"].includes(mode), "Choose auto, webgl2 or select-webgl2");
+  assert(["default", "auto", "webgl2", "select-webgl2"].includes(mode), "Choose default, auto, webgl2 or select-webgl2");
 }
 assert(joinSeconds || graphics === joinGraphics, "Join graphics override requires a live join");
 const joinTick = Math.ceil(joinSeconds * 1000 / interval);
@@ -330,6 +330,9 @@ async function observe(browser, url, name, traceStartup = false, context = null)
 }
 
 async function chooseGraphics(page, preference = graphics) {
+  if ((preference === "auto" || preference === "webgl2") && await page.locator('#renderer option[value="room"]').count()) {
+    await page.locator("#renderer").selectOption("auto");
+  }
   if (preference !== "select-webgl2") return;
   const selector = page.locator("#renderer");
   if (new URL(page.url()).searchParams.get("renderer") === "webgl2") {
@@ -351,6 +354,7 @@ async function join(page, address, preference = graphics) {
   const metrics = await page.evaluate(() => {
     const { bytes, checkpoint, firstReady, offset, replay } = window.stats;
     return { bytes, checkpoint, firstReady, offset, replay, renderer: window.benchmarkRenderer, wasmBytes: window.benchmarkMemory.buffer.byteLength,
+      historyBufferBytes: window.benchmarkHistoryBytes?.(),
       ...(window.stats.clickedMs != null && { navigationEpochMs: performance.timeOrigin, clickedMs: window.stats.clickedMs }) };
   });
   if (preference !== "auto") assert.equal(metrics.renderer, "webgl2", "Chrome did not exercise GPUI WebGL2");
@@ -544,6 +548,7 @@ async function run(browser, url, count) {
       const tasks = s.longTasks.length - (s.lastTask ?? 0);
       s.lastTask = s.longTasks.length;
       return { offset: s.offset, sent: s.sent, gaps, tasks, wasmBytes: window.benchmarkMemory.buffer.byteLength,
+        historyBufferBytes: window.benchmarkHistoryBytes?.(),
         painting: document.body.hasAttribute("data-painting") };
     });
     const { gaps, ...metrics } = snapshot;
@@ -641,7 +646,8 @@ async function run(browser, url, count) {
     }
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     window.stats.recording = false;
-    return { ...window.stats, penCosts: window.penCosts, wasmBytes: window.benchmarkMemory.buffer.byteLength };
+    return { ...window.stats, penCosts: window.penCosts, wasmBytes: window.benchmarkMemory.buffer.byteLength,
+      historyBufferBytes: window.benchmarkHistoryBytes?.() };
   }, expected);
   assert.equal(liveStats.offset, expected);
   const settledMs = performance.now() - start;
@@ -777,7 +783,8 @@ async function run(browser, url, count) {
       editMs: Object.fromEntries(Object.entries(liveStats.edits).map(([name, times]) =>
         [name, { count: times.length, ...summary(times) }])),
       longTasks: liveStats.longTasks.length, longestTaskMs: Math.max(0, ...liveStats.longTasks),
-      wasmBytes: liveStats.wasmBytes, lateJoinWasmBytes: late.wasmBytes,
+      wasmBytes: liveStats.wasmBytes, historyBufferBytes: liveStats.historyBufferBytes, lateJoinWasmBytes: late.wasmBytes,
+      lateJoinHistoryBufferBytes: late.historyBufferBytes,
       lateJoinMs: late.joinMs, lateJoinBytes: late.bytes,
       checkpoint: late.checkpoint, replay: late.replay, warm, restoredEditMs, zoom16Ms: zoom },
   };

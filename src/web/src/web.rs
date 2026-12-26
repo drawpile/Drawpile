@@ -1,44 +1,32 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#[cfg(target_arch = "wasm32")]
-mod cache;
-#[cfg(windows)]
-mod desktop;
-#[cfg(windows)]
-pub use desktop::start_desktop;
 mod brush;
 mod bucket;
+mod cache;
 mod editor;
 mod export;
 mod gradient;
-#[cfg(target_arch = "wasm32")]
 mod image_worker;
 use export::{ExportFormat, ExportOptions};
 mod icons;
-#[cfg(target_arch = "wasm32")]
 mod network;
 mod picker;
 mod thumbnails;
 mod tools;
 use crate::drawing::{Brush, SIDE, Sample, TILE, TileId};
 use crate::session::{Command, Replica};
-#[cfg(windows)]
-use desktop::{Connection, PointerEvent};
 use editor::{Tool, View};
 use gpui::{
     App, Bounds, Context, Corners, Pixels, RenderImage, Window, WindowOptions, canvas, div, point,
     prelude::*, px, rgb, size,
 };
 use image::{Frame, RgbaImage};
-#[cfg(target_arch = "wasm32")]
 use network::Connection;
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
 };
 use tools::button;
-#[cfg(target_arch = "wasm32")]
 use wasm_bindgen::prelude::*;
-#[cfg(target_arch = "wasm32")]
 use web_sys::PointerEvent;
 
 #[derive(Default)]
@@ -54,11 +42,7 @@ struct Board {
     images: BTreeMap<TileId, (u16, Arc<RenderImage>)>,
     thumbnails: BTreeMap<u64, thumbnails::Thumbnail>,
     hue_ring: Option<Arc<RenderImage>>,
-    #[cfg(target_arch = "wasm32")]
     input: Option<Closure<dyn FnMut(PointerEvent)>>,
-    #[cfg(windows)]
-    native: desktop::Native,
-    #[cfg(target_arch = "wasm32")]
     ready: bool,
     tile_pixels: u32,
     painting: bool,
@@ -67,18 +51,13 @@ struct Board {
     active: u64,
     mine_only: Option<bool>,
     blend_menu: Option<u64>,
-    #[cfg(target_arch = "wasm32")]
     keyboard: Option<Closure<dyn FnMut(web_sys::KeyboardEvent)>>,
-    #[cfg(target_arch = "wasm32")]
     picker: Option<(web_sys::HtmlInputElement, Closure<dyn FnMut()>)>,
     hsv: crate::hsv::Hsv,
     color_drag: Option<(i32, picker::Channel)>,
-    #[cfg(target_arch = "wasm32")]
     project_picker: Option<(web_sys::HtmlInputElement, Closure<dyn FnMut()>)>,
     view: View,
-    #[cfg(target_arch = "wasm32")]
     wheel: Option<Closure<dyn FnMut(web_sys::WheelEvent)>>,
-    #[cfg(target_arch = "wasm32")]
     keyup: Option<Closure<dyn FnMut(web_sys::KeyboardEvent)>>,
 }
 
@@ -294,7 +273,6 @@ impl Board {
                 return;
             }
             self.pointer = Some(event.pointer_id());
-            #[cfg(target_arch = "wasm32")]
             if let Some(canvas) = event
                 .target()
                 .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
@@ -324,9 +302,6 @@ impl Board {
             cx.notify();
             return;
         }
-        #[cfg(windows)]
-        let changed = self.sample(&event, bounds);
-        #[cfg(target_arch = "wasm32")]
         let changed = {
             let samples = (kind == "pointermove"
                 && event.pointer_type() == "pen"
@@ -384,16 +359,10 @@ impl Board {
         let tile = pixels.min(TILE) as usize;
         let side = tile * BLOCK as usize + 2;
         let stride = side * 4;
-        #[cfg(target_arch = "wasm32")]
         let elapsed_ms = {
             let clock = web_sys::window().unwrap().performance().unwrap();
             let start = clock.now();
             move || clock.now() - start
-        };
-        #[cfg(windows)]
-        let elapsed_ms = {
-            let start = std::time::Instant::now();
-            move || start.elapsed().as_secs_f64() * 1000.
         };
         let mut changed = changed.into_iter();
         for ((_, block), ids) in changed.by_ref() {
@@ -429,7 +398,7 @@ impl Board {
             }
             // Bound the time spent recompositing large edits on the UI thread.
             // Keep the previous block visible until its replacement is ready.
-            if elapsed_ms() >= 9. {
+            if elapsed_ms() >= 4. {
                 break;
             }
         }
@@ -442,7 +411,6 @@ impl Board {
         }
         if painting != self.painting {
             self.painting = painting;
-            #[cfg(target_arch = "wasm32")]
             {
                 let body = web_sys::window()
                     .unwrap()
@@ -506,12 +474,10 @@ impl Render for Board {
         let preview = self.shape_preview(bounds);
         let margin = tile_size / self.tile_pixels.min(TILE) as f32;
         let preview_color = self.preview_color();
-        #[cfg(target_arch = "wasm32")]
         let first_frame = !std::mem::replace(&mut self.ready, true);
         let surface = canvas(
             |_, _, _| (),
             move |bounds, _, window, _| {
-                #[cfg(target_arch = "wasm32")]
                 if first_frame {
                     web_sys::window()
                         .unwrap()
@@ -558,26 +524,23 @@ impl Render for Board {
             .child(self.layer_panel(window, cx))
             .child(self.toolbar(window, cx))
             .when(self.export.open, |root| root.child(self.export_dialog(cx)));
-        #[cfg(windows)]
-        let root = self.native_events(root, window, cx);
         root
     }
 }
 
-#[cfg(target_arch = "wasm32")]
 #[wasm_bindgen]
 pub fn start(webgl2: bool) {
-    gpui_platform::web_init();
-    let application = if webgl2 {
-        // Keep the single-threaded executor used by the automatic backend.
-        let platform = gpui_platform_web::WebPlatform::new_with_backend(
-            false,
-            gpui_platform::WebBackendPreference::WebGl,
-        );
-        gpui::Application::with_platform(std::rc::Rc::new(platform))
+    console_error_panic_hook::set_once();
+    gpui_platform_web::init_logging();
+    use gpui_platform_web::{WebBackendPreference, WebPlatform};
+    let backend = if webgl2 {
+        WebBackendPreference::WebGl
     } else {
-        gpui_platform::single_threaded_web()
+        WebBackendPreference::Auto
     };
+    let application = gpui::Application::with_platform(std::rc::Rc::new(
+        WebPlatform::new_with_backend(false, backend),
+    ));
     application.run(|cx: &mut App| {
         cx.text_system()
             .add_fonts(vec![std::borrow::Cow::Borrowed(include_bytes!(

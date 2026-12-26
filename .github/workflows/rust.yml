@@ -1,4 +1,4 @@
-name: Rust clients and server
+name: Rust browser client and server
 
 on: [push, pull_request]
 
@@ -7,7 +7,7 @@ permissions:
 
 jobs:
   check:
-    runs-on: windows-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
       CARGO_PROFILE_DEV_DEBUG: "0"
@@ -18,8 +18,8 @@ jobs:
           node-version: 24
       - run: rustup toolchain install 1.100.1 --profile minimal --target wasm32-unknown-unknown
       - run: cargo install wasm-pack --version 0.14.0 --locked
-      - run: cargo test --workspace --features desktop --locked
-      - run: cargo build --locked --features desktop --bins
+      - run: cargo test --workspace --locked
+      - run: cargo build --locked --bin server
       - run: node src/web/build.mjs
       - run: node src/web/check-rust-build.mjs --sources
       - run: npm ci
@@ -29,6 +29,6 @@ jobs:
       - run: npm run rooms
         working-directory: test/web-benchmark
         env:
-          DRAWPILE_SERVER: target/debug/server.exe
+          DRAWPILE_SERVER: target/debug/server
       - run: node image-export.mjs --ora
         working-directory: test/web-benchmark

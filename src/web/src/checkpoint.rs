@@ -124,17 +124,26 @@ impl Incoming {
         Self::start_split(bytes, bytes.len(), |range| Cow::Borrowed(&bytes[range]))
     }
 
-    // Keep the full packet in the browser. Only copy the metadata while
-    // decoding it, then move the archive directly into its permanent Vec.
+    // The incoming packet is owned by the socket/cache callback. Keep the
+    // archive in browser memory and only copy document metadata and headers.
     #[cfg(target_arch = "wasm32")]
     pub(crate) fn start_array(bytes: &js_sys::Uint8Array) -> Option<Self> {
+        let len = bytes.length() as usize;
         let prefix = bytes.subarray(0, (HEADER + 4) as u32).to_vec();
-        Self::start_split(&prefix, bytes.length() as usize, |range| {
-            Cow::Owned(
-                bytes
-                    .subarray(range.start as u32, range.end as u32)
-                    .to_vec(),
-            )
+        let (epoch, offset, count, split) = Self::layout(&prefix, len)?;
+        let document = codec()
+            .deserialize(&bytes.subarray(split as u32, len as u32).to_vec())
+            .ok()?;
+        let compressed = crate::sealed::SealedBytes::from_array(
+            bytes.subarray((HEADER + 4) as u32, split as u32),
+        );
+        Some(Self {
+            epoch,
+            offset,
+            count,
+            bytes: len,
+            document,
+            archive: Archive::from_buffer(offset, compressed)?,
         })
     }
 
@@ -146,11 +155,7 @@ impl Incoming {
         self.push(&bytes.to_vec())
     }
 
-    fn start_split<'a>(
-        prefix: &[u8],
-        len: usize,
-        mut read: impl FnMut(Range<usize>) -> Cow<'a, [u8]>,
-    ) -> Option<Self> {
+    fn layout(prefix: &[u8], len: usize) -> Option<(u64, usize, usize, usize)> {
         let (epoch, offset, part, count) = header(prefix)?;
         if part != 0 || epoch == 0 || offset == 0 || offset > wire::MAX_BATCHES || len > MAX_BYTES {
             return None;
@@ -160,6 +165,15 @@ impl Incoming {
         if length == 0 || split >= len {
             return None;
         }
+        Some((epoch, offset, count, split))
+    }
+
+    fn start_split<'a>(
+        prefix: &[u8],
+        len: usize,
+        mut read: impl FnMut(Range<usize>) -> Cow<'a, [u8]>,
+    ) -> Option<Self> {
+        let (epoch, offset, count, split) = Self::layout(prefix, len)?;
         let document = codec().deserialize(&read(split..len)).ok()?;
         let compressed = read(HEADER + 4..split).into_owned();
         Some(Self {
@@ -321,7 +335,7 @@ mod tests {
         })
         .unwrap();
         assert_eq!(ranges, [start + size..packet.len(), start..start + size]);
-        assert_eq!(source, Some(incoming.archive.parts().1.as_ptr()));
+        assert_eq!(source, Some(incoming.archive.parts().1.read().as_ptr()));
         assert_eq!(incoming.bytes, capacity);
         let reject = |_| panic!("read invalid packet");
         assert!(Incoming::start_split(&prefix, MAX_BYTES + 1, reject).is_none());

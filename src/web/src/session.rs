@@ -114,10 +114,10 @@ struct ProjectLog {
 }
 
 enum ProjectPage {
-    Predicted(Vec<u8>),
-    Strokes(Vec<u8>),
-    Columns(Vec<u8>),
-    Rows(Vec<u8>),
+    Predicted(crate::sealed::SealedBytes),
+    Strokes(crate::sealed::SealedBytes),
+    Columns(crate::sealed::SealedBytes),
+    Rows(crate::sealed::SealedBytes),
 }
 
 impl ProjectLog {
@@ -127,17 +127,17 @@ impl ProjectLog {
         self.tail.push(entry);
         if self.tail.len() == Self::PAGE {
             if let Some(data) = strokes::pack(&self.tail, &mut self.writers) {
-                self.pages.push(ProjectPage::Predicted(data));
+                self.pages.push(ProjectPage::Predicted(data.into()));
                 self.tail.clear();
                 return;
             }
             self.pages.push(
                 match crate::columns::pack::<_, { Self::PAGE }>(&self.tail) {
-                    Some(data) => ProjectPage::Columns(data),
+                    Some(data) => ProjectPage::Columns(data.into()),
                     None => {
                         let raw =
                             bincode::serialize(&self.tail).expect("serializable project commands");
-                        ProjectPage::Rows(lz4_flex::block::compress_prepend_size(&raw))
+                        ProjectPage::Rows(lz4_flex::block::compress_prepend_size(&raw).into())
                     }
                 },
             );
@@ -264,7 +264,7 @@ impl Replica {
         Ok(bytes)
     }
 
-    #[cfg(any(test, target_arch = "wasm32", all(windows, feature = "desktop")))]
+    #[cfg(any(test, target_arch = "wasm32"))]
     pub(crate) fn is_blank_local(&self) -> bool {
         self.client == 0
             && self.archive.is_none()
@@ -276,9 +276,9 @@ impl Replica {
     pub fn from_file(bytes: &[u8]) -> Option<Self> {
         let (drawing, source) = match bytes {
             b if b.starts_with(b"\x89PNG\r\n\x1a\n") => Document::import_png(b)?,
-            #[cfg(any(target_arch = "wasm32", all(windows, feature = "desktop")))]
+            #[cfg(any(test, target_arch = "wasm32"))]
             b if b.starts_with(b"\xff\xd8\xff") => Document::import_jpeg(b)?,
-            #[cfg(any(target_arch = "wasm32", all(windows, feature = "desktop")))]
+            #[cfg(any(test, target_arch = "wasm32"))]
             b if b.starts_with(b"RIFF") && b.get(8..12) == Some(b"WEBP") => {
                 Document::import_webp(b)?
             }

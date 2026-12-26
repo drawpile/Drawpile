@@ -339,7 +339,7 @@ impl Drawing {
     }
 
     fn brush_tile(&mut self, id: TileId) -> &mut Tile {
-        if cfg!(any(test, target_arch = "wasm32", feature = "desktop")) && self.tiles.len() >= 16 {
+        if cfg!(any(test, target_arch = "wasm32")) && self.tiles.len() >= 16 {
             self.touched.insert(id);
         }
         let tile = self
@@ -495,7 +495,7 @@ fn pressure_diameter(diameter: f32, pressure: f32) -> f32 {
     diameter * size
 }
 
-#[cfg(any(test, target_arch = "wasm32", all(windows, feature = "desktop")))]
+#[cfg(any(test, target_arch = "wasm32"))]
 impl Brush {
     pub(crate) fn tip_size(self, point: Sample) -> f32 {
         pressure_diameter(self.diameter, point.pressure.clamp(0., 1.)).max(1.)
