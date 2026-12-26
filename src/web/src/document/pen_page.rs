@@ -4,13 +4,13 @@
 //! fractional distance to the next dab and affected tile bounds for each row.
 use super::{Brush, Mark, MarkKind, MarkLog, SIDE, Sample, Segment, TILE};
 use crate::{
-    columns::{planes, row},
+    columns::{Predictor, planes, row},
     session::Command,
 };
 use lz4_flex::block;
 
 // Impossible as the little-endian uncompressed length of a legacy page.
-pub(super) const TAG: &[u8] = b"INK1";
+pub(super) const TAG: &[u8] = b"INK2";
 const PAGE: usize = MarkLog::PAGE_SIZE;
 const RUNS: usize = PAGE / 4;
 const HEADER: usize = 38; // flags/count, client, stroke, brush, prior sample
@@ -37,6 +37,8 @@ pub(super) fn pack(mut marks: &[Mark]) -> Option<Vec<u8>> {
     }
     let mut headers = Vec::new();
     let mut points = Vec::with_capacity(PAGE);
+    // Each undo page must remain decodable in isolation.
+    let mut predictor = Predictor::default();
     while let Some(first) = marks.first() {
         if headers.len() >= RUNS {
             return None;
@@ -70,6 +72,7 @@ pub(super) fn pack(mut marks: &[Mark]) -> Option<Vec<u8>> {
                     let mut point = [0u8; POINT];
                     bincode::serialize_into(&mut point[..], &(sample, spacing, s.first, s.last))
                         .ok()?;
+                    predictor.transform::<false>(&mut point);
                     points.push(point);
                     previous = Some(sample);
                     tag += 1;
@@ -118,6 +121,7 @@ pub(super) fn unpack(bytes: &[u8]) -> Option<Vec<Mark>> {
     }
     let width = points.len() / POINT;
     let mut marks = Vec::with_capacity(PAGE);
+    let mut predictor = Predictor::default();
     let mut pos = 0;
     for i in 0..n {
         let (tag, client, stroke, brush, seed): (u16, u64, u64, Brush, Sample) =
@@ -133,8 +137,10 @@ pub(super) fn unpack(bytes: &[u8]) -> Option<Vec<Mark>> {
         }
         let mut previous = (tag & CONTINUED != 0).then_some(seed);
         for j in pos..pos + count {
+            let mut point = row::<POINT>(points, j);
+            predictor.transform::<true>(&mut point);
             let (sample, spacing, first, last): (Sample, f32, (u8, u8), (u8, u8)) =
-                bincode::deserialize(&row::<POINT>(points, j)).ok()?;
+                bincode::deserialize(&point).ok()?;
             let segment = Segment {
                 pen: previous.map(|p| (p, spacing)),
                 first,

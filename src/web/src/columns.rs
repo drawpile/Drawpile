@@ -5,6 +5,35 @@
 use bincode::Options;
 use serde::{Serialize, de::DeserializeOwned};
 
+// Predict the next coordinate in IEEE bit space using the last step.
+// Modulo arithmetic and zigzag coding are reversible even for -0 and
+// subnormal inputs. Leave the pressure bytes in their original planes.
+#[derive(Default, Clone)]
+pub(crate) struct Predictor {
+    last: [u32; 2],
+    step: [u32; 2],
+}
+
+impl Predictor {
+    pub(crate) fn transform<const DECODE: bool>(&mut self, sample: &mut [u8]) {
+        for (i, bytes) in sample[..8].chunks_exact_mut(4).enumerate() {
+            let input = u32::from_le_bytes(bytes.try_into().unwrap());
+            let predicted = self.last[i].wrapping_add(self.step[i]);
+            let (original, output) = if DECODE {
+                let diff = (input >> 1) ^ (0u32.wrapping_sub(input & 1));
+                let value = predicted.wrapping_add(diff);
+                (value, value)
+            } else {
+                let diff = input.wrapping_sub(predicted);
+                (input, (diff << 1) ^ ((diff as i32 >> 31) as u32))
+            };
+            self.step[i] = original.wrapping_sub(self.last[i]);
+            self.last[i] = original;
+            bytes.copy_from_slice(&output.to_le_bytes());
+        }
+    }
+}
+
 pub(crate) fn planes<const N: usize>(out: &mut Vec<u8>, rows: &[[u8; N]]) {
     for i in 0..N {
         out.extend(rows.iter().map(|r| r[i]));
