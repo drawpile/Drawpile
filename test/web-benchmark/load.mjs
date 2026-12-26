@@ -28,6 +28,9 @@ const dir = fileURLToPath(new URL("../../src/web/", import.meta.url));
 mkdirSync("results", { recursive: true });
 const out = resolve(mkdtempSync("results/load-"));
 const replaySource = process.env.DRAWPILE_REPLAY_SOURCE;
+const projectSource = process.env.DRAWPILE_PROJECT_SOURCE;
+assert(!projectSource || (!replaySource && /^load-[a-zA-Z0-9_-]+$/.test(projectSource)),
+  "Expected one saved project directory and no room replay");
 let fixture;
 if (replaySource) {
   assert(/^load-[a-zA-Z0-9_-]+$/.test(replaySource), "Expected a results directory name");
@@ -283,6 +286,10 @@ async function projectRoundTrip(browser, url, page, png, mode) {
   await (await download).saveAs(path);
   const saveMs = performance.now() - start;
   const saveWasm = await page.evaluate(() => window.benchmarkMemory.buffer.byteLength);
+  return { saveMs, saveWasm, ...await openProject(browser, url, path, png, mode) };
+}
+
+async function openProject(browser, url, path, png, mode) {
   const data = readFileSync(path);
   assert.equal(data.subarray(0, 4).toString(), "DPR3");
   const local = await browser.newPage({ viewport: { width: 1280, height: 800 } });
@@ -292,26 +299,36 @@ async function projectRoundTrip(browser, url, page, png, mode) {
   await local.goto(url);
   await local.locator("#startup button").first().click();
   await local.waitForSelector("body[data-ready]");
-  await local.evaluate(() => {
-    window.biggestGap = 0;
-    let last = performance.now();
+  const firstFrameMs = await local.evaluate(() => new Promise(resolve => {
+    const start = performance.now();
+    window.openGaps = [];
+    let last;
     requestAnimationFrame(function frame(now) {
-      window.biggestGap = Math.max(window.biggestGap, now - last);
+      if (last === undefined) resolve(performance.now() - start);
+      else window.openGaps.push(now - last);
       last = now;
       requestAnimationFrame(frame);
     });
     new MutationObserver(() => { window.loadStarted = true; })
       .observe(document.body, { attributes: true, attributeFilter: ["data-loading"] });
-  });
+  }));
   const begin = performance.now();
   await local.locator("#project-file").setInputFiles(path);
   await local.waitForFunction(() => window.loadStarted && !document.body.hasAttribute("data-loading"));
   await local.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await local.waitForFunction(() => !document.body.hasAttribute("data-painting"));
   const openMs = performance.now() - begin;
-  const open = await local.evaluate(() => ({
-    openWasm: window.benchmarkMemory.buffer.byteLength, maxGapMs: window.biggestGap,
+  const {openWasm, gaps} = await local.evaluate(() => ({
+    openWasm: window.benchmarkMemory.buffer.byteLength, gaps: window.openGaps,
   }));
+  const frameGapMs = summary(gaps);
+  const reload = local.waitForEvent("download");
+  const beforeSave = performance.now();
+  await local.mouse.click(84, 22);
+  const saved = await reload;
+  const resaveMs = performance.now() - beforeSave;
+  const resaveWasm = await local.evaluate(() => window.benchmarkMemory.buffer.byteLength);
+  assert(readFileSync(await saved.path()).equals(data), "local save must preserve DPR3 bytes");
   assert.deepEqual(issues, []);
   const actual = createHash("sha256").update(await exportPng({page: local, localMode: true})).digest("hex");
   assert.equal(actual, png, "project must restore every room pixel");
@@ -325,7 +342,8 @@ async function projectRoundTrip(browser, url, page, png, mode) {
     assert.deepEqual(issues, []);
   }
   await local.close();
-  return { bytes: data.length, saveMs, saveWasm, openMs, ...open };
+  return { bytes: data.length, firstFrameMs, openMs, openWasm, frameGapMs, maxGapMs: frameGapMs.max,
+    frames: gaps.length, stalls: gaps.filter(ms => ms >= 50).length, resaveMs, resaveWasm };
 }
 
 // Reuse one immutable workload, including the validation edits after the live run.
@@ -603,7 +621,20 @@ try {
   const report = { browser: browser.version(), cpu: cpus()[0].model, cores: availableParallelism(),
     interval, ticks, stressUndo, activePen, runs: [] };
   console.log(out);
-  if (fixture) {
+  if (projectSource) {
+    const source = resolve("results", projectSource);
+    const { runs } = JSON.parse(readFileSync(resolve(source, "replay.json"), "utf8"));
+    assert(runs.length && runs.every(run => run.project && ["packed-log", "checkpoint"].includes(run.mode)));
+    const results = [];
+    for (const { mode, png } of runs) {
+      const project = await openProject(browser, url, resolve(source, mode + ".dpr"), png, mode);
+      console.log(JSON.stringify({mode, project}));
+      results.push({mode, project, png});
+      writeFileSync(resolve(out, "projects.json"), JSON.stringify({
+        projectSource, browser: browser.version(), runs: results,
+      }, null, 2));
+    }
+  } else if (fixture) {
     await replayRoom(browser, url, fixture);
   } else for (const size of sizes) {
     report.runs.push(await run(browser, url, size));
