@@ -51,6 +51,7 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "sync",
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 gpui = { version = "=0.3.0", default-features = false }
 gpui_platform = { version = "=0.3.0", default-features = false }
+gpui_platform_web = { version = "=0.3.0", default-features = false }
 image = { version = "0.25", default-features = false, features = ["jpeg", "webp"] }
 smallvec = "1"
 wasm-bindgen = "0.2"

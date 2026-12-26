@@ -1059,6 +1059,7 @@ dependencies = [
  "getrandom 0.4.4",
  "gpui",
  "gpui_platform",
+ "gpui_platform_web",
  "gpui_platform_windows",
  "image",
  "js-sys",

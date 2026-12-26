@@ -28,10 +28,14 @@ for (const [target, features, bindings] of graphs) {
 }
 
 const dist = new URL("./dist/", import.meta.url);
+assert(readFileSync(new URL("index.html", dist)).equals(readFileSync(new URL("./index.html", import.meta.url))),
+  "Rebuild the startup page before measuring renderer selection");
 const binaries = readdirSync(dist).filter(name => /\.wasm(?:\.gz)?$/i.test(name)).sort();
 assert.deepEqual(binaries, ["drawpile_bg.wasm", "drawpile_bg.wasm.gz"]);
 const wasm = readFileSync(new URL("drawpile_bg.wasm", dist));
 assert(wasm.equals(gunzipSync(readFileSync(new URL("drawpile_bg.wasm.gz", dist)))));
+const glue = readFileSync(new URL("drawpile.js", dist));
+assert(glue.equals(gunzipSync(readFileSync(new URL("drawpile.js.gz", dist)))));
 const mod = new WebAssembly.Module(wasm);
 assert.deepEqual([...new Set(WebAssembly.Module.imports(mod).map(entry => entry.module))], ["./drawpile_bg.js"]);
 for (const name of ["start", "encode_image"]) {

@@ -10,6 +10,10 @@
     #startup { height: 100%; display: grid; place-content: center; gap: 12px; font: 16px system-ui; }
     button { font: inherit; padding: 12px 32px; border: 0; border-radius: 6px; cursor: pointer; }
     #new-room { background: #465568; color: white; }
+    #startup label { display: grid; gap: 5px; font-size: 14px; color: #bcc9dc; }
+    #renderer { font: inherit; background: #1b1e24; color: white; padding: 8px; border: 1px solid #465568; border-radius: 6px; }
+    #graphics-error { position: fixed; inset: 0; z-index: 3; padding: 15vh 20px; text-align: center; font: 16px system-ui; background: #25282d; }
+    #graphics-error a { color: #96c4ff; }
     canvas { touch-action: none; }
     #load-progress { display: none; position: fixed; z-index: 2; bottom: 20px; left: 50%; transform: translateX(-50%); padding: 8px 14px; background: #24272e; border: 1px solid #465568; border-radius: 8px; font: 14px system-ui; align-items: center; gap: 12px; }
     body[data-loading] #load-progress { display: flex; }
@@ -21,7 +25,16 @@
 <body>
   <div id="export-status" role="status">Exporting image…</div>
   <div id="load-progress" role="status"><span id="load-status">Opening…</span><button id="cancel-load">Cancel</button></div>
-  <div id="startup"><button>Start</button><button id="new-room">New room</button></div>
+  <div id="graphics-error" hidden role="alert">Could not open the drawing surface. <a>Choose another renderer</a></div>
+  <div id="startup">
+    <button>Start</button><button id="new-room">New room</button>
+    <label>Renderer
+      <select id="renderer">
+        <option value="auto">Automatic</option>
+        <option value="webgl2">WebGL2</option>
+      </select>
+    </label>
+  </div>
   <script type="module">
     // Queue a regular task. A chain of boosted scheduler.yield continuations
     // can starve the cancel button and other normal-priority work in Chrome.
@@ -55,6 +68,8 @@
     const startButton = startup.querySelector("button");
     const newRoom = document.querySelector("#new-room");
     const url = new URL(location.href);
+    const renderer = document.querySelector("#renderer");
+    renderer.value = url.searchParams.get("renderer") === "webgl2" ? "webgl2" : "auto";
     if (url.searchParams.has("room")) {
       startButton.textContent = "Join room";
       newRoom.remove();
@@ -65,13 +80,31 @@
       startButton.click();
     });
     startButton.addEventListener("click", async () => {
+      const webgl2 = renderer.value === "webgl2";
+      const retry = new URL(url);
+      retry.searchParams.delete("renderer");
+      document.querySelector("#graphics-error a").href = retry.href;
+      if (webgl2) url.searchParams.set("renderer", "webgl2");
+      else url.searchParams.delete("renderer");
+      history.replaceState(null, "", url);
       startup.textContent = "Loading…";
       try {
         const { default: init, start } = await import("./drawpile.js");
         const wasm = await init();
         window.benchmarkMemory = wasm.memory;
+        // GPUI 0.3 reports backend initialization failure before it calls
+        // the Rust application callback. Keep a route back to this room.
+        const failure = document.querySelector("#graphics-error");
+        const launch = new MutationObserver(() => {
+          const message = document.querySelector("body > p");
+          if (message?.textContent.startsWith("Failed to initialize browser graphics:")) {
+            failure.hidden = false;
+          }
+          if (!failure.hidden || document.body.hasAttribute("data-ready")) launch.disconnect();
+        });
+        launch.observe(document.body, {childList: true, attributes: true, attributeFilter: ["data-ready"]});
+        start(webgl2);
         startup.remove();
-        start();
       } catch (error) {
         startup.textContent = String(error);
         throw error;

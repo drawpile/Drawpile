@@ -551,21 +551,39 @@ impl Render for Board {
 
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen]
-pub fn start() {
+pub fn start(webgl2: bool) {
     gpui_platform::web_init();
-    gpui_platform::single_threaded_web().run(|cx: &mut App| {
+    let application = if webgl2 {
+        // Keep the single-threaded executor used by the automatic backend.
+        let platform = gpui_platform_web::WebPlatform::new_with_backend(
+            false,
+            gpui_platform::WebBackendPreference::WebGl,
+        );
+        gpui::Application::with_platform(std::rc::Rc::new(platform))
+    } else {
+        gpui_platform::single_threaded_web()
+    };
+    application.run(|cx: &mut App| {
         cx.text_system()
             .add_fonts(vec![std::borrow::Cow::Borrowed(include_bytes!(
                 "../fonts/IBMPlexSans-Regular.ttf"
             ))])
             .expect("load IBM Plex Sans");
         cx.spawn(async move |app| {
-            let handle = app
+            let Ok(handle) = app
                 .open_window(WindowOptions::default(), |_, cx| {
                     cx.new(|_| Board::default())
                 })
                 .await
-                .expect("open browser window");
+            else {
+                if let Some(message) = web_sys::window()
+                    .and_then(|w| w.document())
+                    .and_then(|d| d.get_element_by_id("graphics-error"))
+                {
+                    let _ = message.remove_attribute("hidden");
+                }
+                return;
+            };
             let canvas = web_sys::window()
                 .unwrap()
                 .document()

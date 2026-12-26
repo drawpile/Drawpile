@@ -259,10 +259,14 @@ impl Board {
 
     fn share(&self, _cx: &mut Context<Self>) {
         let window = web_sys::window().unwrap();
-        if let Ok(url) = window.location().href() {
+        if let Ok(href) = window.location().href()
+            && let Ok(url) = web_sys::Url::new(&href)
+        {
+            // Each participant chooses the renderer for their own device.
+            url.search_params().delete("renderer");
             let _ = window.prompt_with_message_and_default(
                 "Copy this link to invite someone to draw in this room",
-                &url,
+                &url.href(),
             );
         }
     }

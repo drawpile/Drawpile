@@ -73,7 +73,7 @@ function sync(frame) {
   return { epoch: Number(frame.readBigUInt64LE(0)), offset: frame.readUInt32LE(8), ready: !!frame[12], batches };
 }
 
-async function open(url, create = false) {
+async function open(url, create = false, renderer = null) {
   const context = await browser.newContext({ viewport, deviceScaleFactor: 1 });
   const page = await context.newPage();
   await page.addInitScript(() => {
@@ -104,6 +104,7 @@ async function open(url, create = false) {
     });
   });
   await page.goto(url);
+  if (renderer) await page.locator("#renderer").selectOption(renderer);
   await page.locator(create ? "#new-room" : "#startup button").first().click();
   await page.waitForSelector("body[data-ready]");
   return state;
@@ -211,14 +212,55 @@ async function assertRejected(room, commands, claimedClient) {
   assert.equal((await closed)[0].code, 1008);
 }
 
-async function exerciseRooms(url, room, first, second) {
+async function sharedLink(first) {
   const invite = first.page.waitForEvent("dialog").then(async dialog => {
     const link = dialog.defaultValue();
     await dialog.dismiss();
     return link;
   });
   await first.page.mouse.click(1246, 22);
-  assert.equal(await invite, room);
+  return invite;
+}
+
+async function exerciseRenderer(url, room, first, second) {
+  assert.equal(new URL(first.page.url()).searchParams.get("renderer"), "webgl2");
+  assert.equal(await first.page.evaluate(() => !!document.querySelector("canvas").getContext("webgl2")), true);
+  assert.equal(await sharedLink(first), room);
+  const blank = await pixels(second.page);
+  await line(first.page, 180);
+  await waitFor(() => second.received.some(msg => msg.batches.length), "WebGL2 broadcast");
+  await sameCanvas(first, second, "mixed renderer stroke");
+  assert(!blank.equals(await pixels(second.page)));
+  await first.page.keyboard.press("Control+z");
+  await waitFor(async () => matches(blank, await pixels(second.page)), "undo WebGL2 stroke");
+  await line(second.page, 300);
+  await waitFor(async () => !matches(blank, await pixels(first.page)), "remote stroke on WebGL2");
+  await sameCanvas(first, second, "mixed renderer reverse sync");
+
+  // Simulate an unavailable WebGL2 device before GPUI creates a surface.
+  const unavailable = await browser.newPage({ viewport });
+  unavailable.on("pageerror", error => errors.push(error.message));
+  await unavailable.addInitScript(() => {
+    const getContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (type, ...args) {
+      return type === "webgl2" ? null : getContext.call(this, type, ...args);
+    };
+  });
+  await unavailable.goto(first.page.url());
+  assert.equal(await unavailable.locator("#renderer").inputValue(), "webgl2");
+  await unavailable.locator("#startup button").click();
+  const retry = unavailable.locator("#graphics-error a");
+  await retry.waitFor({ state: "visible", timeout: 8000 });
+  assert.equal(await retry.getAttribute("href"), room);
+  await retry.click();
+  await unavailable.waitForURL(room);
+  assert.equal(await unavailable.locator("#renderer").inputValue(), "auto");
+  await unavailable.close();
+  console.log("WebGL2 selection, renderer-independent invite, mixed drawing, undo and retry passed");
+}
+
+async function exerciseRooms(url, room, first, second) {
+  assert.equal(await sharedLink(first), room);
   const before = await pixels(first.page);
   await line(first.page, 180);
   await waitFor(() => second.received.some(msg => msg.batches.length), "broadcast");
@@ -721,12 +763,17 @@ async function exerciseRooms(url, room, first, second) {
 try {
   const url = await startServer();
   browser = await chromium.launch({ channel: "chrome" });
-  const first = await open(url, true);
-  const room = first.page.url();
+  const graphics = process.argv.includes("--renderer");
+  const first = await open(url, true, graphics ? "webgl2" : null);
+  const address = new URL(first.page.url());
+  address.searchParams.delete("renderer");
+  const room = address.href;
   assert.match(room, /[?]room=/);
   const second = await open(room);
   await waitFor(() => ready(first) && ready(second), "room handshake");
-  if (process.argv.includes("--pen") || process.argv.includes("--pen-traffic")) {
+  if (graphics) {
+    await exerciseRenderer(url, room, first, second);
+  } else if (process.argv.includes("--pen") || process.argv.includes("--pen-traffic")) {
     await exercisePen(first, second, waitFor, sameCanvas, database, process.argv.includes("--pen-traffic"));
   } else if (process.argv.includes("--realtime")) {
     await realtime(first, second);
