@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 import { PNG } from "pngjs";
 import { monitorMemory } from "./server-memory.mjs";
+import { startJoinProbe, joinTimeline } from "./join-probe.mjs";
 
 const sizes = process.argv.slice(2).map(Number);
 if (!sizes.length) sizes.push(8, 32, 64, 128);
@@ -207,7 +208,7 @@ async function connect(url, name, sent, latency) {
   return peer;
 }
 
-async function observe(browser, url, name) {
+async function observe(browser, url, name, traceStartup = false) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
@@ -222,6 +223,7 @@ async function observe(browser, url, name) {
     }).observe({ type: "longtask" });
     let last;
     function frame(now) {
+      stats.probe?.raf();
       if (last && stats.recording) stats.gaps.push(now - last);
       last = now;
       requestAnimationFrame(frame);
@@ -235,6 +237,7 @@ async function observe(browser, url, name) {
       set onmessage(handler) {
         super.onmessage = event => {
           if (typeof event.data === "string") return handler.call(this, event);
+          stats.probe?.socket();
           const start = performance.now();
           const data = new DataView(event.data);
           stats.bytes += data.byteLength;
@@ -294,6 +297,11 @@ async function observe(browser, url, name) {
       }
     };
   });
+  if (traceStartup) await page.addInitScript(() => {
+    document.addEventListener("click", event => {
+      if (event.target.closest("#startup button")) window.stats.clickedMs = performance.now();
+    }, true);
+  });
   const result = await join(page, url + "/?room=" + name);
   return { page, errors, ...result };
 }
@@ -308,7 +316,8 @@ async function join(page, address) {
   const joinMs = performance.now() - start;
   const metrics = await page.evaluate(() => {
     const { bytes, checkpoint, firstReady, offset, replay } = window.stats;
-    return { bytes, checkpoint, firstReady, offset, replay, wasmBytes: window.benchmarkMemory.buffer.byteLength };
+    return { bytes, checkpoint, firstReady, offset, replay, wasmBytes: window.benchmarkMemory.buffer.byteLength,
+      ...(window.stats.clickedMs != null && { navigationEpochMs: performance.timeOrigin, clickedMs: window.stats.clickedMs }) };
   });
   return { joinMs, ...metrics };
 }
@@ -317,6 +326,7 @@ async function join(page, address) {
 // browser starts, catches up, and renders its first complete canvas.
 async function joinWhileDrawing(browser, url, name, live, latency, start) {
   const beganMs = performance.now() - start;
+  await live.page.evaluate(startJoinProbe);
   const from = await live.page.evaluate(() => {
     const s = window.stats;
     return { offset: s.offset, frames: s.gaps.length, calls: s.calls.length,
@@ -325,13 +335,14 @@ async function joinWhileDrawing(browser, url, name, live, latency, start) {
   });
   const ackStart = latency.length;
   const memoryBefore = memory.read();
-  const { page, errors, ...metrics } = await observe(browser, url, name);
+  const { page, errors, navigationEpochMs, clickedMs, ...metrics } = await observe(browser, url, name, true);
+  assert(Number.isFinite(clickedMs), "missing startup click time");
   const readyMs = performance.now() - start;
   const memoryAfter = memory.read();
   const acks = latency.slice(ackStart);
   const during = await live.page.evaluate(from => {
     const s = window.stats;
-    return { offset: s.offset, gaps: s.gaps.slice(from.frames), calls: s.calls.slice(from.calls),
+    return { offset: s.offset, probe: s.probe.finish(), gaps: s.gaps.slice(from.frames), calls: s.calls.slice(from.calls),
       edits: Object.entries(s.edits).map(([name, calls]) => [name, calls.slice(from.edits[name] ?? 0)]),
       tasks: s.longTasks.length - from.tasks, sent: s.sent - from.sent };
   }, from);
@@ -339,6 +350,7 @@ async function joinWhileDrawing(browser, url, name, live, latency, start) {
   assert(during.offset > from.offset && acks.length, "writers made no progress while joining");
   const report = { ...metrics, joinProcess, beganMs, readyMs, memoryBefore, memoryAfter,
     incumbent: { from: from.offset, through: during.offset, sent: during.sent,
+      timeline: joinTimeline(during.probe, navigationEpochMs, clickedMs, metrics.firstReady.navigationMs),
       frames: during.gaps.length, frameGapMs: during.gaps.length ? summary(during.gaps) : null,
       syncMs: during.calls.length ? summary(during.calls) : null, longTasks: during.tasks,
       editMs: Object.fromEntries(during.edits.filter(([, v]) => v.length)
