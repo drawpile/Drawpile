@@ -1,0 +1,15 @@
+{
+  "name": "drawpile-web-benchmark",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "benchmark": "node benchmark.mjs",
+    "rooms": "node rooms.mjs",
+    "realtime": "node rooms.mjs --realtime",
+    "load": "node load.mjs"
+  },
+  "dependencies": {
+    "playwright-core": "1.66.1",
+    "pngjs": "7.0.0"
+  }
+}

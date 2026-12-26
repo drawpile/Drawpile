@@ -1,0 +1,300 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+use super::Board;
+use crate::{checkpoint::Incoming, session::Replica, wire};
+use gpui::Context;
+use std::time::Duration;
+use wasm_bindgen::prelude::*;
+use web_sys::{CloseEvent, MessageEvent, UrlSearchParams, WebSocket};
+
+pub struct Connection {
+    url: String,
+    socket: Option<Socket>,
+    retry: u32,
+    status: &'static str,
+    flushing: bool,
+    checkpoint: bool,
+    key: String,
+    pub base_owner: u64,
+}
+
+struct Socket {
+    ws: WebSocket,
+    _message: Closure<dyn FnMut(MessageEvent)>,
+    _open: Closure<dyn FnMut()>,
+    _close: Closure<dyn FnMut(CloseEvent)>,
+}
+
+impl Drop for Socket {
+    fn drop(&mut self) {
+        self.ws.set_onmessage(None);
+        self.ws.set_onopen(None);
+        self.ws.set_onclose(None);
+        let _ = self.ws.close();
+    }
+}
+
+fn room_key(room: &str) -> String {
+    let window = web_sys::window().unwrap();
+    let storage = window.session_storage().ok().flatten();
+    let entry = format!("drawpile-member:{room}");
+    if let Some(key) = storage
+        .as_ref()
+        .and_then(|store| store.get_item(&entry).ok().flatten())
+    {
+        return key;
+    }
+    let mut bytes = [0; 32];
+    window
+        .crypto()
+        .unwrap()
+        .get_random_values_with_u8_array(&mut bytes)
+        .unwrap();
+    let key = bytes
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
+    if let Some(store) = storage {
+        let _ = store.set_item(&entry, &key);
+    }
+    key
+}
+
+impl Board {
+    pub fn join_room(&mut self, cx: &mut Context<Self>) {
+        let window = web_sys::window().unwrap();
+        let location = window.location();
+        let params = UrlSearchParams::new_with_str(&location.search().unwrap()).unwrap();
+        let Some(room) = params.get("room") else {
+            return;
+        };
+        self.session = Replica::new(0);
+        let scheme = if location.protocol().unwrap() == "https:" {
+            "wss"
+        } else {
+            "ws"
+        };
+        self.connection = Some(Connection {
+            url: format!("{scheme}://{}/ws/{room}", location.host().unwrap()),
+            socket: None,
+            retry: 0,
+            status: "Connecting",
+            flushing: false,
+            checkpoint: params.get("checkpoint").as_deref() != Some("false"),
+            key: room_key(&room),
+            base_owner: 0,
+        });
+        if room.is_empty()
+            || room.len() > 64
+            || !room
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        {
+            self.connection.as_mut().unwrap().status = "Invalid room";
+            return;
+        }
+        if !self.connection.as_ref().unwrap().checkpoint {
+            self.connect(cx);
+            return;
+        }
+        let key = self.connection.as_ref().unwrap().url.clone();
+        cx.spawn(async move |board, app| {
+            let cached = super::cache::load(&key).await;
+            let _ = board.update(app, |board, cx| {
+                if let Some(incoming) = cached {
+                    incoming.install(&mut board.session, &mut board.dirty);
+                }
+                board.connect(cx);
+            });
+        })
+        .detach();
+    }
+
+    fn connect(&mut self, cx: &mut Context<Self>) {
+        let connection = self.connection.as_mut().unwrap();
+        let url = format!(
+            "{}?epoch={}&offset={}&checkpoint={}",
+            connection.url,
+            self.session.epoch,
+            self.session.offset,
+            connection.checkpoint && self.session.pending_count() == 0
+        );
+        let Ok(ws) = WebSocket::new(&url) else {
+            self.retry(cx);
+            return;
+        };
+        ws.set_binary_type(web_sys::BinaryType::Arraybuffer);
+        let key = connection.key.clone();
+        let sender = ws.clone();
+        let open = Closure::<dyn FnMut()>::new(move || {
+            if sender.send_with_str(&key).is_err() {
+                let _ = sender.close();
+            }
+        });
+        ws.set_onopen(Some(open.as_ref().unchecked_ref()));
+        let mut app = cx.to_async();
+        let board = cx.weak_entity();
+        let mut incoming: Option<Incoming> = None;
+        let mut parts = js_sys::Array::new();
+        let message = Closure::<dyn FnMut(MessageEvent)>::new(move |event: MessageEvent| {
+            let _ = board.update(&mut app, |board, cx| {
+                let connection = board.connection.as_mut().unwrap();
+                let data = event.data();
+                if let Some(text) = data.as_string() {
+                    let mut fields = text.split(':').map(str::parse::<u64>);
+                    if let (Some(Ok(client)), Some(Ok(base_owner)), Some(Ok(last))) =
+                        (fields.next(), fields.next(), fields.next())
+                    {
+                        board.session.identify(client, last);
+                        connection.base_owner = base_owner;
+                    } else {
+                        let _ = connection.socket.as_ref().unwrap().ws.close();
+                    }
+                    return;
+                }
+                let bytes = js_sys::Uint8Array::new(&data).to_vec();
+                if incoming.is_some() || bytes.get(12) == Some(&crate::checkpoint::TAG) {
+                    let valid = if let Some(state) = &mut incoming {
+                        state.push(&bytes).is_some()
+                    } else {
+                        incoming = Incoming::start(&bytes);
+                        incoming.is_some()
+                    };
+                    if !valid {
+                        connection.checkpoint = false;
+                        let _ = connection.socket.as_ref().unwrap().ws.close();
+                        return;
+                    }
+                    parts.push(&data);
+                    if !incoming.as_ref().unwrap().complete() {
+                        return;
+                    }
+                    if incoming
+                        .take()
+                        .unwrap()
+                        .install(&mut board.session, &mut board.dirty)
+                        .is_none()
+                    {
+                        connection.checkpoint = false;
+                        let _ = connection.socket.as_ref().unwrap().ws.close();
+                    } else if connection.checkpoint {
+                        let key = connection.url.clone();
+                        let data = std::mem::take(&mut parts);
+                        wasm_bindgen_futures::spawn_local(async move {
+                            let _ = super::cache::save(key, data).await;
+                        });
+                    }
+                    return;
+                }
+                let Some(sync) = wire::decode_sync(&bytes) else {
+                    let _ = connection.socket.as_ref().unwrap().ws.close();
+                    return;
+                };
+                let was_connected = connection.status == "Connected";
+                let connected = sync.ready && !was_connected;
+                let Some(redraw) = board.session.receive(sync, &mut board.dirty) else {
+                    let _ = connection.socket.as_ref().unwrap().ws.close();
+                    return;
+                };
+                if connected {
+                    connection.status = "Connected";
+                    connection.retry = 0;
+                    board.flush(cx);
+                }
+                // Catch-up frames build the document incrementally. Paint once at
+                // the live edge, rather than uploading the same tiles for each page.
+                if connected || (redraw && was_connected) {
+                    cx.notify();
+                }
+            });
+        });
+        let mut app = cx.to_async();
+        let board = cx.weak_entity();
+        let close = Closure::<dyn FnMut(CloseEvent)>::new(move |event: CloseEvent| {
+            let _ = board.update(&mut app, |board, cx| {
+                let connection = board.connection.as_mut().unwrap();
+                connection.status = "Offline";
+                board.session.reconnect();
+                if event.code() == 1008 {
+                    connection.status = "Room unavailable";
+                } else {
+                    board.retry(cx);
+                }
+                cx.notify();
+            });
+        });
+        ws.set_onmessage(Some(message.as_ref().unchecked_ref()));
+        ws.set_onclose(Some(close.as_ref().unchecked_ref()));
+        connection.socket = Some(Socket {
+            ws,
+            _message: message,
+            _open: open,
+            _close: close,
+        });
+    }
+
+    fn retry(&mut self, cx: &mut Context<Self>) {
+        let connection = self.connection.as_mut().unwrap();
+        let delay = 500 * (1 << connection.retry.min(5));
+        connection.retry += 1;
+        connection.status = "Reconnecting";
+        cx.notify();
+        let timer = cx.background_executor().timer(Duration::from_millis(delay));
+        cx.spawn(async move |board, app| {
+            timer.await;
+            let _ = board.update(app, |board, cx| board.connect(cx));
+        })
+        .detach();
+    }
+
+    pub fn status(&self) -> String {
+        let status = self.connection.as_ref().map_or("Local", |conn| conn.status);
+        let pending = self.session.pending_count();
+        if pending > 0 && status != "Connected" {
+            format!("{status} · {pending} pending")
+        } else {
+            status.into()
+        }
+    }
+
+    pub fn schedule_flush(&mut self, cx: &mut Context<Self>) {
+        let Some(connection) = &mut self.connection else {
+            return;
+        };
+        if connection.flushing || connection.status != "Connected" {
+            return;
+        }
+        connection.flushing = true;
+        let timer = cx.background_executor().timer(Duration::from_millis(16));
+        cx.spawn(async move |board, app| {
+            timer.await;
+            let _ = board.update(app, |board, cx| {
+                board.connection.as_mut().unwrap().flushing = false;
+                board.flush(cx);
+            });
+        })
+        .detach();
+    }
+
+    pub fn flush(&mut self, cx: &mut Context<Self>) {
+        let Some(connection) = &self.connection else {
+            return;
+        };
+        if connection.status != "Connected" {
+            return;
+        }
+        let ws = &connection.socket.as_ref().unwrap().ws;
+        self.session.flush(|batch| {
+            if ws.buffered_amount() > 64 * 1024 {
+                return false;
+            }
+            if ws.send_with_u8_array(&wire::encode_batch(batch)).is_err() {
+                let _ = ws.close();
+                return false;
+            }
+            true
+        });
+        if self.session.has_unsent() {
+            self.schedule_flush(cx);
+        }
+    }
+}

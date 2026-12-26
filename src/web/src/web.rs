@@ -1,0 +1,548 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+mod cache;
+mod editor;
+mod icons;
+mod network;
+mod picker;
+mod thumbnails;
+mod tools;
+use crate::drawing::{Brush, SIDE, Sample, TILE, TileId};
+use crate::session::{Command, Replica};
+use editor::{Tool, View};
+use gpui::{
+    App, Bounds, Context, Corners, Pixels, RenderImage, Window, WindowOptions, canvas, div, point,
+    prelude::*, px, rgb, size,
+};
+use image::{Frame, RgbaImage};
+use network::Connection;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
+use tools::button;
+use wasm_bindgen::prelude::*;
+use web_sys::PointerEvent;
+
+#[derive(Default)]
+struct Board {
+    session: Replica,
+    connection: Option<Connection>,
+    brush: Brush,
+    pointer: Option<i32>,
+    dirty: BTreeSet<TileId>,
+    images: BTreeMap<TileId, (u16, Arc<RenderImage>)>,
+    thumbnails: BTreeMap<u64, thumbnails::Thumbnail>,
+    hue_ring: Option<Arc<RenderImage>>,
+    input: Option<Closure<dyn FnMut(PointerEvent)>>,
+    ready: bool,
+    tile_pixels: u32,
+    painting: bool,
+    filter: crate::resample::TileFilter,
+    active: u64,
+    keyboard: Option<Closure<dyn FnMut(web_sys::KeyboardEvent)>>,
+    picker: Option<(web_sys::HtmlInputElement, Closure<dyn FnMut()>)>,
+    hsv: crate::hsv::Hsv,
+    color_drag: Option<(i32, picker::Channel)>,
+    project_picker: Option<(web_sys::HtmlInputElement, Closure<dyn FnMut()>)>,
+    view: View,
+    wheel: Option<Closure<dyn FnMut(web_sys::WheelEvent)>>,
+    keyup: Option<Closure<dyn FnMut(web_sys::KeyboardEvent)>>,
+}
+
+const RAIL: Pixels = px(48.);
+const BLOCK: u32 = 4;
+
+fn block_bounds(origin: gpui::Point<Pixels>, side: Pixels, (x, y): TileId) -> Bounds<Pixels> {
+    Bounds {
+        origin: origin + point(side * x as f32, side * y as f32),
+        size: size(side, side),
+    }
+}
+
+fn panel_widths(window: &Window) -> (Pixels, Pixels) {
+    let width = f32::from(window.viewport_size().width);
+    if width < 680. {
+        let dock = px((width * 0.43).clamp(124., 194.));
+        return (dock, dock);
+    }
+    (
+        px((width * 0.172).round().clamp(146., 256.)),
+        px((width * 0.178).round().clamp(158., 268.)),
+    )
+}
+
+fn workspace(window: &Window) -> Bounds<Pixels> {
+    let viewport = window.viewport_size();
+    let (settings, layers) = panel_widths(window);
+    let dock = if viewport.width < px(680.) {
+        layers
+    } else {
+        settings + layers
+    };
+    let top = toolbar_height(window);
+    Bounds {
+        origin: point(RAIL, top),
+        size: size(
+            (viewport.width - RAIL - dock).max(px(1.)),
+            (viewport.height - top).max(px(1.)),
+        ),
+    }
+}
+
+fn toolbar_height(window: &Window) -> Pixels {
+    let width = window.viewport_size().width;
+    if width >= px(680.) {
+        px(44.)
+    } else if width >= px(380.) {
+        px(76.)
+    } else {
+        px(110.)
+    }
+}
+
+fn paper(window: &Window) -> Bounds<Pixels> {
+    let area = workspace(window);
+    let side = (area.size.height.min(area.size.width) - px(48.)).max(px(1.));
+    Bounds {
+        origin: area.origin
+            + point(
+                (area.size.width - side) / 2.,
+                (area.size.height - side) / 2.,
+            ),
+        size: size(side, side),
+    }
+}
+
+impl Board {
+    fn sample(&mut self, event: &PointerEvent, bounds: Bounds<Pixels>) {
+        let scale = SIDE as f32 / f32::from(bounds.size.width);
+        let x = (event.client_x() as f32 - f32::from(bounds.origin.x)) * scale;
+        let y = (event.client_y() as f32 - f32::from(bounds.origin.y)) * scale;
+        let sample = Sample {
+            x: x.clamp(0., SIDE as f32),
+            y: y.clamp(0., SIDE as f32),
+            pressure: if event.pointer_type() == "mouse" {
+                1.
+            } else {
+                event.pressure()
+            },
+        };
+        let mut brush = self.brush;
+        brush.erase |= event.buttons() & 32 != 0;
+        self.session.enqueue(
+            Command::LayerPoint(self.active, brush, sample),
+            &mut self.dirty,
+        );
+    }
+
+    fn pointer(&mut self, event: PointerEvent, window: &Window, cx: &mut Context<Self>) {
+        if self.pick_color(&event, window, cx) {
+            return;
+        }
+        let bounds = self.view.bounds(window);
+        let kind = event.type_();
+        if kind == "pointerdown"
+            && self.pointer.is_none()
+            && matches!(event.button(), 0 | 1 | 5)
+            && workspace(window).contains(&point(
+                px(event.client_x() as f32),
+                px(event.client_y() as f32),
+            ))
+            && bounds.contains(&point(
+                px(event.client_x() as f32),
+                px(event.client_y() as f32),
+            ))
+        {
+            let viewing = matches!(self.view.tool, Tool::Pan | Tool::Pick)
+                || self.view.space
+                || event.button() == 1;
+            if !viewing && !self.ensure_edit_layer(cx) {
+                return;
+            }
+            if self.start_tool(&event, bounds, cx) {
+                return;
+            }
+            self.pointer = Some(event.pointer_id());
+        }
+        if self.pointer != Some(event.pointer_id()) {
+            return;
+        }
+        if self.view.drag.is_some() {
+            self.drag_tool(&event, window, cx);
+            return;
+        }
+        if kind == "pointerup"
+            || kind == "pointercancel"
+            || kind == "lostpointercapture"
+            || event.buttons() == 0
+        {
+            self.pointer = None;
+            self.session.enqueue(Command::End, &mut self.dirty);
+            self.flush(cx);
+            cx.notify();
+            return;
+        }
+        let samples = (kind == "pointermove"
+            && event.pointer_type() == "pen"
+            && js_sys::Reflect::has(&event, &"getCoalescedEvents".into()).unwrap_or(false))
+        .then(|| event.get_coalesced_events());
+        if let Some(samples) = samples.filter(|samples| samples.length() > 0) {
+            for sample in samples.iter() {
+                self.sample(sample.unchecked_ref(), bounds);
+            }
+        } else {
+            self.sample(&event, bounds);
+        }
+        if kind == "pointerdown" {
+            self.flush(cx);
+        } else {
+            self.schedule_flush(cx);
+        }
+        cx.notify();
+    }
+
+    fn update_tiles(&mut self, window: &mut Window, tile_size: Pixels, visible: &BTreeSet<TileId>) {
+        let pixels = (f32::from(tile_size) * window.scale_factor())
+            .round()
+            .max(1.) as u32;
+        if pixels != self.tile_pixels {
+            for (_, image) in std::mem::take(&mut self.images).into_values() {
+                let _ = window.drop_image(image);
+            }
+            self.tile_pixels = pixels;
+            self.filter.resize(pixels);
+            self.dirty.extend(self.session.drawing.tile_ids());
+        }
+        // Keep document updates at 64px granularity, but upload a single image
+        // per 4x4 block. Only the changed tiles need recompositing.
+        let mut changed = BTreeMap::<TileId, Vec<TileId>>::new();
+        // Offscreen edits remain dirty until the viewport reaches them.
+        // They must not schedule endless redraws while the view stays still.
+        self.dirty.retain(|&(x, y)| {
+            let id = (x / BLOCK, y / BLOCK);
+            if !visible.contains(&id) {
+                return true;
+            }
+            changed.entry(id).or_default().push((x, y));
+            false
+        });
+        let tile = pixels.min(TILE) as usize;
+        let side = tile * BLOCK as usize + 2;
+        let stride = side * 4;
+        let clock = web_sys::window().unwrap().performance().unwrap();
+        let start = clock.now();
+        let mut changed = changed.into_iter();
+        for (block, ids) in changed.by_ref() {
+            let (mut mask, mut bytes) = if let Some((mask, old)) = self.images.remove(&block) {
+                let bytes = old.as_bytes(0).unwrap().to_vec();
+                let _ = window.drop_image(old);
+                (mask, bytes)
+            } else {
+                (0, vec![255; side * stride])
+            };
+            for (x, y) in ids {
+                let col = (x % BLOCK) as usize;
+                let row = (y % BLOCK) as usize;
+                let bit = 1 << (row * BLOCK as usize + col);
+                let start = (row * tile + 1) * stride + (col * tile + 1) * 4;
+                if let Some(rgba) = self.session.drawing.composite((x, y)) {
+                    mask |= bit;
+                    self.filter.write(&rgba, &mut bytes[start..], stride);
+                } else if mask & bit != 0 {
+                    mask &= !bit;
+                    for row in 0..tile {
+                        let offset = start + row * stride;
+                        bytes[offset..offset + 4 * tile].fill(255);
+                    }
+                }
+            }
+            if mask != 0 {
+                crate::resample::pad(&mut bytes, stride);
+                let padded = RgbaImage::from_raw(side as u32, side as u32, bytes).unwrap();
+                let image = Arc::new(RenderImage::new(smallvec::smallvec![Frame::new(padded)]));
+                self.images.insert(block, (mask, image));
+            }
+            // Bound the time spent recompositing large edits on the UI thread.
+            // Keep the previous block visible until its replacement is ready.
+            if clock.now() - start >= 9. {
+                break;
+            }
+        }
+        let painting = changed.len() > 0;
+        for (_, ids) in changed {
+            self.dirty.extend(ids);
+        }
+        if painting != self.painting {
+            self.painting = painting;
+            let body = web_sys::window()
+                .unwrap()
+                .document()
+                .unwrap()
+                .body()
+                .unwrap();
+            if painting {
+                let _ = body.set_attribute("data-painting", "");
+            } else {
+                let _ = body.remove_attribute("data-painting");
+            }
+        }
+        if painting {
+            window.request_animation_frame();
+        }
+    }
+}
+
+impl Render for Board {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if !self.owns(self.active) {
+            if let Some(layer) = self
+                .session
+                .drawing
+                .layers
+                .iter()
+                .rev()
+                .find(|layer| self.owns(layer.id))
+            {
+                self.active = layer.id;
+            }
+        }
+        let bounds = self.view.bounds(window);
+        let tile_size = bounds.size.width * (TILE as f32 / SIDE as f32);
+        let block_size = tile_size * BLOCK as f32;
+        let area = workspace(window);
+        let count = SIDE / TILE / BLOCK;
+        let visible: BTreeSet<_> = (0..count)
+            .flat_map(|x| (0..count).map(move |y| (x, y)))
+            .filter(|&id| block_bounds(bounds.origin, block_size, id).intersects(&area))
+            .collect();
+        self.update_tiles(window, tile_size, &visible);
+        self.hue_ring.get_or_insert_with(picker::ring);
+        if !self.painting && self.pointer.is_none() && !self.session.drawing.has_active_strokes() {
+            self.update_thumbnails(window);
+        }
+        let images: Vec<_> = self
+            .images
+            .iter()
+            .filter(|(id, _)| visible.contains(id))
+            .map(|(&id, (_, image))| (id, image.clone()))
+            .collect();
+        let preview = self.shape_preview(bounds);
+        let margin = tile_size / self.tile_pixels.min(TILE) as f32;
+        let [r, g, b] = self.brush.color;
+        let preview_color = rgb(u32::from_be_bytes([0, r, g, b]));
+        let first_frame = !self.ready;
+        self.ready = true;
+        let surface = canvas(
+            |_, _, _| (),
+            move |bounds, _, window, _| {
+                if first_frame {
+                    web_sys::window()
+                        .unwrap()
+                        .document()
+                        .unwrap()
+                        .body()
+                        .unwrap()
+                        .set_attribute("data-ready", "")
+                        .unwrap();
+                }
+                for (id, image) in images {
+                    let tile = block_bounds(bounds.origin, block_size, id);
+                    let padded = Bounds {
+                        origin: tile.origin - point(margin, margin),
+                        size: size(block_size + margin * 2., block_size + margin * 2.),
+                    };
+                    window
+                        .paint_image(tile, padded, Corners::default(), image, 0, false)
+                        .expect("tile upload failed");
+                }
+                if let Some(path) = preview {
+                    window.paint_path(path, preview_color);
+                }
+            },
+        )
+        .absolute()
+        .top(bounds.origin.y)
+        .left(bounds.origin.x)
+        .size(bounds.size.width)
+        .bg(rgb(0xffffff));
+
+        div()
+            .size_full()
+            .overflow_hidden()
+            .font_family("IBM Plex Sans")
+            .relative()
+            .bg(rgb(0x17191e))
+            .child(surface)
+            .child(self.selection_overlay(bounds))
+            .child(self.rail(window, cx))
+            .child(self.editor(window, cx))
+            .child(self.layer_panel(window, cx))
+            .child(self.toolbar(window, cx))
+    }
+}
+
+#[wasm_bindgen]
+pub fn start() {
+    gpui_platform::web_init();
+    gpui_platform::single_threaded_web().run(|cx: &mut App| {
+        cx.text_system()
+            .add_fonts(vec![std::borrow::Cow::Borrowed(include_bytes!(
+                "../fonts/IBMPlexSans-Regular.ttf"
+            ))])
+            .expect("load IBM Plex Sans");
+        cx.spawn(async move |app| {
+            let handle = app
+                .open_window(WindowOptions::default(), |_, cx| {
+                    cx.new(|_| Board::default())
+                })
+                .await
+                .expect("open browser window");
+            let canvas = web_sys::window()
+                .unwrap()
+                .document()
+                .unwrap()
+                .query_selector("canvas")
+                .unwrap()
+                .expect("GPUI canvas");
+            let mut input_app = app.clone();
+            let input = Closure::<dyn FnMut(PointerEvent)>::new(move |event: PointerEvent| {
+                let _ = handle.update(&mut input_app, |board, window, cx| {
+                    board.pointer(event, window, cx)
+                });
+            });
+            for name in [
+                "pointerdown",
+                "pointermove",
+                "pointerup",
+                "pointercancel",
+                "lostpointercapture",
+            ] {
+                canvas
+                    .add_event_listener_with_callback_and_bool(
+                        name,
+                        input.as_ref().unchecked_ref(),
+                        true,
+                    )
+                    .unwrap();
+            }
+            let mut keyboard_app = app.clone();
+            let keyboard = Closure::<dyn FnMut(web_sys::KeyboardEvent)>::new(
+                move |event: web_sys::KeyboardEvent| {
+                    let key = event.key().to_ascii_lowercase();
+                    if !event.ctrl_key() && !event.meta_key() && !event.alt_key() {
+                        let _ =
+                            handle.update(&mut keyboard_app, |board, _, cx| match key.as_str() {
+                                " " => {
+                                    board.view.space = true;
+                                    event.prevent_default();
+                                }
+                                "escape" => board.set_tool(Tool::Draw, cx),
+                                "delete" => board.delete_selection(cx),
+                                "f" => board.set_tool(Tool::Fill, cx),
+                                "i" => board.set_tool(Tool::Pick, cx),
+                                "s" => board.set_tool(Tool::Select, cx),
+                                "u" | "r" | "o" => {
+                                    board.brush.erase = false;
+                                    board.set_tool(
+                                        match key.as_str() {
+                                            "u" => Tool::Line,
+                                            "r" => Tool::Rectangle,
+                                            _ => Tool::Ellipse,
+                                        },
+                                        cx,
+                                    );
+                                }
+                                "b" | "e" => {
+                                    board.brush.erase = key == "e";
+                                    board.set_tool(Tool::Draw, cx);
+                                }
+                                _ => (),
+                            });
+                        return;
+                    }
+                    if !(event.ctrl_key() || event.meta_key()) || event.alt_key() {
+                        return;
+                    }
+                    if key == "0" {
+                        event.prevent_default();
+                        let _ = handle.update(&mut keyboard_app, |board, _, cx| {
+                            board.view.reset_zoom();
+                            cx.notify();
+                        });
+                    }
+                    if matches!(key.as_str(), "c" | "x" | "v") {
+                        event.prevent_default();
+                        let _ = handle.update(&mut keyboard_app, |board, _, cx| {
+                            if key == "v" {
+                                board.paste_selection(cx);
+                            } else {
+                                board.copy_selection(key == "x", cx);
+                            }
+                        });
+                    }
+                    if key == "z" || key == "y" {
+                        event.prevent_default();
+                        let _ = handle.update(&mut keyboard_app, |board, _, cx| {
+                            board.edit(key == "y" || event.shift_key(), cx);
+                        });
+                    }
+                },
+            );
+            web_sys::window()
+                .unwrap()
+                .add_event_listener_with_callback("keydown", keyboard.as_ref().unchecked_ref())
+                .unwrap();
+            let mut keyup_app = app.clone();
+            let keyup = Closure::<dyn FnMut(web_sys::KeyboardEvent)>::new(
+                move |event: web_sys::KeyboardEvent| {
+                    if event.key() == " " {
+                        let _ =
+                            handle.update(&mut keyup_app, |board, _, _| board.view.space = false);
+                    }
+                },
+            );
+            web_sys::window()
+                .unwrap()
+                .add_event_listener_with_callback("keyup", keyup.as_ref().unchecked_ref())
+                .unwrap();
+            let mut wheel_app = app.clone();
+            let wheel = Closure::<dyn FnMut(web_sys::WheelEvent)>::new(
+                move |event: web_sys::WheelEvent| {
+                    let _ = handle.update(&mut wheel_app, |board, window, cx| {
+                        if board.pointer.is_some()
+                            || !workspace(window).contains(&point(
+                                px(event.client_x() as f32),
+                                px(event.client_y() as f32),
+                            ))
+                        {
+                            return;
+                        }
+                        event.prevent_default();
+                        let factor = if event.delta_y() < 0. { 1.2 } else { 1. / 1.2 };
+                        board.view.zoom_at(
+                            window,
+                            factor,
+                            Some((event.client_x() as f32, event.client_y() as f32)),
+                        );
+                        cx.notify();
+                    });
+                },
+            );
+            canvas
+                .add_event_listener_with_callback("wheel", wheel.as_ref().unchecked_ref())
+                .unwrap();
+            handle
+                .update(app, |board, _, cx| {
+                    board.input = Some(input);
+                    board.wheel = Some(wheel);
+                    board.keyup = Some(keyup);
+                    board.keyboard = Some(keyboard);
+                    board.install_picker(cx);
+                    board.install_project_picker(cx);
+                    board.join_room(cx);
+                })
+                .unwrap();
+        })
+        .detach();
+    });
+}

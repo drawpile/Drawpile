@@ -1,0 +1,449 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+use super::{Board, button, paper};
+use crate::{
+    drawing::SIDE,
+    raster::{Raster, Rect, Shape},
+    session::Command,
+};
+use gpui::{Bounds, Context, Div, Pixels, Window, div, point, prelude::*, px, rgb};
+use web_sys::PointerEvent;
+
+#[derive(Default, Clone, Copy, PartialEq)]
+pub enum Tool {
+    #[default]
+    Draw,
+    Fill,
+    Pick,
+    Select,
+    Pan,
+    Line,
+    Rectangle,
+    Ellipse,
+}
+
+#[derive(Default)]
+pub struct View {
+    pub tool: Tool,
+    pub zoom: f32,
+    pub offset: (f32, f32),
+    pub drag: Option<Drag>,
+    pub selection: Option<Rect>,
+    pub space: bool,
+}
+
+pub enum Drag {
+    Pan(f32, f32),
+    Select((u32, u32)),
+    Move(Rect, (u32, u32)),
+    Shape(Shape, (u32, u32), (u32, u32)),
+}
+
+impl View {
+    pub fn bounds(&self, window: &Window) -> Bounds<Pixels> {
+        let mut bounds = paper(window);
+        let zoom = self.zoom.max(1.);
+        let delta = bounds.size.width * ((zoom - 1.) / 2.);
+        bounds.origin += point(px(self.offset.0) - delta, px(self.offset.1) - delta);
+        bounds.size.width *= zoom;
+        bounds.size.height *= zoom;
+        bounds
+    }
+
+    pub fn zoom_at(&mut self, window: &Window, factor: f32, cursor: Option<(f32, f32)>) {
+        let base = paper(window);
+        let center = (
+            f32::from(base.origin.x + base.size.width / 2.),
+            f32::from(base.origin.y + base.size.height / 2.),
+        );
+        let (x, y) = cursor.unwrap_or(center);
+        let old = self.zoom.max(1.);
+        self.zoom = (old * factor).clamp(1., 16.);
+        let ratio = self.zoom / old;
+        let limit = f32::from(base.size.width) * (self.zoom - 1.) / 2.;
+        self.offset.0 =
+            ((self.offset.0 + center.0 - x) * ratio + x - center.0).clamp(-limit, limit);
+        self.offset.1 =
+            ((self.offset.1 + center.1 - y) * ratio + y - center.1).clamp(-limit, limit);
+    }
+
+    pub fn reset_zoom(&mut self) {
+        self.zoom = 1.;
+        self.offset = (0., 0.);
+    }
+}
+
+fn position(event: &PointerEvent, bounds: Bounds<Pixels>) -> (u32, u32) {
+    let scale = SIDE as f32 / f32::from(bounds.size.width);
+    let x = (event.client_x() as f32 - f32::from(bounds.origin.x)) * scale;
+    let y = (event.client_y() as f32 - f32::from(bounds.origin.y)) * scale;
+    (
+        x.clamp(0., SIDE as f32 - 1.) as u32,
+        y.clamp(0., SIDE as f32 - 1.) as u32,
+    )
+}
+
+impl Board {
+    pub fn set_tool(&mut self, tool: Tool, cx: &mut Context<Self>) {
+        if self.pointer.is_some() {
+            return;
+        }
+        self.view.tool = tool;
+        if tool != Tool::Select {
+            self.view.selection = None;
+        }
+        cx.notify();
+    }
+
+    pub fn start_tool(
+        &mut self,
+        event: &PointerEvent,
+        bounds: Bounds<Pixels>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let (x, y) = position(event, bounds);
+        if event.button() == 1 || self.view.space || self.view.tool == Tool::Pan {
+            self.view.drag = Some(Drag::Pan(event.client_x() as f32, event.client_y() as f32));
+        } else {
+            match self.view.tool {
+                Tool::Draw => return false,
+                Tool::Line | Tool::Rectangle | Tool::Ellipse => {
+                    let shape = match self.view.tool {
+                        Tool::Line => Shape::Line,
+                        Tool::Rectangle => Shape::Rectangle,
+                        _ => Shape::Ellipse,
+                    };
+                    self.view.drag = Some(Drag::Shape(shape, (x, y), (x, y)));
+                }
+                Tool::Fill => self.action(
+                    Command::Raster(
+                        self.active,
+                        Raster::Fill {
+                            x,
+                            y,
+                            color: self.brush.color,
+                        },
+                    ),
+                    cx,
+                ),
+                Tool::Pick => {
+                    self.select_color(self.session.drawing.color(x, y), cx);
+                    self.view.tool = Tool::Draw;
+                }
+                Tool::Select => {
+                    let hit = self
+                        .view
+                        .selection
+                        .filter(|r| (r.x..r.x + r.w).contains(&x) && (r.y..r.y + r.h).contains(&y));
+                    self.view.drag = Some(if let Some(rect) = hit {
+                        Drag::Move(rect, (x, y))
+                    } else {
+                        self.view.selection = Some(Rect::between((x, y), (x, y)));
+                        Drag::Select((x, y))
+                    });
+                }
+                Tool::Pan => unreachable!(),
+            }
+        }
+        if self.view.drag.is_some() {
+            self.pointer = Some(event.pointer_id());
+        }
+        cx.notify();
+        true
+    }
+
+    pub fn drag_tool(&mut self, event: &PointerEvent, window: &Window, cx: &mut Context<Self>) {
+        let point = position(event, self.view.bounds(window));
+        let done = event.type_() != "pointermove" || event.buttons() == 0;
+        let cancel = matches!(
+            event.type_().as_str(),
+            "pointercancel" | "lostpointercapture"
+        );
+        match self.view.drag.as_mut().unwrap() {
+            Drag::Shape(shape, start, end) => {
+                *end = point;
+                if done && !cancel {
+                    let op = Raster::Shape {
+                        shape: *shape,
+                        start: *start,
+                        end: point,
+                        brush: self.brush,
+                    };
+                    self.action(Command::Raster(self.active, op), cx);
+                }
+            }
+            Drag::Pan(x, y) => {
+                let limit =
+                    f32::from(paper(window).size.width) * (self.view.zoom.max(1.) - 1.) / 2.;
+                self.view.offset.0 =
+                    (self.view.offset.0 + event.client_x() as f32 - *x).clamp(-limit, limit);
+                self.view.offset.1 =
+                    (self.view.offset.1 + event.client_y() as f32 - *y).clamp(-limit, limit);
+                *x = event.client_x() as f32;
+                *y = event.client_y() as f32;
+            }
+            Drag::Select(start) => {
+                self.view.selection = (!cancel).then(|| Rect::between(*start, point))
+            }
+            Drag::Move(from, start) => {
+                let source = *from;
+                let target = source.translate(
+                    point.0 as i32 - start.0 as i32,
+                    point.1 as i32 - start.1 as i32,
+                );
+                self.view.selection = Some(if cancel { source } else { target });
+                if done && !cancel && target != source {
+                    self.action(
+                        Command::Raster(
+                            self.active,
+                            Raster::Transform {
+                                from: source,
+                                to: target,
+                                turns: 0,
+                                copy: false,
+                            },
+                        ),
+                        cx,
+                    );
+                }
+            }
+        }
+        if done {
+            self.view.drag = None;
+            self.pointer = None;
+        }
+        cx.notify();
+    }
+
+    fn transform(&mut self, factor: f32, rotate: bool, copy: bool, cx: &mut Context<Self>) {
+        let Some(from) = self.view.selection else {
+            return;
+        };
+        let (width, height) = if rotate {
+            (from.h, from.w)
+        } else {
+            (from.w, from.h)
+        };
+        let w = (width as f32 * factor).round().clamp(1., SIDE as f32) as u32;
+        let h = (height as f32 * factor).round().clamp(1., SIDE as f32) as u32;
+        let mut to = Rect {
+            x: from.x.min(SIDE - w),
+            y: from.y.min(SIDE - h),
+            w,
+            h,
+        };
+        if copy {
+            let dx = if from.x + from.w + 16 <= SIDE {
+                16
+            } else {
+                -16
+            };
+            to = to.translate(dx, dx);
+        }
+        self.action(
+            Command::Raster(
+                self.active,
+                Raster::Transform {
+                    from,
+                    to,
+                    turns: u8::from(rotate),
+                    copy,
+                },
+            ),
+            cx,
+        );
+        self.view.selection = Some(to);
+    }
+
+    pub fn delete_selection(&mut self, cx: &mut Context<Self>) {
+        if let Some(rect) = self.view.selection.take() {
+            self.action(Command::Raster(self.active, Raster::Delete(rect)), cx);
+        }
+    }
+
+    pub fn copy_selection(&mut self, cut: bool, cx: &mut Context<Self>) {
+        if self.pointer.is_some() {
+            return;
+        }
+        if let Some(rect) = self.view.selection {
+            self.session
+                .enqueue(Command::Copy(self.active, rect), &mut self.dirty);
+            if cut {
+                self.delete_selection(cx);
+            } else {
+                self.flush(cx);
+                cx.notify();
+            }
+        }
+    }
+
+    pub fn paste_selection(&mut self, cx: &mut Context<Self>) {
+        if self.pointer.is_some() {
+            return;
+        }
+        let Some(rect) = self.session.clipboard_rect() else {
+            return;
+        };
+        let target = self.view.selection.map_or(rect, |selected| Rect {
+            x: selected.x.min(SIDE - rect.w),
+            y: selected.y.min(SIDE - rect.h),
+            ..rect
+        });
+        self.set_tool(Tool::Select, cx);
+        self.view.selection = Some(target);
+        self.action(Command::Paste(self.active, target), cx);
+    }
+
+    pub fn selection_overlay(&self, bounds: Bounds<Pixels>) -> Div {
+        let Some(rect) = self.view.selection else {
+            return div();
+        };
+        let scale = f32::from(bounds.size.width) / SIDE as f32;
+        div()
+            .absolute()
+            .left(bounds.origin.x + px(rect.x as f32 * scale))
+            .top(bounds.origin.y + px(rect.y as f32 * scale))
+            .w(px(rect.w as f32 * scale))
+            .h(px(rect.h as f32 * scale))
+            .border_1()
+            .border_color(rgb(0x3278e6))
+    }
+
+    pub fn shape_preview(&self, bounds: Bounds<Pixels>) -> Option<gpui::Path> {
+        let Some(Drag::Shape(shape, start, end)) = &self.view.drag else {
+            return None;
+        };
+        let scale = f32::from(bounds.size.width) / SIDE as f32;
+        let mut path = gpui::PathBuilder::stroke(px((self.brush.diameter * scale).max(1.)));
+        for (index, (x, y)) in shape.points(*start, *end).into_iter().enumerate() {
+            let p = bounds.origin + point(px(x * scale), px(y * scale));
+            if index == 0 {
+                path.move_to(p);
+            } else {
+                path.line_to(p);
+            }
+        }
+        path.build().ok()
+    }
+
+    pub fn editor(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let compact = window.viewport_size().width < px(680.);
+        let (width, layers) = super::panel_widths(window);
+        let sidebar = div()
+            .absolute()
+            .top(super::toolbar_height(window))
+            .right(if compact { px(0.) } else { layers })
+            .bottom(if compact {
+                (window.viewport_size().height - super::toolbar_height(window)) / 2.
+            } else {
+                px(0.)
+            })
+            .w(width)
+            .px_2()
+            .py_2()
+            .text_sm()
+            .bg(rgb(0x24272e))
+            .text_color(rgb(0xe5e7eb))
+            .border_l_1()
+            .border_color(rgb(0x383e48))
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(self.color_picker(window));
+        let mut panel = div()
+            .id("editor")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .overflow_x_hidden()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(self.swatches(cx).flex_none());
+        let tool = match self.view.tool {
+            Tool::Draw if self.brush.erase => "Eraser",
+            Tool::Draw => "Brush",
+            Tool::Fill => "Fill",
+            Tool::Pick => "Eyedropper",
+            Tool::Select => "Selection",
+            Tool::Pan => "Pan",
+            Tool::Line => "Line",
+            Tool::Rectangle => "Rectangle",
+            Tool::Ellipse => "Ellipse",
+        };
+        panel = panel.child(
+            div()
+                .mt_1()
+                .pt_2()
+                .border_t_1()
+                .border_color(rgb(0x3a414b))
+                .font_weight(gpui::FontWeight::MEDIUM)
+                .child(tool),
+        );
+        if matches!(
+            self.view.tool,
+            Tool::Draw | Tool::Rectangle | Tool::Ellipse | Tool::Line
+        ) {
+            panel = panel.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(button("−", false).on_click(cx.listener(|board, _, _, cx| {
+                        board.brush.diameter = (board.brush.diameter / 2.).max(1.);
+                        cx.notify();
+                    })))
+                    .child(format!("{} px", self.brush.diameter))
+                    .child(button("+", false).on_click(cx.listener(|board, _, _, cx| {
+                        board.brush.diameter = (board.brush.diameter * 2.).min(128.);
+                        cx.notify();
+                    }))),
+            );
+        }
+        if self.view.tool == Tool::Select && self.view.selection.is_none() {
+            panel = panel.child(
+                div()
+                    .text_color(rgb(0xb9c2d0))
+                    .child("Drag to select an area"),
+            );
+        }
+        if let Some(rect) = self.view.selection {
+            panel = panel.child(div().px_2().child(format!("{} × {} px", rect.w, rect.h)));
+            panel =
+                panel.child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .justify_between()
+                        .child(button("Copy", false).on_click(
+                            cx.listener(|board, _, _, cx| board.copy_selection(false, cx)),
+                        ))
+                        .child(button("Cut", false).on_click(
+                            cx.listener(|board, _, _, cx| board.copy_selection(true, cx)),
+                        )),
+                );
+            for (label, factor, rotate, copy) in [
+                ("Rotate 90°", 1., true, false),
+                ("Scale 125%", 1.25, false, false),
+                ("Scale 80%", 0.8, false, false),
+                ("Duplicate", 1., false, true),
+            ] {
+                panel = panel.child(button(label, false).on_click(cx.listener(
+                    move |board, _, _, cx| {
+                        board.transform(factor, rotate, copy, cx);
+                    },
+                )));
+            }
+            panel = panel.child(
+                button("Delete area", false)
+                    .on_click(cx.listener(|board, _, _, cx| board.delete_selection(cx))),
+            );
+        }
+        if self.session.clipboard_rect().is_some() {
+            panel = panel.child(
+                button("Paste", false)
+                    .on_click(cx.listener(|board, _, _, cx| board.paste_selection(cx))),
+            );
+        }
+        sidebar.child(panel)
+    }
+}

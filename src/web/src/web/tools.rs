@@ -1,0 +1,650 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+use super::Board;
+use crate::{
+    document::{Blend, LayerChange, MAX_LAYERS},
+    drawing::SIDE,
+    raster::{Raster, Rect},
+    session::Command,
+};
+use gpui::{Context, Div, Stateful, div, prelude::*, px, rgb};
+use wasm_bindgen::prelude::*;
+use web_sys::{Blob, BlobPropertyBag, HtmlAnchorElement, HtmlInputElement, Url};
+
+pub fn random_id() -> u64 {
+    let mut bytes = [0; 8];
+    web_sys::window()
+        .unwrap()
+        .crypto()
+        .unwrap()
+        .get_random_values_with_u8_array(&mut bytes)
+        .unwrap();
+    u64::from_le_bytes(bytes).max(1)
+}
+
+pub fn button(id: &'static str, active: bool) -> Stateful<Div> {
+    div()
+        .id(id)
+        .px_2()
+        .py_1()
+        .rounded_md()
+        .cursor_pointer()
+        .bg(rgb(if active { 0x315c9e } else { 0x2b2f37 }))
+        .hover(|style| style.bg(rgb(0x3a414b)))
+        .text_color(rgb(0xffffff))
+        .child(id)
+}
+
+impl Board {
+    pub fn owns(&self, id: u64) -> bool {
+        let drawing = &self.session.drawing;
+        match &self.connection {
+            Some(conn) => drawing.owned_by(id, self.session.client(), conn.base_owner),
+            None => drawing.layer(id).is_some(),
+        }
+    }
+
+    pub fn ensure_edit_layer(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.owns(self.active) {
+            if self.session.client() == 0 || self.session.drawing.layers.len() >= MAX_LAYERS {
+                return false;
+            }
+            let id = random_id();
+            self.action(Command::AddLayer(id), cx);
+            self.active = id;
+        }
+        self.session
+            .drawing
+            .layer(self.active)
+            .is_some_and(|layer| layer.visible && !layer.locked)
+    }
+
+    pub fn action(&mut self, command: Command, cx: &mut Context<Self>) {
+        if self.connection.is_some() && self.session.client() == 0 {
+            return;
+        }
+        self.session.enqueue(command, &mut self.dirty);
+        self.flush(cx);
+        cx.notify();
+    }
+
+    pub fn edit(&mut self, redo: bool, cx: &mut Context<Self>) {
+        if self.pointer.is_none() && self.session.can_edit(redo) {
+            self.action(if redo { Command::Redo } else { Command::Undo }, cx);
+        }
+    }
+
+    pub fn select_color(&mut self, color: [u8; 3], cx: &mut Context<Self>) {
+        self.hsv = crate::hsv::Hsv::from_rgb(color, self.hsv);
+        self.use_color(color, cx);
+    }
+
+    pub fn use_color(&mut self, color: [u8; 3], cx: &mut Context<Self>) {
+        self.brush.color = color;
+        self.brush.erase = false;
+        if matches!(
+            self.view.tool,
+            super::Tool::Fill | super::Tool::Line | super::Tool::Rectangle | super::Tool::Ellipse
+        ) {
+            cx.notify();
+        } else {
+            self.set_tool(super::Tool::Draw, cx);
+        }
+    }
+
+    pub fn install_picker(&mut self, cx: &mut Context<Self>) {
+        let document = web_sys::window().unwrap().document().unwrap();
+        let input: HtmlInputElement = document.create_element("input").unwrap().unchecked_into();
+        input.set_type("color");
+        input.set_id("brush-color");
+        input.set_hidden(true);
+        document.body().unwrap().append_child(&input).unwrap();
+        let mut app = cx.to_async();
+        let board = cx.weak_entity();
+        let picker = input.clone();
+        let change = Closure::<dyn FnMut()>::new(move || {
+            let value = picker.value();
+            if let Ok(rgb) = u32::from_str_radix(value.trim_start_matches('#'), 16) {
+                let [_, r, g, b] = rgb.to_be_bytes();
+                let _ = board.update(&mut app, |board, cx| board.select_color([r, g, b], cx));
+            }
+        });
+        input.set_oninput(Some(change.as_ref().unchecked_ref()));
+        self.picker = Some((input, change));
+    }
+
+    fn save_png(&self) -> Result<(), JsValue> {
+        let data = self
+            .session
+            .drawing
+            .png()
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+        download(&data, "image/png", "drawpile.png")
+    }
+
+    pub fn install_project_picker(&mut self, cx: &mut Context<Self>) {
+        let document = web_sys::window().unwrap().document().unwrap();
+        let input: HtmlInputElement = document.create_element("input").unwrap().unchecked_into();
+        input.set_type("file");
+        input.set_accept(".dpr,application/json");
+        input.set_id("project-file");
+        input.set_hidden(true);
+        document.body().unwrap().append_child(&input).unwrap();
+        let app = cx.to_async();
+        let board = cx.weak_entity();
+        let picker = input.clone();
+        let change = Closure::<dyn FnMut()>::new(move || {
+            let Some(file) = picker.files().and_then(|files| files.get(0)) else {
+                return;
+            };
+            picker.set_value("");
+            let mut app = app.clone();
+            let board = board.clone();
+            wasm_bindgen_futures::spawn_local(async move {
+                let window = web_sys::window().unwrap();
+                let project = if file.size() <= 64. * 1024. * 1024. {
+                    wasm_bindgen_futures::JsFuture::from(file.array_buffer())
+                        .await
+                        .ok()
+                        .and_then(|buffer| {
+                            crate::session::Replica::from_project(
+                                &js_sys::Uint8Array::new(&buffer).to_vec(),
+                            )
+                        })
+                } else {
+                    None
+                };
+                let Some(project) = project else {
+                    let _ = window.alert_with_message("Cannot open this Drawpile Rust project.");
+                    return;
+                };
+                let _ = board.update(&mut app, |board, cx| {
+                    if board.connection.is_some() || board.pointer.is_some() {
+                        return;
+                    }
+                    if board.session.drawing.tile_ids().next().is_some()
+                        && !window
+                            .confirm_with_message("Replace the current local drawing?")
+                            .unwrap_or(false)
+                    {
+                        return;
+                    }
+                    board.dirty.extend(board.session.drawing.tile_ids());
+                    board.session = project;
+                    board.dirty.extend(board.session.drawing.tile_ids());
+                    board.active = board.session.drawing.layers.last().unwrap().id;
+                    board.view = Default::default();
+                    cx.notify();
+                });
+            });
+        });
+        input.set_onchange(Some(change.as_ref().unchecked_ref()));
+        self.project_picker = Some((input, change));
+    }
+
+    pub fn save_project(&self) {
+        let result = self
+            .session
+            .project()
+            .map_err(|err| JsValue::from_str(&err.to_string()))
+            .and_then(|data| download(&data, "application/json", "drawing.dpr"));
+        if result.is_err() {
+            let _ = web_sys::window()
+                .unwrap()
+                .alert_with_message("Project export failed");
+        }
+    }
+}
+
+fn download(data: &[u8], mime: &str, name: &str) -> Result<(), JsValue> {
+    let window = web_sys::window().unwrap();
+    let parts = js_sys::Array::new();
+    parts.push(&js_sys::Uint8Array::from(data));
+    let options = BlobPropertyBag::new();
+    options.set_type(mime);
+    let blob = Blob::new_with_u8_array_sequence_and_options(&parts, &options)?;
+    let url = Url::create_object_url_with_blob(&blob)?;
+    let link: HtmlAnchorElement = window
+        .document()
+        .unwrap()
+        .create_element("a")?
+        .unchecked_into();
+    link.set_href(&url);
+    link.set_download(name);
+    link.click();
+    let release = Closure::once_into_js(move || {
+        let _ = Url::revoke_object_url(&url);
+    });
+    window.set_timeout_with_callback_and_timeout_and_arguments_0(release.unchecked_ref(), 1000)?;
+    Ok(())
+}
+
+impl Board {
+    pub fn swatches(&self, cx: &mut Context<Self>) -> Div {
+        let color = u32::from_be_bytes([
+            0,
+            self.brush.color[0],
+            self.brush.color[1],
+            self.brush.color[2],
+        ]);
+        let mut tools = div().flex().items_center().justify_between().child(
+            div()
+                .id("color")
+                .cursor_pointer()
+                .size(px(24.))
+                .rounded_md()
+                .border_1()
+                .border_color(rgb(0x87929d))
+                .bg(rgb(color))
+                .on_click(cx.listener(move |board, _, _, _| {
+                    if let Some((input, _)) = &board.picker {
+                        input.set_value(&format!("#{color:06x}"));
+                        input.click();
+                    }
+                })),
+        );
+        for (i, color) in [0x141414, 0xe65050, 0xf3b53e, 0x2aaf87, 0x2870df, 0x8b55cb]
+            .into_iter()
+            .enumerate()
+        {
+            let [_, r, g, b] = u32::to_be_bytes(color);
+            tools = tools.child(
+                div()
+                    .id(("swatch", i))
+                    .size(px(16.))
+                    .rounded_full()
+                    .bg(rgb(color))
+                    .cursor_pointer()
+                    .on_click(
+                        cx.listener(move |board, _, _, cx| board.select_color([r, g, b], cx)),
+                    ),
+            );
+        }
+        tools
+    }
+
+    pub fn toolbar(&self, window: &gpui::Window, cx: &mut Context<Self>) -> Div {
+        let zoom =
+            (self.view.bounds(window).size.width / px(crate::drawing::SIDE as f32) * 100.).round();
+        div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .px_2()
+            .gap_1()
+            .text_sm()
+            .h(super::toolbar_height(window))
+            .bg(rgb(0x24272e))
+            .border_b_1()
+            .border_color(rgb(0x393d47))
+            .when(self.connection.is_none(), |bar| {
+                bar.child(
+                    button("Open", false).on_click(cx.listener(|board, _, _, _| {
+                        if let Some((input, _)) = &board.project_picker {
+                            input.click();
+                        }
+                    })),
+                )
+            })
+            .child(
+                button("Save", false).on_click(cx.listener(|board, _, _, _| board.save_project())),
+            )
+            .child(button("PNG", false).on_click(cx.listener(|board, _, _, _| {
+                if board.save_png().is_err() {
+                    let _ = web_sys::window()
+                        .unwrap()
+                        .alert_with_message("PNG export failed");
+                }
+            })))
+            .child(div().w(px(1.)).h(px(18.)).bg(rgb(0x434852)).mx_1())
+            .child(
+                button("Undo", false)
+                    .opacity(if self.session.can_edit(false) {
+                        1.
+                    } else {
+                        0.4
+                    })
+                    .on_click(cx.listener(|board, _, _, cx| board.edit(false, cx))),
+            )
+            .child(
+                button("Redo", false)
+                    .opacity(if self.session.can_edit(true) { 1. } else { 0.4 })
+                    .on_click(cx.listener(|board, _, _, cx| board.edit(true, cx))),
+            )
+            .child(div().w(px(1.)).h(px(18.)).bg(rgb(0x434852)).mx_1())
+            .child(
+                button("−", false).on_click(cx.listener(|board, _, window, cx| {
+                    board.view.zoom_at(window, 0.8, None);
+                    cx.notify();
+                })),
+            )
+            .child(
+                button("Fit", false).on_click(cx.listener(|board, _, _, cx| {
+                    board.view.reset_zoom();
+                    cx.notify();
+                })),
+            )
+            .child(
+                button("+", false).on_click(cx.listener(|board, _, window, cx| {
+                    board.view.zoom_at(window, 1.25, None);
+                    cx.notify();
+                })),
+            )
+            .child(
+                div()
+                    .text_color(rgb(0xb8c3d3))
+                    .text_center()
+                    .w(px(48.))
+                    .child(format!("{zoom:.0}%")),
+            )
+            .child(
+                button("Clear", false).on_click(cx.listener(|board, _, _, cx| {
+                    if board.connection.is_some() {
+                        if !board.owns(board.active)
+                            || !web_sys::window()
+                                .unwrap()
+                                .confirm_with_message("Clear your selected layer?")
+                                .unwrap_or(false)
+                        {
+                            return;
+                        }
+                        let rect = Rect {
+                            x: 0,
+                            y: 0,
+                            w: SIDE,
+                            h: SIDE,
+                        };
+                        board.session.enqueue(
+                            Command::Raster(board.active, Raster::Delete(rect)),
+                            &mut board.dirty,
+                        );
+                    } else {
+                        board.session.enqueue(Command::Clear, &mut board.dirty);
+                    }
+                    board.view.selection = None;
+                    board.flush(cx);
+                    cx.notify();
+                })),
+            )
+            .child(div().flex_1())
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .px_2()
+                    .text_color(rgb(0xc6ceda))
+                    .child(div().size(px(7.)).rounded_full().bg(rgb(
+                        match self.status().as_str() {
+                            "Local" => 0x9ba7bb,
+                            "Connected" => 0x48d8a0,
+                            _ => 0xffbd5c,
+                        },
+                    )))
+                    .child(self.status()),
+            )
+            .when(self.connection.is_some(), |bar| {
+                bar.child(button("Share", true).on_click(cx.listener(|_, _, _, _| {
+                    let window = web_sys::window().unwrap();
+                    if let Ok(url) = window.location().href() {
+                        let _ = window.prompt_with_message_and_default(
+                            "Copy this link to invite someone to draw in this room",
+                            &url,
+                        );
+                    }
+                })))
+            })
+    }
+
+    pub fn layer_panel(&self, window: &gpui::Window, cx: &mut Context<Self>) -> Stateful<Div> {
+        let layers = &self.session.drawing.layers;
+        let active = self.active;
+        let compact = window.viewport_size().width < px(680.);
+        let mut panel = div()
+            .id("layers")
+            .absolute()
+            .right(px(0.))
+            .top(if compact {
+                (window.viewport_size().height + super::toolbar_height(window)) / 2.
+            } else {
+                super::toolbar_height(window)
+            })
+            .bottom(px(0.))
+            .bg(rgb(0x22252c))
+            .border_l_1()
+            .border_color(rgb(0x383e48))
+            .when(compact, |panel| panel.border_t_1())
+            .w(super::panel_widths(window).1)
+            .flex()
+            .flex_col()
+            .gap_1()
+            .px_2()
+            .py_2()
+            .overflow_y_scroll()
+            .text_sm()
+            .text_color(rgb(0xdde3ea))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child("Layers")
+                    .child(
+                        button("Add", false)
+                            .opacity(if layers.len() < MAX_LAYERS { 1. } else { 0.4 })
+                            .on_click(cx.listener(|board, _, _, cx| {
+                                if board.session.drawing.layers.len() < MAX_LAYERS {
+                                    let id = random_id();
+                                    board.action(Command::AddLayer(id), cx);
+                                    board.active = id;
+                                }
+                            })),
+                    ),
+            );
+        let mut rows = div().flex().flex_col().gap_1().pt_1();
+        for (index, layer) in layers.iter().enumerate().rev() {
+            let id = layer.id;
+            let visible = layer.visible;
+            let own = self.owns(id);
+            let selected = own && active == id;
+            let mode = match layer.blend {
+                Blend::Normal => "Normal",
+                Blend::Multiply => "Multiply",
+                Blend::Screen => "Screen",
+            };
+            let image = self
+                .thumbnails
+                .get(&id)
+                .and_then(|thumb| thumb.image.clone());
+            let row = div()
+                .id(("layer", id as usize))
+                .flex()
+                .items_center()
+                .gap_2()
+                .px_1()
+                .py_1()
+                .flex_none()
+                .rounded_sm()
+                .when(own, |row| row.cursor_pointer())
+                .border_l_2()
+                .border_color(rgb(if selected { 0x71a6ff } else { 0x373c46 }))
+                .bg(rgb(if selected { 0x2c4771 } else { 0x2c3039 }))
+                .hover(|style| style.bg(rgb(if selected { 0x34517f } else { 0x383d47 })))
+                .child(
+                    div()
+                        .id("visibility")
+                        .flex_none()
+                        .text_xs()
+                        .text_color(rgb(if visible { 0xdce6f5 } else { 0x9099a6 }))
+                        .child(if !own {
+                            "View"
+                        } else if visible {
+                            "Hide"
+                        } else {
+                            "Show"
+                        })
+                        .on_click(cx.listener(move |board, _, _, cx| {
+                            cx.stop_propagation();
+                            if !own {
+                                return;
+                            }
+                            board.action(
+                                Command::ChangeLayer(id, LayerChange::Visible(!visible)),
+                                cx,
+                            );
+                        })),
+                )
+                .child(
+                    gpui::canvas(
+                        |_, _, _| (),
+                        move |bounds, _, window, _| {
+                            if let Some(image) = image {
+                                let _ = window.paint_image(
+                                    bounds,
+                                    bounds,
+                                    gpui::Corners::default(),
+                                    image,
+                                    0,
+                                    false,
+                                );
+                            }
+                        },
+                    )
+                    .size(if compact || window.viewport_size().width < px(1000.) {
+                        px(28.)
+                    } else {
+                        px(36.)
+                    })
+                    .flex_none(),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .child(div().truncate().child(layer.name.clone()))
+                        .child(div().text_xs().truncate().text_color(rgb(0xb7c4d7)).child(
+                            format!(
+                                "{}% {mode}{}",
+                                layer.opacity,
+                                if !own {
+                                    " · Read only"
+                                } else if layer.locked {
+                                    " · Locked"
+                                } else {
+                                    ""
+                                }
+                            ),
+                        )),
+                )
+                .on_click(cx.listener(move |board, _, _, cx| {
+                    if !own {
+                        return;
+                    }
+                    board.active = id;
+                    cx.notify();
+                }));
+            rows = rows.child(row);
+            if selected {
+                let opacity = layer.opacity;
+                let locked = layer.locked;
+                let name = layer.name.clone();
+                let below = index.checked_sub(1).map(|i| layers[i].id);
+                let can_merge = index > 0
+                    && layers[index - 1..=index].iter().all(|layer| {
+                        self.owns(layer.id)
+                            && layer.visible
+                            && !layer.locked
+                            && layer.blend == Blend::Normal
+                    });
+                let (mode, next) = match layer.blend {
+                    Blend::Normal => ("Normal", Blend::Multiply),
+                    Blend::Multiply => ("Multiply", Blend::Screen),
+                    Blend::Screen => ("Screen", Blend::Normal),
+                };
+                let action = |name: &'static str, change: LayerChange, cx: &mut Context<Self>| {
+                    button(name, false).on_click(cx.listener(move |board, _, _, cx| {
+                        board.action(Command::ChangeLayer(id, change), cx);
+                    }))
+                };
+                panel = panel
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .justify_between()
+                            .child(action("Up", LayerChange::Move(true), cx))
+                            .child(action("Down", LayerChange::Move(false), cx))
+                            .child(
+                                button("Delete", false)
+                                    .opacity(if layers.len() > 1 && !locked { 1. } else { 0.4 })
+                                    .on_click(cx.listener(move |board, _, _, cx| {
+                                        if !locked && board.session.drawing.layers.len() > 1
+                                            && web_sys::window()
+                                                .unwrap()
+                                                .confirm_with_message(
+                                                    "Delete this layer for everyone?",
+                                                )
+                                                .unwrap_or(false)
+                                        {
+                                            board.action(
+                                                Command::ChangeLayer(id, LayerChange::Remove),
+                                                cx,
+                                            );
+                                        }
+                                    })),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .justify_between()
+                            .child(action(
+                                "−10",
+                                LayerChange::Opacity(opacity.saturating_sub(10)),
+                                cx,
+                            ))
+                            .child(format!("{opacity}%"))
+                            .child(action(
+                                "+10",
+                                LayerChange::Opacity((opacity + 10).min(100)),
+                                cx,
+                            )),
+                    )
+                    .child(div().flex().flex_wrap().items_center().justify_between()
+                        .child(action(if locked { "Unlock" } else { "Lock" }, LayerChange::Lock(!locked), cx))
+                        .child(action(mode, LayerChange::Blend(next), cx)))
+                    .child(div().flex().flex_wrap().items_center().justify_between()
+                        .child(button("Rename", false).on_click(cx.listener(move |board, _, _, cx| {
+                            let Ok(Some(value)) = web_sys::window().unwrap()
+                                .prompt_with_message_and_default("Layer name", &name) else { return };
+                            let command = Command::Rename(id, value.trim().to_string());
+                            if command.valid() { board.action(command, cx); }
+                        })))
+                        .child(button("Copy", false).opacity(if layers.len() < MAX_LAYERS { 1. } else { 0.4 })
+                            .on_click(cx.listener(move |board, _, _, cx| {
+                                if board.session.drawing.layers.len() < MAX_LAYERS {
+                                    let copy = random_id();
+                                    board.action(Command::ChangeLayer(id, LayerChange::Duplicate(copy)), cx);
+                                    board.active = copy;
+                                }
+                            })))
+                        .child(button("Merge", false).opacity(if can_merge { 1. } else { 0.4 })
+                            .on_click(cx.listener(move |board, _, _, cx| {
+                                if !can_merge { return; }
+                                let Some(below) = below else { return };
+                                if web_sys::window().unwrap().confirm_with_message(
+                                    "Merge with the layer below? Undo history for both layers will be cleared."
+                                ).unwrap_or(false) {
+                                    board.action(Command::ChangeLayer(id, LayerChange::MergeDown(below)), cx);
+                                    board.active = below;
+                                }
+                            }))));
+            }
+        }
+        panel.child(rows)
+    }
+}

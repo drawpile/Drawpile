@@ -1,0 +1,120 @@
+# Drawpile Web ベンチマーク
+
+ビルド済みの Drawpile Web をローカルで配信し、起動時間、転送量、筆圧ストロークの表示遅延、メモリを記録します。Node.js 20 以上と Chrome が必要です。Edge を使う場合は `--channel msedge` を指定します。
+
+## 実行
+
+リポジトリのルートから実行します。ハードウェア、ブラウザ、表示モード、ネットワーク設定を揃えて比較してください。
+
+```powershell
+cd test/web-benchmark
+npm ci
+npm run benchmark -- --build ../../buildemrelease/bin
+```
+
+`--build` はビルド済みの Web アプリのディレクトリです。パスは `test/web-benchmark` からの相対パスか絶対パスで指定します。別の環境で作った Web ビルドをディレクトリごとコピーしても実行できます。
+
+### Rust / GPUI 版
+
+リポジトリのルートから実行します。Rust 1.100.1、wasm-pack 0.14.0、Node.js 20 以上を使います。GPUI 0.3.0 の単一スレッド版を WebGL2 対応ブラウザで動かします。
+
+```powershell
+rustup toolchain install 1.100.1 --profile minimal --target wasm32-unknown-unknown
+node src/web/build.mjs
+cd test/web-benchmark
+npm ci
+npm run benchmark -- --build ../../src/web/dist
+```
+
+Rust 版は 2048 × 2048 のキャンバス、筆圧ブラシ、消しゴム、レイヤー、取り消し・やり直し、PNG 保存を実装した試作です。既存の Sketch のサイズ曲線、硬さ、間隔を参考に、64 × 64 のタイルを更新します。通常のベンチマークは単独描画モードを使います。共同描画の実行手順は [Rust Web 版の README](../../src/web/README.md) にあります。
+
+### 比較
+
+両方の結果ディレクトリを指定します。ブラウザ、回線設定、表示領域、試行数を照合し、中央値、p95、変化率を出力します。
+
+```powershell
+node compare.mjs results/BASELINE results/RUST
+```
+
+描画量の目安として、線の中央部分の赤成分から黒の被覆量を計算します。各列で中心線の上下4 pxを合計し、真っ黒な画素の数に換算した平均値です。色、線の太さ、透明度の差を含みます。
+
+Web ビルドがない場合は、Linux 上でこのリポジトリの [Emscripten ビルドスクリプト](../../pkg/emscripten/build.bash) を使います。Emscripten 3.1.50 を有効にし、Qt のビルドに必要な開発環境、CMake、Ninja、Python、Node.js、npm を用意します。リポジトリのルートで次を実行します。
+
+```bash
+bash pkg/emscripten/build.bash hostsetup
+bash pkg/emscripten/build.bash emsetup
+bash pkg/emscripten/build.bash configure
+cmake --build buildemrelease
+```
+
+初回の `hostsetup` と `emsetup` は Qt 6.7.2 などの依存関係を構築します。同じ環境で再ビルドするときは `cmake --build buildemrelease` を実行します。
+
+## 共同描画の遅延と通信量
+
+リポジトリのルートから実行します。Rust版のWebアプリとサーバーをビルドし、テスト専用の部屋でChromeの2セッションを使います。
+
+```powershell
+node src/web/build.mjs
+cd src/web
+cargo +1.100.1 build --locked --release --bin server
+cd ../../test/web-benchmark
+npm ci
+$env:DRAWPILE_SERVER="target/release/server.exe"
+npm run realtime
+```
+
+描画側から筆圧ストロークを20本送り、受信側で最初の点を含むWebSocketメッセージを受けた時刻（`arrivalMs`）と、その線を検出できた最初のCDPフレームの時刻（`visibleMs`）を、それぞれ描画側の pointerdown から計測します。表示時刻はブラウザのフレーム取得頻度に左右されます。最後に両画面の描画結果を照合します。
+
+`txBytes` と `rxBytes` はそれぞれ描画側の送信と受信側の受信のペイロード合計です。接続開始時の同期、WebSocketヘッダー、TCPなどの通信量は含みません。結果は `results/rooms-*/realtime.json` に保存します。計測は同一PCのループバック接続で、外部ネットワークの遅延は含みません。
+
+## 多人数の共同編集
+
+上記の共同描画と同じビルドを使い、Node.js 24 以上で `test/web-benchmark` から実行します。テスト専用のサーバーはループバック上の空きポートで起動し、終了時に停止します。
+
+```powershell
+npm run load
+npm run load -- 32 64 128
+$env:DRAWPILE_LOAD_CYCLES="3"
+npm run load -- 128
+```
+
+既定では8、32、64、128人の描画を順に模擬します。各参加者は自分のレイヤーを作成し、100 msごとに筆圧付きの6点を送り、500 msごとにストロークを終えます。別の接続から自分のレイヤーに対して塗りつぶし、1024×1024の回転複製、取り消し・やり直し、透明度変更、レイヤー複製・結合、表示切り替え、範囲削除などを実行します。1サイクルは約6秒です。履歴の上限32,768バッチを超える設定は実行できません。
+
+筆跡の取り消しも測定する場合は `$env:DRAWPILE_LOAD_UNDO="1"` を設定します。描画者の1人が3秒ごとに直前の筆跡を取り消し、100 ms後にやり直します。その間も他の描画者は描画を続けます。
+
+描画と編集の送信はNode.jsのWebSocketで行い、Chromeでリアルタイム描画を1画面観測します。全接続の受信順序と内容を照合し、操作完了後に別のChrome画面で履歴を再生します。描画中の画面と再生後の画面の画素差を確認し、PNG書き出しのSHA-256が一致することを検証します。
+
+結果は `results/load-*/report.json` に保存します。主な項目は以下のとおりです。
+
+- `ackMs` は送信から同じ接続に操作が返るまでの時間です。保存・配信に加えて、負荷を生成するNode.js側の処理時間も含みます。
+- `server.cores` はCPU使用時間を経過時間で割った値です。1.0は論理コア1個を使い切る負荷です。Windowsの `rssBytes` は計測終了時のワーキングセットです。
+- `browser.frameGapMs` は観測画面の requestAnimationFrame の間隔です。線ごとの表示遅延は共同描画の遅延テストで測ります。 `lateJoinMs` はページ読み込みから履歴同期と描画までの時間です。
+- `browser.editMs` は操作の種類ごとに、その操作を含む WebSocket フレームの受信処理時間を集計します。同じフレームの他の操作も含み、画面への描画時間は `frameGapMs` に反映されます。
+- `browser.restoredEditMs` は、筆跡の取り消しを有効にした場合に、キャッシュから再参加したブラウザで復元済みの筆跡を取り消してやり直す際の受信処理時間です。各操作後の PNG をリアルタイム描画側と照合します。
+- `browser.wasmBytes` はWASMの線形メモリのサイズです。ブラウザ全体のメモリ使用量とは異なります。
+- `browser.checkpoint` がある場合、途中参加したブラウザがスナップショットを受け取りました。`offset` は復元したバッチ数、`parts` はメタデータとレイヤーの受信フレーム数、`bytes` はスナップショットの合計転送量です。途中参加の計測は未更新の描画ブロックがなくなるまで待ちます。`browser.lateJoinWasmBytes` はその時点の WASM 線形メモリの容量です。
+- `browser.lateJoinBytes` は初回参加時のWebSocketペイロード合計です。スナップショットを受信した場合は線を1本追加し、同じブラウザで再参加してPNGが一致することを確認します。`browser.warm.bytes` はこの再参加の受信量です。HTTPのリソースや通信ヘッダーは含みません。
+- `server.joinedRssBytes` と `server.joinedPeakBytes` は、初回参加を終えた時点のサーバーのワーキングセットと、それまでの最大値です。
+- `browser.checkpoint.decodeMs` は各パートの受信コールバックで復元にかかった時間の合計です。`browser.zoom16Ms` は16回のホイール入力で最大倍率に拡大し、表示範囲の描画を終えるまでの時間です。その後、パンで画面が変化することと、Fit で元の描画が復元されることを確認します。
+
+## 計測条件
+
+- 既定はヘッドレス Chrome で5回。各回で新しいブラウザを起動し、HTTP キャッシュを無効にします。CDP の回線設定は上下 6 MiB/s、遅延 40 ms です。ループバックの速度で測る場合は `--network local` を指定します。
+- 配信は一時的なループバック専用 HTTP サーバーで行います。COOP と COEP を設定し、WASM と JavaScript などは gzip で配信します。素材の `assets.bundle` はビルド時の形式で配信します。
+- 更新確認を無効にし、Qt の起動引数に `--blank 2048x2048xFFFFFF` を指定します。表示領域は 1280 × 800、DPR は 1、言語は英語です。既定の Sketch ブラシを使います。
+- `--runs 1` で動作確認、`--startup-only` で起動だけの測定、`--headed` でブラウザを表示して実行できます。
+
+## 結果の読み方
+
+`results/<実行日時>/report.json` にビルドのコミット表記、各ファイルの SHA-256、ブラウザバージョン、各回の測定値、中央値と p95 を保存します。p95 は昇順の 95% 番目を切り上げた順位の値です。5回の起動測定では最大値になります。各回の描画前後の PNG でキャンバスとブラシを確認できます。
+
+| 指標 | 測定方法 |
+| --- | --- |
+| `canvasMs` | Start ボタンのクリックから最初の可視 canvas を検出したアニメーションフレームまで。Qt は Shadow DOM 内、Rust は GPUI が最初の描画処理を行った後に検出します。ページ読み込みと更新確認は対象外です。 |
+| `transferBytes` | Qt 版は `init.js`、`drawpile.js`、`drawpile.wasm`、`assets.bundle`、Rust 版は `drawpile.js` と `drawpile_bg.wasm` の Resource Timing の transferSize 合計。HTTP ヘッダーを含みます。 |
+| `strokeMs` | 各回20本の筆圧ストロークを描き、全試行のサンプルを集計します。ペンの pointerdown から線を検出した最初の CDP フレームまでの時間です。 |
+| `startupMemory` / `finalMemory` | 描画前後の WASM 線形メモリの容量とページの JS ヒープ使用量。GPU、ワーカーの JS ヒープ、ブラウザ全体の常駐メモリは対象外です。 |
+
+各ストロークは画面上の x=370 から x=754 まで、12 px ごとに32点を送ります。送信間隔の目安は 8 ms です。実際の入力時間とイベント数は `durationMs` と `inputEvents` に記録します。線の検出は始点から 8〜79 px、中心線の上下 2 px 以内で、白からの赤成分の減少量を合計して 440 以上になった時点です。縮小表示で線が複数行に分かれる場合も検出できます。新しいレイアウトに合わせて始点を変更しました。比較時は両版を同じ条件で再計測してください。
+
+フレーム取得と PNG のデコードは描画負荷に影響します。遅延の値は同じ計測方式での比較に使ってください。画面に光が出るまでの時間や物理ペンの遅延は含みません。線の検出に失敗した場合は、失敗時の PNG を確認してください。

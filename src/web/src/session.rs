@@ -1,0 +1,446 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+use crate::document::{Document, LayerChange};
+use crate::drawing::{Brush, SIDE, Sample, TileId};
+use crate::raster::{Raster, Rect};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeSet, VecDeque};
+
+pub const MAX_COMMANDS: usize = 64;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum Command {
+    Point(Brush, Sample),
+    LayerPoint(u64, Brush, Sample),
+    AddLayer(u64),
+    Rename(u64, String),
+    ChangeLayer(u64, LayerChange),
+    Raster(u64, Raster),
+    Copy(u64, Rect),
+    Paste(u64, Rect),
+    Undo,
+    Redo,
+    End,
+    Clear,
+}
+
+impl Command {
+    pub fn valid(&self) -> bool {
+        match self {
+            Self::Rename(_, name) => {
+                !name.trim().is_empty()
+                    && name.chars().count() <= 48
+                    && !name.chars().any(char::is_control)
+            }
+            Self::Point(brush, point) | Self::LayerPoint(_, brush, point) => {
+                (1.0..=128.0).contains(&brush.diameter)
+                    && (0.0..=1.0).contains(&point.pressure)
+                    && (-1.0..=SIDE as f32 + 1.0).contains(&point.x)
+                    && (-1.0..=SIDE as f32 + 1.0).contains(&point.y)
+            }
+            Self::ChangeLayer(_, LayerChange::Opacity(value)) => *value <= 100,
+            Self::AddLayer(id) => *id != 0,
+            Self::Raster(_, op) => op.valid(),
+            Self::Copy(_, rect) | Self::Paste(_, rect) => rect.valid(),
+            _ => true,
+        }
+    }
+
+    pub fn apply(&self, drawing: &mut Document, client: u64, dirty: &mut BTreeSet<TileId>) {
+        match *self {
+            Self::Rename(id, ref name) => drawing.rename(id, name),
+            Self::Point(brush, point) => drawing.point(client, 0, brush, point, dirty),
+            Self::LayerPoint(id, brush, point) => drawing.point(client, id, brush, point, dirty),
+            Self::AddLayer(id) => drawing.add_owned(id, client),
+            Self::ChangeLayer(id, change) => {
+                let count = drawing.layers.len();
+                drawing.change_layer(id, change, dirty);
+                // The base layer's owner is supplied by the room handshake.
+                // A new duplicate always belongs to the client who created it.
+                if let LayerChange::Duplicate(new) = change
+                    && drawing.layers.len() > count
+                    && let Some(layer) = drawing.layers.iter_mut().find(|layer| layer.id == new)
+                {
+                    layer.owner = client;
+                }
+            }
+            Self::Raster(id, op) => drawing.raster(client, id, op, dirty),
+            Self::Copy(id, rect) => drawing.copy(client, id, rect),
+            Self::Paste(id, rect) => drawing.paste(client, id, rect, dirty),
+            Self::Undo => drawing.undo(client, false, dirty),
+            Self::Redo => drawing.undo(client, true, dirty),
+            Self::End => drawing.end(client),
+            Self::Clear => {
+                dirty.extend(drawing.tile_ids());
+                *drawing = Document::default();
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Batch {
+    pub client: u64,
+    pub id: u64,
+    pub commands: Vec<Command>,
+}
+
+impl Batch {
+    pub fn valid(&self) -> bool {
+        self.client != 0
+            && self.id != 0
+            && !self.commands.is_empty()
+            && self.commands.len() <= MAX_COMMANDS
+            && self.commands.iter().all(Command::valid)
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Sync {
+    pub epoch: u64,
+    pub offset: usize,
+    pub batches: Vec<Batch>,
+    pub ready: bool,
+}
+
+// Tile buffers are shared until a write. Server echoes acknowledge local edits
+// without repainting them, while remote edits rebase the pending operations.
+#[derive(Default)]
+pub struct Replica {
+    pub drawing: Document,
+    confirmed: Option<Document>,
+    pub epoch: u64,
+    pub offset: usize,
+    client: u64,
+    next_id: u64,
+    pending: VecDeque<Batch>,
+    archive: Option<crate::checkpoint::Archive>,
+    history: Vec<(u64, Command)>,
+    sent: usize,
+}
+
+impl Replica {
+    pub fn identify(&mut self, client: u64, last_id: u64) {
+        self.client = client;
+        self.next_id = self.next_id.max(last_id);
+    }
+
+    pub fn client(&self) -> u64 {
+        self.client
+    }
+
+    pub(crate) fn install_checkpoint(
+        &mut self,
+        epoch: u64,
+        offset: usize,
+        drawing: Document,
+        archive: crate::checkpoint::Archive,
+        dirty: &mut BTreeSet<TileId>,
+    ) {
+        dirty.extend(self.drawing.tile_ids());
+        dirty.extend(drawing.tile_ids());
+        self.epoch = epoch;
+        self.offset = offset;
+        self.archive = Some(archive);
+        self.history.clear();
+        self.drawing = drawing;
+        if !self.pending.is_empty() {
+            self.confirmed = Some(self.drawing.clone());
+            for batch in &self.pending {
+                for command in &batch.commands {
+                    command.apply(&mut self.drawing, batch.client, dirty);
+                }
+            }
+        }
+    }
+
+    pub fn new(client: u64) -> Self {
+        Self {
+            client,
+            ..Self::default()
+        }
+    }
+
+    pub fn enqueue(&mut self, command: Command, dirty: &mut BTreeSet<TileId>) {
+        if self.client != 0 && self.pending.is_empty() {
+            self.confirmed = Some(self.drawing.clone());
+        }
+        command.apply(&mut self.drawing, self.client, dirty);
+        if self.client == 0 {
+            self.history.push((0, command));
+            return;
+        }
+        if self.sent == self.pending.len()
+            || self.pending.back().unwrap().commands.len() == MAX_COMMANDS
+        {
+            self.next_id += 1;
+            self.pending.push_back(Batch {
+                client: self.client,
+                id: self.next_id,
+                commands: Vec::new(),
+            });
+        }
+        self.pending.back_mut().unwrap().commands.push(command);
+    }
+
+    pub fn reconnect(&mut self) {
+        self.sent = 0;
+    }
+
+    pub fn project(&self) -> serde_json::Result<Vec<u8>> {
+        serde_json::to_vec(&(1u32, ProjectCommands(self)))
+    }
+
+    pub fn from_project(bytes: &[u8]) -> Option<Self> {
+        let (version, commands): (u32, Vec<(u64, Command)>) = serde_json::from_slice(bytes).ok()?;
+        if version != 1
+            || commands.len() > 2_097_152
+            || !commands.iter().all(|(_, command)| command.valid())
+        {
+            return None;
+        }
+        let mut drawing = Document::default();
+        let mut dirty = BTreeSet::new();
+        for (client, command) in &commands {
+            command.apply(&mut drawing, *client, &mut dirty);
+        }
+        Some(Self {
+            drawing,
+            history: commands,
+            ..Self::default()
+        })
+    }
+
+    pub fn can_edit(&self, redo: bool) -> bool {
+        self.drawing.can_edit(self.client, redo)
+    }
+
+    pub fn clipboard_rect(&self) -> Option<Rect> {
+        self.drawing.clipboard_rect(self.client)
+    }
+
+    pub fn has_unsent(&self) -> bool {
+        self.sent < self.pending.len()
+    }
+
+    pub fn pending_count(&self) -> usize {
+        self.pending.len()
+    }
+
+    pub fn flush(&mut self, mut send: impl FnMut(&Batch) -> bool) {
+        while let Some(batch) = self.pending.get(self.sent) {
+            if !send(batch) {
+                break;
+            }
+            self.sent += 1;
+        }
+    }
+
+    // None means the cursor diverged. An acknowledgement alone needs no repaint.
+    pub fn receive(&mut self, sync: Sync, dirty: &mut BTreeSet<TileId>) -> Option<bool> {
+        let reset = self.epoch != sync.epoch;
+        if sync.offset != if reset { 0 } else { self.offset } {
+            return None;
+        }
+        if reset {
+            self.epoch = sync.epoch;
+            self.offset = 0;
+            dirty.extend(self.drawing.tile_ids());
+            self.drawing = Document::default();
+            self.confirmed = (!self.pending.is_empty()).then(Document::default);
+            self.history.clear();
+            self.archive = None;
+        }
+        let mut rebase = reset;
+        let mut confirmed_tiles = BTreeSet::new();
+        for batch in sync.batches {
+            self.offset += 1;
+            if batch.client == self.client
+                && self
+                    .pending
+                    .front()
+                    .is_some_and(|pending| pending.id == batch.id)
+            {
+                self.pending.pop_front();
+                self.sent = self.sent.saturating_sub(1);
+            } else {
+                rebase = true;
+            }
+            // Once all pending commands are acknowledged, the optimistic drawing
+            // already has their pixels. Drop the snapshot instead of rendering twice.
+            if self.pending.is_empty() && !rebase {
+                self.confirmed = None;
+                self.history
+                    .extend(batch.commands.into_iter().map(|cmd| (batch.client, cmd)));
+                continue;
+            }
+            let (target, changed) = match self.confirmed.as_mut() {
+                Some(confirmed) => (confirmed, &mut confirmed_tiles),
+                None => (&mut self.drawing, &mut *dirty),
+            };
+            for command in batch.commands {
+                command.apply(target, batch.client, changed);
+                self.history.push((batch.client, command));
+            }
+        }
+        if rebase && let Some(confirmed) = &self.confirmed {
+            dirty.extend(confirmed_tiles);
+            self.drawing = confirmed.clone();
+            for batch in &self.pending {
+                for command in &batch.commands {
+                    command.apply(&mut self.drawing, batch.client, dirty);
+                }
+            }
+        }
+        if self.pending.is_empty() {
+            self.confirmed = None;
+        }
+        Some(rebase)
+    }
+}
+
+struct ProjectCommands<'a>(&'a Replica);
+
+impl Serialize for ProjectCommands<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeSeq;
+        let mut seq = serializer.serialize_seq(None)?;
+        if let Some(archive) = &self.0.archive {
+            archive.write(&mut seq)?;
+        }
+        for command in &self.0.history {
+            seq.serialize_element(command)?;
+        }
+        for batch in &self.0.pending {
+            for command in &batch.commands {
+                seq.serialize_element(&(batch.client, command))?;
+            }
+        }
+        seq.end()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn point(x: f32) -> Command {
+        Command::Point(
+            Brush::default(),
+            Sample {
+                x,
+                y: 20.,
+                pressure: 0.8,
+            },
+        )
+    }
+
+    fn sync(offset: usize, batches: Vec<Batch>) -> Sync {
+        Sync {
+            epoch: 1,
+            offset,
+            batches,
+            ready: true,
+        }
+    }
+
+    #[test]
+    fn reconnect_lost_ack_does_not_apply_a_stroke_twice() {
+        let mut local = Replica::new(1);
+        let mut dirty = BTreeSet::new();
+        local.enqueue(point(10.), &mut dirty);
+        local.enqueue(Command::End, &mut dirty);
+        let expected = local.drawing.composite((0, 0));
+        let mut sent = Vec::new();
+        local.flush(|batch| {
+            sent.push(batch.clone());
+            true
+        });
+        assert_eq!(sent.len(), 1);
+        local.reconnect();
+        assert_eq!(local.receive(sync(0, sent), &mut dirty), Some(true));
+        assert_eq!(local.pending_count(), 0);
+        assert_eq!(local.drawing.composite((0, 0)), expected);
+        assert!(local.confirmed.is_none());
+    }
+
+    #[test]
+    fn acknowledgements_do_not_dirty_tiles_and_mixed_frames_rebase_once() {
+        let mut local = Replica::new(1);
+        let mut dirty = BTreeSet::new();
+        assert_eq!(local.receive(sync(0, vec![]), &mut dirty), Some(true));
+        let mut sent = Vec::new();
+        for x in [10., 30., 50.] {
+            local.enqueue(point(x), &mut dirty);
+            local.flush(|batch| {
+                sent.push(batch.clone());
+                true
+            });
+        }
+        dirty.clear();
+        assert_eq!(
+            local.receive(sync(0, vec![sent[0].clone()]), &mut dirty),
+            Some(false)
+        );
+        assert!(dirty.is_empty());
+        let remote = Batch {
+            client: 2,
+            id: 1,
+            commands: vec![Command::Clear],
+        };
+        let mixed = vec![sent[1].clone(), remote];
+        assert_eq!(
+            local.receive(sync(1, mixed.clone()), &mut dirty),
+            Some(true)
+        );
+        assert_eq!(local.pending_count(), 1);
+        assert_eq!(
+            local.receive(sync(3, vec![sent[2].clone()]), &mut dirty),
+            Some(false)
+        );
+        let mut late = Replica::new(3);
+        let history = vec![
+            sent[0].clone(),
+            mixed[0].clone(),
+            mixed[1].clone(),
+            sent[2].clone(),
+        ];
+        assert_eq!(late.receive(sync(0, history), &mut dirty), Some(true));
+        assert_eq!(
+            local.drawing.composite((0, 0)),
+            late.drawing.composite((0, 0))
+        );
+    }
+
+    #[test]
+    fn pending_stroke_survives_remote_clear_and_rebases_in_server_order() {
+        let mut local = Replica::new(1);
+        let mut dirty = BTreeSet::new();
+        local.enqueue(point(10.), &mut dirty);
+        local.enqueue(Command::End, &mut dirty);
+        let mut history = vec![Batch {
+            client: 2,
+            id: 1,
+            commands: vec![Command::Clear],
+        }];
+        assert_eq!(
+            local.receive(sync(0, history.clone()), &mut dirty),
+            Some(true)
+        );
+        assert!(local.drawing.composite((0, 0)).is_some());
+        assert_eq!(local.pending_count(), 1);
+        let pending = local.pending.front().unwrap().clone();
+        history.push(pending.clone());
+        assert_eq!(
+            local.receive(sync(1, vec![pending]), &mut dirty),
+            Some(false)
+        );
+        let mut late = Replica::new(3);
+        assert_eq!(late.receive(sync(0, history), &mut dirty), Some(true));
+        assert_eq!(
+            local.drawing.composite((0, 0)),
+            late.drawing.composite((0, 0))
+        );
+        assert_eq!(local.receive(sync(1, Vec::new()), &mut dirty), None);
+        assert_eq!(local.offset, 2);
+    }
+}

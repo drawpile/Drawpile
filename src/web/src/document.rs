@@ -1,0 +1,1107 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+use crate::drawing::{Brush, Drawing, Pen, SIDE, Sample, TILE, TILE_BYTES, Tile, TileId};
+use crate::raster::{Raster, Rect};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
+
+pub const MAX_LAYERS: usize = 255;
+
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct Layer {
+    pub id: u64,
+    pub owner: u64,
+    pub visible: bool,
+    pub opacity: u8,
+    pub name: String,
+    pub locked: bool,
+    pub blend: Blend,
+    base: Drawing,
+    pub(crate) drawing: Drawing,
+    #[serde(with = "history_codec")]
+    history: MarkLog,
+    #[serde(skip)]
+    boundary: Option<Arc<Boundary>>,
+}
+
+// Keep only the last raster edit per layer. Arc-backed tiles make both
+// snapshots cheap to capture, even when another user is mid-stroke.
+struct Boundary {
+    stroke: u64,
+    next: usize,
+    before: Drawing,
+    after: Drawing,
+}
+
+// Rebase and snapshot creation share completed pages. Only the partially
+// filled tail needs copying when another replica appends to this layer.
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+struct MarkLog {
+    pages: Vec<Arc<Vec<Mark>>>,
+}
+
+// Large point histories repeat brush settings, client IDs and stroke numbers.
+// Paste records already contain packed image tiles, so leave those logs intact.
+mod history_codec {
+    use super::{MarkKind, MarkLog};
+    use bincode::Options;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error, ser::Error as _};
+    use serde_bytes::Bytes;
+
+    const MAX_SIZE: usize = 64 * 1024 * 1024;
+
+    #[derive(Serialize)]
+    enum Encoded<'a> {
+        Raw(&'a MarkLog),
+        Packed(&'a Bytes),
+    }
+
+    #[derive(Deserialize)]
+    enum Decoded<'a> {
+        Raw(MarkLog),
+        Packed(#[serde(borrow)] &'a Bytes),
+    }
+
+    pub fn serialize<S: Serializer>(history: &MarkLog, serializer: S) -> Result<S::Ok, S::Error> {
+        if history.pages.len() < 2
+            || history
+                .iter()
+                .any(|mark| matches!(mark.kind, MarkKind::Paste(..)))
+        {
+            return Encoded::Raw(history).serialize(serializer);
+        }
+        let raw = bincode::DefaultOptions::new()
+            .serialize(history)
+            .map_err(S::Error::custom)?;
+        if raw.len() > MAX_SIZE {
+            return Encoded::Raw(history).serialize(serializer);
+        }
+        let packed = lz4_flex::block::compress_prepend_size(&raw);
+        if packed.len() >= raw.len() {
+            return Encoded::Raw(history).serialize(serializer);
+        }
+        Encoded::Packed(Bytes::new(&packed)).serialize(serializer)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<MarkLog, D::Error> {
+        let bytes = match Decoded::deserialize(deserializer)? {
+            Decoded::Raw(history) => return Ok(history),
+            Decoded::Packed(bytes) => bytes,
+        };
+        let (size, _) = lz4_flex::block::uncompressed_size(bytes).map_err(D::Error::custom)?;
+        if size > MAX_SIZE {
+            return Err(D::Error::custom("history too large"));
+        }
+        let raw = lz4_flex::block::decompress_size_prepended(bytes).map_err(D::Error::custom)?;
+        bincode::DefaultOptions::new()
+            .with_limit(MAX_SIZE as u64)
+            .deserialize(&raw)
+            .map_err(D::Error::custom)
+    }
+}
+
+impl MarkLog {
+    const PAGE_SIZE: usize = 256;
+
+    fn push(&mut self, mark: Mark) {
+        if self
+            .pages
+            .last()
+            .is_none_or(|page| page.len() == Self::PAGE_SIZE)
+        {
+            self.pages
+                .push(Arc::new(Vec::with_capacity(Self::PAGE_SIZE)));
+        }
+        Arc::make_mut(self.pages.last_mut().unwrap()).push(mark);
+    }
+
+    fn iter(&self) -> impl DoubleEndedIterator<Item = &Mark> {
+        self.from(0)
+    }
+
+    fn from(&self, start: usize) -> impl DoubleEndedIterator<Item = &Mark> {
+        self.pages
+            .iter()
+            .skip(start / Self::PAGE_SIZE)
+            .enumerate()
+            .flat_map(move |(i, page)| {
+                let skip = if i == 0 { start % Self::PAGE_SIZE } else { 0 };
+                page.iter().skip(skip)
+            })
+    }
+}
+
+impl Layer {
+    fn replay(&mut self, stroke: u64, hidden: &BTreeSet<u64>, dirty: &mut BTreeSet<TileId>) {
+        if self.boundary.as_ref().is_some_and(|b| stroke < b.stroke) {
+            self.boundary = None;
+        }
+        let (base, start) = match &self.boundary {
+            Some(b) if hidden.contains(&b.stroke) => (&b.before, b.next),
+            Some(b) => (&b.after, b.next),
+            None => (&self.base, 0),
+        };
+        let marks = || self.history.from(start);
+        if self.boundary.as_ref().is_some_and(|b| b.stroke == stroke) {
+            // Switching between the cached raster inputs and outputs only
+            // requires replaying the subsequent strokes.
+            let mut drawing = base.clone();
+            let mut changed = BTreeSet::new();
+            for mark in marks().filter(|mark| !hidden.contains(&mark.stroke)) {
+                mark.apply(&mut drawing, &mut changed);
+            }
+            for (&id, old) in &self.drawing.tiles {
+                if drawing
+                    .tiles
+                    .get(&id)
+                    .is_none_or(|tile| !Arc::ptr_eq(old, tile))
+                {
+                    dirty.insert(id);
+                }
+            }
+            dirty.extend(
+                drawing
+                    .tiles
+                    .keys()
+                    .filter(|id| !self.drawing.tiles.contains_key(id))
+                    .copied(),
+            );
+            self.drawing = drawing;
+            return;
+        }
+
+        // Follow just the changed pixels forward through later transforms.
+        // A stroke may have points on both sides of a concurrent edit.
+        let mut affected = BTreeSet::new();
+        for mark in marks() {
+            if mark.stroke == stroke {
+                affected.extend(mark.tiles());
+            } else if !affected.is_empty() && !hidden.contains(&mark.stroke) {
+                match mark.kind {
+                    MarkKind::Raster(Raster::Transform {
+                        from, to, turns, ..
+                    }) => {
+                        extend_projection(&mut affected, from, to, turns, false);
+                    }
+                    MarkKind::Raster(Raster::Fill { .. }) => {
+                        // Flood connectivity can change far from the edited tile.
+                        affected.extend(canvas().tiles());
+                    }
+                    _ => {}
+                }
+            }
+        }
+        if affected.is_empty() {
+            return;
+        }
+
+        // Work backwards to find the source tiles of any transforms that
+        // write to the result. Only the affected set will be published.
+        let mut needed = affected.clone();
+        let mut replay = Vec::new();
+        let first_stroke = marks().next().map(|mark| mark.stroke);
+        for mark in marks().rev().filter(|mark| !hidden.contains(&mark.stroke)) {
+            if !mark.tiles().any(|id| needed.contains(&id)) {
+                continue;
+            }
+            match mark.kind {
+                MarkKind::Raster(Raster::Transform {
+                    from, to, turns, ..
+                }) => {
+                    extend_projection(&mut needed, to, from, turns, true);
+                }
+                MarkKind::Raster(Raster::Fill { .. })
+                    if !base.tiles.is_empty() || first_stroke != Some(mark.stroke) =>
+                {
+                    needed.extend(canvas().tiles());
+                }
+                _ => {}
+            }
+            replay.push(mark);
+        }
+        let mut scratch = Drawing::default();
+        for &id in &needed {
+            if let Some(tile) = base.tiles.get(&id) {
+                scratch.tiles.insert(id, tile.clone());
+            }
+        }
+        scratch.clip = Some(needed);
+        let mut changed = BTreeSet::new();
+        for mark in replay.into_iter().rev() {
+            if let MarkKind::Point(_, _, segment) = mark.kind {
+                scratch.restore_pen(mark.client, segment.pen);
+            }
+            mark.apply(&mut scratch, &mut changed);
+        }
+        for id in affected {
+            if let Some(tile) = scratch.tiles.remove(&id) {
+                self.drawing.tiles.insert(id, tile);
+            } else {
+                self.drawing.tiles.remove(&id);
+            }
+            dirty.insert(id);
+        }
+    }
+}
+
+fn canvas() -> Rect {
+    Rect {
+        x: 0,
+        y: 0,
+        w: SIDE,
+        h: SIDE,
+    }
+}
+
+fn extend_projection(tiles: &mut BTreeSet<TileId>, from: Rect, to: Rect, turns: u8, reverse: bool) {
+    let projected: Vec<_> = tiles
+        .iter()
+        .filter_map(|&id| from.project(id, to, turns, reverse))
+        .flat_map(Rect::tiles)
+        .collect();
+    tiles.extend(projected);
+}
+
+// A point's interpolation state is independent of the pixels it paints.
+// Remember it so replay can skip non-intersecting points without changing
+// brush spacing or connecting strokes from different users.
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
+struct Segment {
+    pen: Option<Pen>,
+    first: (u8, u8),
+    last: (u8, u8),
+}
+
+impl Segment {
+    fn record(&mut self, (x, y): TileId) {
+        // Tile coordinates are in 0..32 for the 2048px canvas.
+        let (x, y) = (x as u8, y as u8);
+        self.first.0 = self.first.0.min(x);
+        self.first.1 = self.first.1.min(y);
+        self.last.0 = self.last.0.max(x);
+        self.last.1 = self.last.1.max(y);
+    }
+
+    fn bounds(self) -> Option<Rect> {
+        if self.first.0 == u8::MAX {
+            return None;
+        }
+        Some(Rect {
+            x: self.first.0 as u32 * TILE,
+            y: self.first.1 as u32 * TILE,
+            w: (self.last.0 as u32 + 1 - self.first.0 as u32) * TILE,
+            h: (self.last.1 as u32 + 1 - self.first.1 as u32) * TILE,
+        })
+    }
+}
+
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+struct Mark {
+    client: u64,
+    stroke: u64,
+    kind: MarkKind,
+}
+
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+enum MarkKind {
+    Point(Brush, Sample, Segment),
+    End,
+    Raster(Raster),
+    Paste(Arc<Drawing>, Rect, Rect),
+}
+
+#[derive(Default, Clone, serde::Serialize, serde::Deserialize)]
+struct Edits {
+    clipboard: Option<(Arc<Drawing>, Rect)>,
+    current: Option<(u64, u64)>,
+    undo: Vec<(u64, u64)>,
+    redo: Vec<(u64, u64)>,
+}
+
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct Document {
+    // Checkpoints transmit each layer independently of the document metadata.
+    #[serde(skip)]
+    pub layers: Vec<Layer>,
+    edits: BTreeMap<u64, Edits>,
+    hidden_strokes: BTreeSet<u64>,
+    next_stroke: u64,
+    next_layer: usize,
+}
+
+impl Default for Document {
+    fn default() -> Self {
+        let mut document = Self {
+            layers: Vec::new(),
+            edits: BTreeMap::new(),
+            hidden_strokes: BTreeSet::new(),
+            next_stroke: 0,
+            next_layer: 1,
+        };
+        document.add(0);
+        document
+    }
+}
+
+impl Document {
+    pub(crate) fn pack_tiles(&mut self) {
+        let mut shared = std::collections::HashMap::new();
+        for layer in &mut self.layers {
+            // The server keeps only the packed snapshot between refreshes.
+            layer.boundary = None;
+            layer.base.pack(&mut shared);
+            layer.drawing.pack(&mut shared);
+            for page in &mut layer.history.pages {
+                if !page
+                    .iter()
+                    .any(|mark| matches!(mark.kind, MarkKind::Paste(..)))
+                {
+                    continue;
+                }
+                for mark in Arc::make_mut(page) {
+                    if let MarkKind::Paste(source, ..) = &mut mark.kind {
+                        Arc::make_mut(source).pack(&mut shared);
+                    }
+                }
+            }
+        }
+        for edit in self.edits.values_mut() {
+            if let Some((drawing, _)) = &mut edit.clipboard {
+                Arc::make_mut(drawing).pack(&mut shared);
+            }
+        }
+    }
+
+    pub fn has_active_strokes(&self) -> bool {
+        self.edits.values().any(|edits| edits.current.is_some())
+    }
+
+    pub fn add(&mut self, id: u64) {
+        self.add_owned(id, 0);
+    }
+
+    pub(crate) fn add_owned(&mut self, id: u64, owner: u64) {
+        if self.layers.len() >= MAX_LAYERS || self.layers.iter().any(|layer| layer.id == id) {
+            return;
+        }
+        self.layers.push(Layer {
+            id,
+            owner,
+            name: format!("Layer {}", self.next_layer),
+            opacity: 100,
+            visible: true,
+            locked: false,
+            blend: Blend::Normal,
+            base: Drawing::default(),
+            drawing: Drawing::default(),
+            history: MarkLog::default(),
+            boundary: None,
+        });
+        self.next_layer += 1;
+    }
+
+    pub fn layer(&self, id: u64) -> Option<&Layer> {
+        self.layers.iter().find(|layer| layer.id == id)
+    }
+
+    pub fn owned_by(&self, id: u64, client: u64, base_owner: u64) -> bool {
+        self.layer(id).is_some_and(|layer| {
+            client != 0 && client == if id == 0 { base_owner } else { layer.owner }
+        })
+    }
+
+    pub fn tile_ids(&self) -> impl Iterator<Item = TileId> + '_ {
+        self.layers
+            .iter()
+            .flat_map(|layer| layer.drawing.tiles.keys().copied())
+    }
+
+    pub fn rename(&mut self, id: u64, name: &str) {
+        if let Some(layer) = self.layers.iter_mut().find(|layer| layer.id == id) {
+            layer.name = name.to_owned();
+        }
+    }
+
+    fn forget_layer_history(&mut self, id: u64, history: &MarkLog) {
+        for mark in history.iter() {
+            self.hidden_strokes.remove(&mark.stroke);
+        }
+        for edits in self.edits.values_mut() {
+            edits.undo.retain(|(layer, _)| *layer != id);
+            edits.redo.retain(|(layer, _)| *layer != id);
+            if edits.current.is_some_and(|(layer, _)| layer == id) {
+                edits.current = None;
+            }
+        }
+    }
+
+    fn merge_down(&mut self, index: usize, below: u64, dirty: &mut BTreeSet<TileId>) {
+        if index == 0 || self.layers[index - 1].id != below {
+            return;
+        }
+        let pair = &self.layers[index - 1..=index];
+        if pair
+            .iter()
+            .any(|l| !l.visible || l.locked || l.blend != Blend::Normal)
+        {
+            return;
+        }
+        let mut merged = Drawing::default();
+        let mut shared = std::collections::HashMap::new();
+        let ids: BTreeSet<_> = pair
+            .iter()
+            .flat_map(|l| l.drawing.tiles.keys().copied())
+            .collect();
+        for id in ids {
+            // A fill may refer to one immutable tile at every coordinate.
+            // Blend identical pairs once and preserve sharing in the result.
+            let tiles = [
+                pair[0].drawing.tiles.get(&id),
+                pair[1].drawing.tiles.get(&id),
+            ];
+            let key = tiles.map(|tile| tile.map(Arc::as_ptr));
+            let result = shared.entry(key).or_insert_with(|| {
+                let mut pixels = vec![0; TILE_BYTES];
+                for (layer, tile) in pair.iter().zip(tiles) {
+                    if let Some(tile) = tile {
+                        blend_tile(&mut pixels, &tile.pixels(), layer.opacity, Blend::Normal);
+                    }
+                }
+                Arc::new(Tile::Pixels(pixels))
+            });
+            merged.tiles.insert(id, result.clone());
+            dirty.insert(id);
+        }
+        let upper = self.layers.remove(index);
+        self.forget_layer_history(upper.id, &upper.history);
+        let lower = &mut self.layers[index - 1];
+        let history = std::mem::take(&mut lower.history);
+        lower.base = merged.snapshot();
+        lower.drawing = merged;
+        lower.boundary = None;
+        lower.opacity = 100;
+        self.forget_layer_history(below, &history);
+    }
+
+    pub fn change_layer(&mut self, id: u64, change: LayerChange, dirty: &mut BTreeSet<TileId>) {
+        let Some(index) = self.layers.iter().position(|layer| layer.id == id) else {
+            return;
+        };
+        let can_remove = self.layers.len() > 1 && !self.layers[index].locked;
+        let layer = &mut self.layers[index];
+        if !matches!(change, LayerChange::Lock(_)) {
+            dirty.extend(layer.drawing.tiles.keys().copied());
+        }
+        match change {
+            LayerChange::Lock(locked) => layer.locked = locked,
+            LayerChange::Blend(blend) => layer.blend = blend,
+            LayerChange::Duplicate(new_id) => {
+                if new_id == 0 || self.layers.len() >= MAX_LAYERS || self.layer(new_id).is_some() {
+                    return;
+                }
+                let source = &self.layers[index];
+                let copy = Layer {
+                    id: new_id,
+                    owner: source.owner,
+                    name: format!("{} copy", source.name),
+                    visible: source.visible,
+                    opacity: source.opacity,
+                    blend: source.blend,
+                    locked: false,
+                    base: source.drawing.snapshot(),
+                    drawing: source.drawing.snapshot(),
+                    history: MarkLog::default(),
+                    boundary: None,
+                };
+                self.layers.insert(index + 1, copy);
+            }
+            LayerChange::MergeDown(below) => self.merge_down(index, below, dirty),
+            LayerChange::Visible(visible) => layer.visible = visible,
+            LayerChange::Opacity(opacity) => layer.opacity = opacity.min(100),
+            LayerChange::Move(up) => {
+                let next = if up {
+                    index + 1
+                } else {
+                    index.saturating_sub(1)
+                };
+                if next < self.layers.len() {
+                    self.layers.swap(index, next);
+                }
+            }
+            LayerChange::Remove if can_remove => {
+                let layer = self.layers.remove(index);
+                self.forget_layer_history(id, &layer.history);
+            }
+            LayerChange::Remove => {}
+        }
+    }
+
+    pub fn point(
+        &mut self,
+        client: u64,
+        id: u64,
+        brush: Brush,
+        sample: Sample,
+        dirty: &mut BTreeSet<TileId>,
+    ) {
+        if self
+            .edits
+            .get(&client)
+            .and_then(|edits| edits.current)
+            .is_some_and(|(layer, _)| layer != id)
+        {
+            self.end(client);
+        }
+        let Some(layer) = self.layers.iter_mut().find(|layer| layer.id == id) else {
+            return;
+        };
+        if layer.locked {
+            return;
+        }
+        let edits = self.edits.entry(client).or_default();
+        let (_, stroke) = *edits.current.get_or_insert_with(|| {
+            self.next_stroke += 1;
+            edits.redo.clear();
+            (id, self.next_stroke)
+        });
+        let mut segment = Segment {
+            pen: layer.drawing.pen(client),
+            first: (u8::MAX, u8::MAX),
+            last: (0, 0),
+        };
+        layer.drawing.draw(client, brush, sample, |tile| {
+            segment.record(tile);
+            dirty.insert(tile);
+        });
+        layer.history.push(Mark {
+            client,
+            stroke,
+            kind: MarkKind::Point(brush, sample, segment),
+        });
+    }
+
+    pub fn end(&mut self, client: u64) {
+        let Some(edits) = self.edits.get_mut(&client) else {
+            return;
+        };
+        let Some((id, stroke)) = edits.current.take() else {
+            return;
+        };
+        let Some(layer) = self.layers.iter_mut().find(|layer| layer.id == id) else {
+            return;
+        };
+        layer.history.push(Mark {
+            client,
+            stroke,
+            kind: MarkKind::End,
+        });
+        layer.drawing.end_stroke(client);
+        edits.undo.push((id, stroke));
+    }
+
+    pub fn can_edit(&self, client: u64, redo: bool) -> bool {
+        self.edits.get(&client).is_some_and(|edits| {
+            if redo {
+                !edits.redo.is_empty()
+            } else {
+                !edits.undo.is_empty()
+            }
+        })
+    }
+
+    pub fn raster(&mut self, client: u64, id: u64, op: Raster, dirty: &mut BTreeSet<TileId>) {
+        if !op.valid() {
+            return;
+        }
+        self.apply_edit(client, id, MarkKind::Raster(op), dirty);
+    }
+
+    pub fn copy(&mut self, client: u64, id: u64, rect: Rect) {
+        if !rect.valid() {
+            return;
+        }
+        let Some(layer) = self.layer(id) else { return };
+        let mut source = Drawing::default();
+        for (&(x, y), tile) in &layer.drawing.tiles {
+            if x * TILE < rect.x + rect.w
+                && (x + 1) * TILE > rect.x
+                && y * TILE < rect.y + rect.h
+                && (y + 1) * TILE > rect.y
+            {
+                source.tiles.insert((x, y), tile.clone());
+            }
+        }
+        self.edits.entry(client).or_default().clipboard = Some((Arc::new(source), rect));
+    }
+
+    pub fn clipboard_rect(&self, client: u64) -> Option<Rect> {
+        self.edits
+            .get(&client)?
+            .clipboard
+            .as_ref()
+            .map(|(_, rect)| *rect)
+    }
+
+    pub fn paste(&mut self, client: u64, id: u64, to: Rect, dirty: &mut BTreeSet<TileId>) {
+        if !to.valid() {
+            return;
+        }
+        let Some((source, from)) = self.edits.get(&client).and_then(|e| e.clipboard.clone()) else {
+            return;
+        };
+        self.apply_edit(client, id, MarkKind::Paste(source, from, to), dirty);
+    }
+
+    fn apply_edit(&mut self, client: u64, id: u64, kind: MarkKind, dirty: &mut BTreeSet<TileId>) {
+        self.end(client);
+        let Some(layer) = self.layers.iter_mut().find(|layer| layer.id == id) else {
+            return;
+        };
+        if layer.locked {
+            return;
+        }
+        self.next_stroke += 1;
+        let stroke = self.next_stroke;
+        let edits = self.edits.entry(client).or_default();
+        edits.redo.clear();
+        edits.undo.push((id, stroke));
+        let mark = Mark {
+            client,
+            stroke,
+            kind,
+        };
+        let before = layer.drawing.clone();
+        mark.apply(&mut layer.drawing, dirty);
+        layer.history.push(mark);
+        layer.boundary = Some(Arc::new(Boundary {
+            stroke,
+            next: layer.history.pages.iter().map(|page| page.len()).sum(),
+            before,
+            after: layer.drawing.clone(),
+        }));
+    }
+
+    pub fn color(&self, x: u32, y: u32) -> [u8; 3] {
+        let Some(tile) = self.composite((x / TILE, y / TILE)) else {
+            return [255; 3];
+        };
+        let offset = ((y % TILE * TILE + x % TILE) * 4) as usize;
+        tile[offset..offset + 3].try_into().unwrap()
+    }
+
+    pub fn undo(&mut self, client: u64, redo: bool, dirty: &mut BTreeSet<TileId>) {
+        self.end(client);
+        let Some(edits) = self.edits.get_mut(&client) else {
+            return;
+        };
+        let (from, to) = if redo {
+            (&mut edits.redo, &mut edits.undo)
+        } else {
+            (&mut edits.undo, &mut edits.redo)
+        };
+        let Some((id, stroke)) = from.pop() else {
+            return;
+        };
+        to.push((id, stroke));
+        if redo {
+            self.hidden_strokes.remove(&stroke);
+        } else {
+            self.hidden_strokes.insert(stroke);
+        }
+        let Some(layer) = self.layers.iter_mut().find(|layer| layer.id == id) else {
+            return;
+        };
+        layer.replay(stroke, &self.hidden_strokes, dirty);
+    }
+
+    pub fn composite(&self, id: TileId) -> Option<Vec<u8>> {
+        let mut output = None;
+        for layer in &self.layers {
+            if !layer.visible || layer.opacity == 0 {
+                continue;
+            }
+            let Some(tile) = layer.drawing.tiles.get(&id) else {
+                continue;
+            };
+            let pixels = output.get_or_insert_with(|| vec![255; TILE_BYTES]);
+            blend_tile(pixels, &tile.pixels(), layer.opacity, layer.blend);
+        }
+        output
+    }
+
+    pub fn png(&self) -> Result<Vec<u8>, png::EncodingError> {
+        let mut pixels = vec![255; (SIDE * SIDE * 4) as usize];
+        for (x, y) in self.tile_ids().collect::<BTreeSet<_>>() {
+            let Some(tile) = self.composite((x, y)) else {
+                continue;
+            };
+            for (row, bytes) in tile.chunks_exact((TILE * 4) as usize).enumerate() {
+                let index = ((y * TILE + row as u32) * SIDE + x * TILE) as usize * 4;
+                pixels[index..index + bytes.len()].copy_from_slice(bytes);
+            }
+        }
+        let mut data = Vec::new();
+        let mut encoder = png::Encoder::new(&mut data, SIDE, SIDE);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder.set_compression(png::Compression::Fast);
+        encoder.write_header()?.write_image_data(&pixels)?;
+        Ok(data)
+    }
+}
+
+impl Mark {
+    fn tiles(&self) -> impl Iterator<Item = TileId> {
+        let mut extra = None;
+        let rect = match self.kind {
+            MarkKind::Point(_, _, segment) => segment.bounds(),
+            MarkKind::End => None,
+            MarkKind::Raster(Raster::Fill { .. }) => Some(canvas()),
+            MarkKind::Raster(Raster::Delete(rect)) | MarkKind::Paste(_, _, rect) => Some(rect),
+            MarkKind::Raster(Raster::Transform { from, to, copy, .. }) => {
+                if !copy {
+                    extra = Some(from);
+                }
+                Some(to)
+            }
+            MarkKind::Raster(Raster::Shape {
+                start, end, brush, ..
+            }) => {
+                let rect = Rect::between(start, end);
+                let radius = (brush.diameter / 2.).ceil() as u32;
+                let x = rect.x.saturating_sub(radius);
+                let y = rect.y.saturating_sub(radius);
+                Some(Rect {
+                    x,
+                    y,
+                    w: (rect.x + rect.w + radius).min(SIDE) - x,
+                    h: (rect.y + rect.h + radius).min(SIDE) - y,
+                })
+            }
+        };
+        rect.into_iter().chain(extra).flat_map(Rect::tiles)
+    }
+
+    fn apply(&self, drawing: &mut Drawing, dirty: &mut BTreeSet<TileId>) {
+        match &self.kind {
+            MarkKind::Point(brush, sample, _) => {
+                drawing.draw(self.client, *brush, *sample, |tile| {
+                    dirty.insert(tile);
+                })
+            }
+            MarkKind::End => drawing.end_stroke(self.client),
+            MarkKind::Raster(op) => op.apply(self.client, drawing, dirty),
+            MarkKind::Paste(source, from, to) => drawing.blit(source, *from, *to, 0, dirty),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+pub enum Blend {
+    Normal,
+    Multiply,
+    Screen,
+}
+
+fn blend_tile(pixels: &mut [u8], source: &[u8], opacity: u8, blend: Blend) {
+    if opacity == 100 && blend == Blend::Normal {
+        // Personal layers are often sparse. Skip whole transparent runs
+        // before doing per-pixel blending across the layer stack.
+        for (dst, src) in pixels.chunks_exact_mut(64).zip(source.chunks_exact(64)) {
+            if src == [0; 64] {
+                continue;
+            }
+            for (dst, src) in dst.chunks_exact_mut(4).zip(src.chunks_exact(4)) {
+                if src[3] == 0 {
+                    continue;
+                }
+                if src[3] == 255 {
+                    dst.copy_from_slice(src);
+                    continue;
+                }
+                let inverse = 255 - src[3] as u16;
+                for (d, &s) in dst.iter_mut().zip(src) {
+                    *d = s + ((*d as u16 * inverse + 127) / 255) as u8;
+                }
+            }
+        }
+        return;
+    }
+    let opacity = opacity as u32;
+    for (dst, src) in pixels.chunks_exact_mut(4).zip(source.chunks_exact(4)) {
+        if src[3] == 0 {
+            continue;
+        }
+        let inverse = 25500 - src[3] as u32 * opacity;
+        for i in 0..4 {
+            let a = src[i] as u32;
+            let b = dst[i] as u32;
+            let mixed = match blend {
+                Blend::Multiply if i < 3 => a * b,
+                Blend::Screen if i < 3 => a * 255 + b * (src[3] as u32 - a),
+                _ => a * 255,
+            };
+            dst[i] = ((mixed * opacity + b * inverse + 12750) / 25500) as u8;
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
+pub enum LayerChange {
+    Lock(bool),
+    Duplicate(u64),
+    MergeDown(u64),
+    Blend(Blend),
+    Visible(bool),
+    Opacity(u8),
+    Move(bool),
+    Remove,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn dot(document: &mut Document, client: u64, layer: u64, color: [u8; 3]) {
+        let brush = Brush {
+            color,
+            ..Brush::default()
+        };
+        let sample = Sample {
+            x: 0.5,
+            y: 0.5,
+            pressure: 1.,
+        };
+        document.point(client, layer, brush, sample, &mut BTreeSet::new());
+        document.end(client);
+    }
+
+    #[test]
+    fn history_shares_completed_pages_when_appending_after_a_clone() {
+        let mut drawing = Document::default();
+        let mut dirty = BTreeSet::new();
+        for _ in 0..=MarkLog::PAGE_SIZE {
+            drawing.point(
+                1,
+                0,
+                Brush::default(),
+                Sample {
+                    x: 4.,
+                    y: 4.,
+                    pressure: 1.,
+                },
+                &mut dirty,
+            );
+        }
+        let snapshot = drawing.clone();
+        drawing.end(1);
+        let before = &snapshot.layers[0].history;
+        let after = &drawing.layers[0].history;
+        assert!(Arc::ptr_eq(&before.pages[0], &after.pages[0]));
+        assert_eq!(before.pages[1].len(), 1);
+        assert_eq!(after.pages[1].len(), 2);
+        drawing.undo(1, false, &mut dirty);
+        assert_eq!(drawing.color(4, 4), [255; 3]);
+        assert_ne!(snapshot.color(4, 4), [255; 3]);
+    }
+
+    #[test]
+    fn undo_keeps_other_users_strokes_in_original_order() {
+        let mut document = Document::default();
+        let mut dirty = BTreeSet::new();
+        dot(&mut document, 1, 0, [255, 0, 0]);
+        dot(&mut document, 2, 0, [0, 0, 255]);
+        document.undo(1, false, &mut dirty);
+        document.undo(1, true, &mut dirty);
+        assert_eq!(&document.composite((0, 0)).unwrap()[..4], &[0, 0, 255, 255]);
+        document.undo(2, false, &mut dirty);
+        assert_eq!(&document.composite((0, 0)).unwrap()[..4], &[255, 0, 0, 255]);
+        dot(&mut document, 2, 0, [0, 255, 0]);
+        assert!(!document.can_edit(2, true));
+    }
+
+    #[test]
+    fn undo_replays_crossing_strokes_without_repainting_distant_tiles() {
+        let mut doc = Document::default();
+        let mut dirty = BTreeSet::new();
+        let point = |x| Sample {
+            x,
+            y: 45.,
+            pressure: 0.7,
+        };
+        let brush = Brush {
+            diameter: 22.,
+            ..Brush::default()
+        };
+        doc.point(2, 0, brush, point(10.), &mut dirty);
+        doc.point(2, 0, brush, point(105.), &mut dirty);
+        doc.point(1, 0, brush, point(186.), &mut dirty);
+        doc.end(1);
+        doc.point(2, 0, brush, point(200.), &mut dirty);
+        doc.point(2, 0, brush, point(320.), &mut dirty);
+        let original = doc.layers[0].drawing.clone();
+        let mut expected = Drawing::default();
+        for x in [10., 105., 200., 320.] {
+            expected.draw(2, brush, point(x), |_| {});
+        }
+        dirty.clear();
+        doc.undo(1, false, &mut dirty);
+        assert_eq!(doc.layers[0].drawing.tiles, expected.tiles);
+        assert!(dirty.iter().all(|&(x, _)| x == 2));
+        doc.undo(1, true, &mut dirty);
+        assert_eq!(doc.layers[0].drawing.tiles, original.tiles);
+        doc.point(2, 0, brush, point(400.), &mut dirty);
+        let mut continued = original;
+        continued.draw(2, brush, point(400.), |_| {});
+        assert_eq!(doc.layers[0].drawing.tiles, continued.tiles);
+    }
+
+    #[test]
+    fn undo_before_a_transform_invalidates_its_cached_input() {
+        let mut doc = Document::default();
+        let mut dirty = BTreeSet::new();
+        dot(&mut doc, 1, 0, [255, 0, 0]);
+        doc.raster(
+            2,
+            0,
+            Raster::Transform {
+                from: Rect {
+                    x: 0,
+                    y: 0,
+                    w: 64,
+                    h: 64,
+                },
+                to: Rect {
+                    x: 64,
+                    y: 0,
+                    w: 64,
+                    h: 64,
+                },
+                turns: 0,
+                copy: true,
+            },
+            &mut dirty,
+        );
+        assert_eq!(doc.color(64, 0), [255, 0, 0]);
+        dot(&mut doc, 3, 0, [0, 0, 255]);
+        doc.point(
+            3,
+            0,
+            Brush::default(),
+            Sample {
+                x: 1024.,
+                y: 1024.,
+                pressure: 1.,
+            },
+            &mut dirty,
+        );
+        doc.end(3);
+        let distant = doc.layers[0].drawing.tiles[&(16, 16)].clone();
+        dirty.clear();
+        doc.undo(1, false, &mut dirty);
+        assert_eq!(dirty, BTreeSet::from([(0, 0), (1, 0)]));
+        assert!(Arc::ptr_eq(
+            &distant,
+            &doc.layers[0].drawing.tiles[&(16, 16)]
+        ));
+        assert_eq!(doc.color(64, 0), [255; 3]);
+        doc.undo(2, false, &mut dirty);
+        assert_eq!(doc.color(0, 0), [0, 0, 255]);
+        doc.undo(1, true, &mut dirty);
+        doc.undo(2, true, &mut dirty);
+        assert_eq!(doc.color(64, 0), [255, 0, 0]);
+    }
+
+    #[test]
+    fn duplicate_and_merge_preserve_transparent_pixels_and_future_undo() {
+        let mut doc = Document::default();
+        let mut dirty = BTreeSet::new();
+        doc.add(1);
+        dot(&mut doc, 1, 1, [120, 60, 40]);
+        doc.change_layer(1, LayerChange::Opacity(50), &mut dirty);
+        doc.change_layer(1, LayerChange::Duplicate(2), &mut dirty);
+        let before = doc.color(0, 0);
+        doc.change_layer(2, LayerChange::MergeDown(1), &mut dirty);
+        assert_eq!(doc.layers.len(), 2);
+        let merged = doc.color(0, 0);
+        // The merged layer stores premultiplied channels in eight bits.
+        assert!(merged.iter().zip(before).all(|(a, b)| a.abs_diff(b) <= 1));
+        assert_eq!(doc.color(20, 20), [255; 3]);
+        dot(&mut doc, 2, 1, [255, 0, 0]);
+        doc.undo(2, false, &mut dirty);
+        assert_eq!(doc.color(0, 0), merged);
+        doc.change_layer(1, LayerChange::Lock(true), &mut dirty);
+        dot(&mut doc, 2, 1, [255, 0, 0]);
+        doc.change_layer(1, LayerChange::Remove, &mut dirty);
+        assert_eq!(doc.layers.len(), 2);
+        assert_eq!(doc.color(0, 0), merged);
+    }
+
+    #[test]
+    fn blend_modes_use_the_visible_backdrop() {
+        let mut doc = Document::default();
+        let mut dirty = BTreeSet::new();
+        dot(&mut doc, 1, 0, [255, 0, 0]);
+        doc.add(1);
+        dot(&mut doc, 1, 1, [0, 0, 255]);
+        doc.change_layer(1, LayerChange::Blend(Blend::Multiply), &mut dirty);
+        assert_eq!(doc.color(0, 0), [0, 0, 0]);
+        doc.change_layer(1, LayerChange::Blend(Blend::Screen), &mut dirty);
+        assert_eq!(doc.color(0, 0), [255, 0, 255]);
+        doc.change_layer(1, LayerChange::MergeDown(0), &mut dirty);
+        assert_eq!(doc.layers.len(), 2);
+    }
+
+    #[test]
+    fn clipboard_keeps_original_pixels_after_cut_and_cross_layer_paste() {
+        let mut doc = Document::default();
+        let mut dirty = BTreeSet::new();
+        let rect = Rect {
+            x: 0,
+            y: 0,
+            w: 4,
+            h: 4,
+        };
+        dot(&mut doc, 1, 0, [255, 0, 0]);
+        doc.copy(1, 0, rect);
+        doc.raster(1, 0, Raster::Delete(rect), &mut dirty);
+        doc.add(2);
+        doc.paste(1, 2, rect.translate(64, 0), &mut dirty);
+        assert_eq!(doc.color(64, 0), [255, 0, 0]);
+        assert_eq!(doc.color(0, 0), [255; 3]);
+        doc.undo(1, false, &mut dirty);
+        assert_eq!(doc.color(64, 0), [255; 3]);
+        doc.undo(1, true, &mut dirty);
+        assert_eq!(doc.color(64, 0), [255, 0, 0]);
+    }
+
+    #[test]
+    fn opacity_visibility_order_and_png_match() {
+        let mut document = Document::default();
+        let mut dirty = BTreeSet::new();
+        dot(&mut document, 1, 0, [255, 0, 0]);
+        document.add(2);
+        dot(&mut document, 2, 2, [0, 0, 255]);
+        document.change_layer(2, LayerChange::Opacity(50), &mut dirty);
+        let composite = document.composite((0, 0)).unwrap();
+        assert_eq!(&composite[..4], &[128, 0, 128, 255]);
+        let bytes = document.png().unwrap();
+        let mut reader = png::Decoder::new(std::io::Cursor::new(bytes))
+            .read_info()
+            .unwrap();
+        let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+        let info = reader.next_frame(&mut pixels).unwrap();
+        assert_eq!((info.width, info.height), (SIDE, SIDE));
+        assert_eq!(&pixels[..4], &composite[..4]);
+        document.change_layer(2, LayerChange::Move(false), &mut dirty);
+        assert_eq!(&document.composite((0, 0)).unwrap()[..4], &[255, 0, 0, 255]);
+        document.change_layer(0, LayerChange::Visible(false), &mut dirty);
+        assert_eq!(
+            &document.composite((0, 0)).unwrap()[..4],
+            &[128, 128, 255, 255]
+        );
+        document.change_layer(2, LayerChange::Remove, &mut dirty);
+        assert!(document.composite((0, 0)).is_none());
+    }
+}

@@ -1,0 +1,416 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import assert from "node:assert/strict";
+import { spawn, execFileSync } from "node:child_process";
+import { createHash, randomUUID, randomBytes } from "node:crypto";
+import { once } from "node:events";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { availableParallelism, cpus } from "node:os";
+import { resolve } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright-core";
+import { PNG } from "pngjs";
+
+const sizes = process.argv.slice(2).map(Number);
+if (!sizes.length) sizes.push(8, 32, 64, 128);
+assert(sizes.every(n => Number.isInteger(n) && n >= 1 && n <= 247));
+const cycles = Number(process.env.DRAWPILE_LOAD_CYCLES ?? 1);
+const stressUndo = process.env.DRAWPILE_LOAD_UNDO === "1";
+assert(Number.isInteger(cycles) && cycles > 0);
+const ticks = 60 * cycles, interval = 100;
+assert(sizes.every(n => 1 + n * (ticks + 1) + 13 * cycles <= 32768), "Workload exceeds the room history limit");
+const dir = fileURLToPath(new URL("../../src/web/", import.meta.url));
+mkdirSync("results", { recursive: true });
+const out = resolve(mkdtempSync("results/load-"));
+const server = spawn(process.env.DRAWPILE_SERVER || "target/release/server", [], {
+  cwd: dir, env: { ...process.env, DRAWPILE_ADDR: "127.0.0.1:0", DRAWPILE_DB: resolve(out, "rooms.redb") },
+  stdio: ["ignore", "pipe", "inherit"],
+});
+
+function summary(values) {
+  const sorted = values.toSorted((a, b) => a - b);
+  const q = p => Math.round(sorted[Math.ceil(p * sorted.length) - 1] * 100) / 100;
+  return { median: q(.5), p95: q(.95), max: q(1) };
+}
+
+function resources() {
+  const pid = server.pid;
+  if (process.platform === "win32") {
+    const result = execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
+      `Get-Process -Id ${pid} | Select-Object CPU,WorkingSet64,PeakWorkingSet64 | ConvertTo-Json -Compress`]);
+    const proc = JSON.parse(result);
+    return { cpu: proc.CPU, rss: proc.WorkingSet64, peak: proc.PeakWorkingSet64, at: performance.now() };
+  }
+  const parts = execFileSync("ps", ["-p", String(pid), "-o", "time=,rss="], { encoding: "utf8" }).trim().split(/\s+/);
+  const cpu = parts[0].split(":").reduce((s,v) => s * 60 + Number(v), 0);
+  return { cpu, rss: Number(parts[1]) * 1024, at: performance.now() };
+}
+
+function edit(commands) {
+  const data = Buffer.from(JSON.stringify(commands));
+  const frame = Buffer.alloc(17 + data.length);
+  data.copy(frame, 17);
+  return frame;
+}
+
+function stroke(client, tick) {
+  const frame = Buffer.alloc(33 + 6 * 12);
+  frame[16] = 6 | (tick % 5 === 4 ? 128 : 0);
+  frame.writeBigUInt64LE(BigInt(1000 + client), 17);
+  frame.writeFloatLE(4 + client % 8, 25);
+  frame.set([client * 71 % 255, client * 53 % 255, client * 17 % 255], 29);
+  for (let i = 0; i < 6; i++) {
+    const x = 16 + ((tick % 5) * 6 + i) * 65;
+    const y = 24 + (client * 137 + Math.floor(tick / 5) * 103) % 1920 + 20 * Math.sin(x / 160);
+    frame.writeFloatLE(x, 33 + i * 12);
+    frame.writeFloatLE(y, 37 + i * 12);
+    frame.writeFloatLE(.4 + i / 10, 41 + i * 12);
+  }
+  return frame;
+}
+
+const rect = (x, y, w, h) => ({ x, y, w, h });
+const fill = (layer, color) => ({ Raster: [layer, { Fill: { x: 0, y: 0, color } }] });
+const change = (layer, op) => ({ ChangeLayer: [layer, op] });
+const transform = (layer, size) => ({ Raster: [layer, { Transform: {
+  from: rect(0, 0, size, size), to: rect(256, 256, size, size), turns: 1, copy: true,
+} }] });
+const setup = [
+  ...Array.from({ length: 7 }, (_, i) => ({ AddLayer: i + 1 })),
+  fill(0, [238, 242, 255]),
+  { Raster: [0, { Shape: { shape: "Rectangle", start: [64, 64], end: [1800, 1800],
+    brush: { diameter: 8, color: [32, 67, 120], erase: false } } }] },
+  change(2, { Blend: "Multiply" }), change(3, { Blend: "Screen" }),
+];
+const edits = new Map([
+  [4, [fill(7, [196, 231, 255]), change(7, { Opacity: 25 })]],
+  [9, [transform(0, 1024)]],
+  [14, ["Undo"]], [19, ["Redo"]],
+  [24, [change(7, { Duplicate: 8 }), change(8, { Opacity: 40 })]],
+  [29, [change(8, { MergeDown: 7 })]],
+  [34, [change(7, { Visible: false })]],
+  [39, [transform(1, 512)]],
+  [44, [change(2, { Opacity: 50 }), change(4, { Move: true })]],
+  [49, [{ Raster: [3, { Delete: rect(128, 128, 512, 512) }] }]],
+  [54, [change(7, { Visible: true })]],
+  [59, [change(7, "Remove")]],
+]);
+
+async function waitFor(check, label, timeout = 45000) {
+  const end = performance.now() + timeout;
+  while (!check()) {
+    if (performance.now() > end) throw new Error("Timed out: " + label);
+    await sleep(10);
+  }
+}
+
+async function connect(url, name, sent, latency) {
+  const ws = new WebSocket(url.replace("http:", "ws:") + "/ws/" + name + "?epoch=0&offset=0",
+    { headers: { Origin: url } });
+  ws.binaryType = "arraybuffer";
+  const peer = { ws, offset: 0, frames: 0, bytes: 0, id: 0, ready: false, hash: createHash("sha256") };
+  let client;
+  ws.onmessage = ({ data }) => {
+    if (typeof data === "string") {
+      client = BigInt(data.split(":")[0]);
+      return;
+    }
+    const now = performance.now();
+    const frame = Buffer.from(data);
+    assert.equal(frame.readUInt32LE(8), peer.offset);
+    peer.frames++;
+    peer.bytes += frame.length;
+    peer.ready = !!frame[12];
+    for (let i = 13; i < frame.length;) {
+      const length = frame.readUInt16LE(i);
+      const part = frame.subarray(i + 2, i + 2 + length);
+      peer.hash.update(part);
+      const sender = part.readBigUInt64LE(0);
+      const id = Number(part.readBigUInt64LE(8));
+      if (sender === client) latency.push(now - sent.get(client + ":" + id));
+      peer.offset++;
+      i += 2 + length;
+    }
+  };
+  peer.send = frame => {
+    frame.writeBigUInt64LE(BigInt(client), 0);
+    frame.writeBigUInt64LE(BigInt(++peer.id), 8);
+    sent.set(client + ":" + peer.id, performance.now());
+    ws.send(frame);
+  };
+  await once(ws, "open", { signal: AbortSignal.timeout(10000) });
+  ws.send(randomBytes(32).toString("hex"));
+  return peer;
+}
+
+async function observe(browser, url, name) {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  await page.addInitScript(() => {
+    const stats = window.stats = { offset: 0, ready: false, calls: [], gaps: [], longTasks: [], bytes: 0 };
+    const decoder = new TextDecoder();
+    stats.edits = {};
+    new PerformanceObserver(list => {
+      for (const task of list.getEntries()) stats.longTasks.push(task.duration);
+    }).observe({ type: "longtask" });
+    let last;
+    function frame(now) {
+      if (last && stats.recording) stats.gaps.push(now - last);
+      last = now;
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+    window.WebSocket = class extends WebSocket {
+      set onmessage(handler) {
+        super.onmessage = event => {
+          if (typeof event.data === "string") return handler.call(this, event);
+          const start = performance.now();
+          const data = new DataView(event.data);
+          stats.bytes += data.byteLength;
+          let offset = data.getUint32(8, true);
+          if (data.getUint8(12) === 9) {
+            stats.checkpoint ??= { offset, bytes: 0, decodeMs: 0, parts: 0 };
+            handler.call(this, event);
+            stats.checkpoint.bytes += data.byteLength;
+            stats.checkpoint.decodeMs += performance.now() - start;
+            stats.checkpoint.parts++;
+            return;
+          }
+          const edits = new Set();
+          for (let i = 13; i < data.byteLength; i += 2 + data.getUint16(i, true)) {
+            offset++;
+            if (!stats.recording || data.getUint8(i + 18) !== 0) continue;
+            const commands = JSON.parse(decoder.decode(new Uint8Array(event.data, i + 19, data.getUint16(i, true) - 17)));
+            for (const cmd of commands) {
+              if (typeof cmd === "string") edits.add(cmd);
+              else if (cmd.ChangeLayer) edits.add(typeof cmd.ChangeLayer[1] === "string"
+                ? cmd.ChangeLayer[1] : Object.keys(cmd.ChangeLayer[1])[0]);
+              else if (cmd.Raster) edits.add(Object.keys(cmd.Raster[1])[0]);
+            }
+          }
+          const apply = performance.now();
+          handler.call(this, event);
+          stats.offset = offset;
+          stats.ready = !!data.getUint8(12);
+          if (stats.recording) {
+            const elapsed = performance.now() - apply;
+            stats.calls.push(elapsed);
+            for (const name of edits) (stats.edits[name] ??= []).push(elapsed);
+          }
+        };
+      }
+    };
+  });
+  const result = await join(page, url + "/?room=" + name);
+  return { page, errors, ...result };
+}
+
+async function join(page, address) {
+  const start = performance.now();
+  await page.goto(address);
+  await page.locator("#startup button").click();
+  await page.waitForFunction(() => window.stats.ready && document.body.hasAttribute("data-ready"), null, { timeout: 90000 });
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await page.waitForFunction(() => !document.body.hasAttribute("data-painting"));
+  const joinMs = performance.now() - start;
+  const { bytes, checkpoint, offset, wasmBytes } = await page.evaluate(() => ({
+    ...window.stats, wasmBytes: window.benchmarkMemory.buffer.byteLength,
+  }));
+  return { joinMs, checkpoint, bytes, offset, wasmBytes };
+}
+
+async function run(browser, url, count) {
+  const name = randomUUID();
+  const sent = new Map(), latency = [];
+  const editor = await connect(url, name, sent, latency);
+  await waitFor(() => editor.ready, "room creator");
+  const peers = await Promise.all(Array.from({ length: count }, () => connect(url, name, sent, latency)));
+  peers.push(editor);
+  await waitFor(() => peers.every(p => p.ready), "initial sync");
+  editor.send(edit(setup));
+  await waitFor(() => peers.every(p => p.offset === 1), "initial layers");
+  for (let i = 0; i < count; i++) peers[i].send(edit([{ AddLayer: 1000 + i }]));
+  await waitFor(() => peers.every(p => p.offset === count + 1), "personal layers");
+  const live = await observe(browser, url, name);
+  const before = resources();
+  latency.length = 0;
+  const schedule = [], delivery = [];
+  await live.page.evaluate(() => {
+    window.stats.longTasks = [];
+    window.stats.recording = true;
+  });
+  const start = performance.now();
+  for (let tick = 0; tick < ticks; tick++) {
+    const due = start + tick * interval;
+    await sleep(Math.max(0, due - performance.now()));
+    schedule.push(performance.now() - due);
+    for (let i = 0; i < count; i++) {
+      // A writer with a long history undoes the last completed stroke while
+      // other clients keep drawing on their own layers, then redoes it.
+      const step = tick % 30;
+      if (stressUndo && i === 0 && (step === 15 || step === 16)) {
+        peers[i].send(edit([step === 15 ? "Undo" : "Redo"]));
+      } else peers[i].send(stroke(i, tick));
+    }
+    if (tick > 0 && tick % 60 === 0) editor.send(edit([{ AddLayer: 7 }]));
+    if (edits.has(tick % 60)) editor.send(edit(edits.get(tick % 60)));
+    delivery.push(Math.max(...peers.map(p => p.ws.bufferedAmount)));
+  }
+  const expected = sent.size;
+  assert.equal(expected, count * (ticks + 1) + edits.size * cycles + cycles);
+  await waitFor(() => peers.every(p => p.offset === expected), "all peers synced");
+  const elapsed = performance.now() - start;
+  const after = resources();
+  assert.equal(latency.length, expected - 1 - count);
+  assert.equal(new Set(peers.map(p => p.hash.copy().digest("hex"))).size, 1, "different histories");
+  const liveStats = await live.page.evaluate(async expected => {
+    const start = performance.now();
+    while ((window.stats.offset < expected || document.body.hasAttribute("data-painting"))
+      && performance.now() - start < 45000) {
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    window.stats.recording = false;
+    return { ...window.stats, wasmBytes: window.benchmarkMemory.buffer.byteLength };
+  }, expected);
+  assert.equal(liveStats.offset, expected);
+  const late = await observe(browser, url, name);
+  const joined = resources();
+  assert.equal(await late.page.evaluate(() => window.stats.offset), expected);
+  const clip = { x: 86, y: 68, width: 708, height: 708 };
+  const [a, b] = await Promise.all([live, late].map(p => p.page.screenshot({ clip })));
+  assert.deepEqual(live.errors.concat(late.errors), []);
+  const first = PNG.sync.read(a).data;
+  const second = PNG.sync.read(b).data;
+  let maxDiff = 0, totalDiff = 0;
+  for (let i = 0; i < first.length; i++) {
+    const delta = Math.abs(first[i] - second[i]);
+    maxDiff = Math.max(delta, maxDiff);
+    totalDiff += delta;
+  }
+  const meanDiff = totalDiff / first.length;
+  if (maxDiff > 8 || meanDiff > .01) {
+    writeFileSync(resolve(out, "live.png"), a);
+    writeFileSync(resolve(out, "replay.png"), b);
+    throw new Error(`live and replay canvases differ: max ${maxDiff}, mean ${meanDiff}`);
+  }
+  const exportPng = async ({page}) => {
+    const download = page.waitForEvent("download");
+    await page.mouse.click(80, 22);
+    const chunks = [];
+    for await (const data of await (await download).createReadStream()) chunks.push(data);
+    return Buffer.concat(chunks);
+  };
+  const exports = await Promise.all([live, late].map(exportPng));
+  if (!exports[0].equals(exports[1])) {
+    writeFileSync(resolve(out, "live-export.png"), exports[0]);
+    writeFileSync(resolve(out, "replay-export.png"), exports[1]);
+    throw new Error("live and replay PNG exports differ");
+  }
+  const png = createHash("sha256").update(exports[0]).digest("hex");
+  // A fully populated canvas should only upload the blocks in the viewport.
+  const zoom = await live.page.evaluate(async () => {
+    const frame = () => new Promise(requestAnimationFrame);
+    const canvas = document.querySelector("canvas");
+    const start = performance.now();
+    for (let step = 0; step < 16; step++) {
+      canvas.dispatchEvent(new WheelEvent("wheel", {
+        clientX: 440, clientY: 422, deltaY: -100, cancelable: true, bubbles: true,
+      }));
+    }
+    await frame();
+    await frame();
+    while (document.body.hasAttribute("data-painting")) await frame();
+    return performance.now() - start;
+  });
+  const magnified = await live.page.screenshot({ clip });
+  assert(!magnified.equals(a), "zoom should change the screen");
+  await live.page.keyboard.down("Space");
+  await live.page.mouse.move(600, 550);
+  await live.page.mouse.down();
+  await live.page.mouse.move(250, 180);
+  await live.page.mouse.up();
+  await live.page.keyboard.up("Space");
+  await live.page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await live.page.waitForFunction(() => !document.body.hasAttribute("data-painting"));
+  assert(!(await live.page.screenshot({clip})).equals(magnified), "pan should reveal new tiles");
+  await live.page.keyboard.press("Control+0");
+  await live.page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await live.page.waitForFunction(() => !document.body.hasAttribute("data-painting"));
+  const fitted = PNG.sync.read(await live.page.screenshot({ clip })).data;
+  assert(fitted.every((value, i) => Math.abs(value - first[i]) <= 8), "fit after zoom should restore the canvas");
+  let warm, restoredEditMs;
+  if (late.checkpoint) {
+    await late.page.waitForFunction(async () => {
+      const cache = await caches.open("drawpile-checkpoint-v9");
+      return !!(await cache.match("/.drawpile/last-checkpoint"));
+    });
+    // A cached prefix must still accept new commands sent after the initial join.
+    editor.send(edit([{ Raster: [0, { Shape: { shape: "Line", start: [0, 0], end: [512, 512],
+      brush: { diameter: 16, color: [2, 24, 51], erase: false } } }] }]));
+    await waitFor(() => peers.every(p => p.offset === expected + 1), "post-checkpoint delta");
+    assert.equal(new Set(peers.map(p => p.hash.copy().digest("hex"))).size, 1, "different histories after delta");
+    await live.page.waitForFunction(n => window.stats.offset === n, expected + 1);
+    warm = await join(late.page, late.page.url());
+    assert.equal(warm.offset, expected + 1);
+    assert(!warm.checkpoint, "cache hit should request only the delta");
+    const [updated, resumed] = await Promise.all([live, late].map(exportPng));
+    assert(updated.equals(resumed), "cached resume differs from live canvas");
+    if (stressUndo) {
+      // The last writer's stroke is part of the restored prefix, not the line delta.
+      await late.page.evaluate(() => { window.stats.recording = true; });
+      restoredEditMs = {};
+      for (const [index, action] of ["Undo", "Redo"].entries()) {
+        peers[count - 1].send(edit([action]));
+        const offset = expected + 2 + index;
+        await Promise.all([live, late].map(({page}) =>
+          page.waitForFunction(n => window.stats.offset === n, offset)));
+        restoredEditMs[action] = await late.page.evaluate(name => window.stats.edits[name].at(-1), action);
+        const [current, restored] = await Promise.all([live, late].map(exportPng));
+        assert(current.equals(restored), "cached " + action + " differs from live canvas");
+        if (action === "Undo") assert(!current.equals(updated), "undo must remove a stroke");
+        else assert(current.equals(updated), "redo must restore the stroke");
+      }
+    }
+  }
+  await live.page.close();
+  await late.page.close();
+  for (const peer of peers) peer.ws.close();
+  const result = {
+    writers: count, editors: 1, observers: 1, batches: expected,
+    samples: (count * ticks - (stressUndo ? 4 * cycles : 0)) * 6,
+    elapsedMs: elapsed, senderDelayMs: summary(schedule),
+    replay: { png, maxDiff, meanDiff },
+    maxBufferedBytes: Math.max(...delivery), ackMs: summary(latency),
+    server: { cores: (after.cpu - before.cpu) * 1000 / (after.at - before.at), rssBytes: after.rss,
+      peakBytes: after.peak, joinedRssBytes: joined.rss, joinedPeakBytes: joined.peak,
+      deliveredBytes: peers.reduce((total,p) => total + p.bytes,0) },
+    browser: { syncMs: summary(liveStats.calls), frameGapMs: summary(liveStats.gaps),
+      editMs: Object.fromEntries(Object.entries(liveStats.edits).map(([name, times]) =>
+        [name, { count: times.length, ...summary(times) }])),
+      longTasks: liveStats.longTasks.length, longestTaskMs: Math.max(0, ...liveStats.longTasks),
+      wasmBytes: liveStats.wasmBytes, lateJoinWasmBytes: late.wasmBytes,
+      lateJoinMs: late.joinMs, lateJoinBytes: late.bytes,
+      checkpoint: late.checkpoint, warm, restoredEditMs, zoom16Ms: zoom },
+  };
+  console.log(JSON.stringify(result));
+  return result;
+}
+
+let browser;
+try {
+  const [data] = await once(server.stdout, "data", { signal: AbortSignal.timeout(10000) });
+  const url = data.toString().trim();
+  browser = await chromium.launch({ channel: "chrome" });
+  const report = { browser: browser.version(), cpu: cpus()[0].model, cores: availableParallelism(),
+    interval, ticks, stressUndo, runs: [] };
+  console.log(out);
+  for (const size of sizes) {
+    report.runs.push(await run(browser, url, size));
+    writeFileSync(resolve(out, "report.json"), JSON.stringify(report, null, 2));
+  }
+} finally {
+  await browser?.close();
+  server.kill();
+}
