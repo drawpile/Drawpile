@@ -30,8 +30,10 @@ assert(Number.isInteger(interval) && interval >= 100 && interval <= 1000
 const windowTicks = 6000 / interval;
 const joinSeconds = Number(process.env.DRAWPILE_LOAD_JOIN_SECONDS ?? 0);
 const joinProcess = process.env.DRAWPILE_LOAD_JOIN_PROCESS ?? "shared";
-assert(["shared", "separate"].includes(joinProcess)
-  && (joinSeconds || joinProcess === "shared"), "Choose shared or separate Chrome for a live join");
+assert(["shared", "separate", "tab"].includes(joinProcess)
+  && (joinSeconds || joinProcess === "shared"), "Choose shared, separate or tab for a live join");
+const graphics = process.env.DRAWPILE_LOAD_GRAPHICS ?? "auto";
+assert(["auto", "webgl2"].includes(graphics), "Choose auto or webgl2");
 const joinTick = Math.ceil(joinSeconds * 1000 / interval);
 assert(Number.isSafeInteger(joinSeconds) && joinSeconds >= 0
   && (!joinSeconds || joinTick + windowTicks <= ticks),
@@ -72,7 +74,7 @@ const metadata = {
   started: new Date().toISOString(), node: process.version, platform: process.platform,
   serverSha256: fingerprint(binary), wasmSha256: fingerprint("dist/drawpile_bg.wasm"),
   indexSha256: fingerprint("dist/index.html"), workerSha256: fingerprint("dist/export-worker.js"),
-  sizes, pattern, cycles, interval, stressUndo, activePen, joinSeconds, joinProcess, replaySource, projectSource,
+  sizes, pattern, cycles, interval, stressUndo, activePen, joinSeconds, joinProcess, graphics, replaySource, projectSource,
 };
 writeFileSync(resolve(out, "run.json"), JSON.stringify(metadata, null, 2));
 const server = spawn(executable, [], {
@@ -208,8 +210,23 @@ async function connect(url, name, sent, latency) {
   return peer;
 }
 
-async function observe(browser, url, name, traceStartup = false) {
-  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+async function prepareGraphics(page) {
+  await page.addInitScript(mode => {
+    if (mode === "webgl2") Object.defineProperty(navigator, "gpu", { value: undefined });
+    // Record which GPUI backend actually opened the drawing surface. Do not
+    // acquire a new context just to probe for WebGPU support.
+    const getContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (kind, ...args) {
+      const result = getContext.call(this, kind, ...args);
+      if (result && (kind === "webgpu" || kind === "webgl2")) window.benchmarkRenderer = kind;
+      return result;
+    };
+  }, graphics);
+}
+
+async function observe(browser, url, name, traceStartup = false, context = null) {
+  const page = context ? await context.newPage() : await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  await prepareGraphics(page);
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   await page.addInitScript(() => {
@@ -316,9 +333,10 @@ async function join(page, address) {
   const joinMs = performance.now() - start;
   const metrics = await page.evaluate(() => {
     const { bytes, checkpoint, firstReady, offset, replay } = window.stats;
-    return { bytes, checkpoint, firstReady, offset, replay, wasmBytes: window.benchmarkMemory.buffer.byteLength,
+    return { bytes, checkpoint, firstReady, offset, replay, renderer: window.benchmarkRenderer, wasmBytes: window.benchmarkMemory.buffer.byteLength,
       ...(window.stats.clickedMs != null && { navigationEpochMs: performance.timeOrigin, clickedMs: window.stats.clickedMs }) };
   });
+  if (graphics === "webgl2") assert.equal(metrics.renderer, "webgl2", "Chrome did not exercise GPUI WebGL2");
   return { joinMs, ...metrics };
 }
 
@@ -335,7 +353,8 @@ async function joinWhileDrawing(browser, url, name, live, latency, start) {
   });
   const ackStart = latency.length;
   const memoryBefore = memory.read();
-  const { page, errors, navigationEpochMs, clickedMs, ...metrics } = await observe(browser, url, name, true);
+  const context = joinProcess === "tab" ? live.page.context() : null;
+  const { page, errors, navigationEpochMs, clickedMs, ...metrics } = await observe(browser, url, name, true, context);
   assert(Number.isFinite(clickedMs), "missing startup click time");
   const readyMs = performance.now() - start;
   const memoryAfter = memory.read();
@@ -349,7 +368,7 @@ async function joinWhileDrawing(browser, url, name, live, latency, start) {
   assert(metrics.firstReady.offset >= from.offset, "observer reached a stale prefix");
   assert(during.offset > from.offset && acks.length, "writers made no progress while joining");
   const report = { ...metrics, joinProcess, beganMs, readyMs, memoryBefore, memoryAfter,
-    incumbent: { from: from.offset, through: during.offset, sent: during.sent,
+    incumbent: { renderer: live.renderer, from: from.offset, through: during.offset, sent: during.sent,
       timeline: joinTimeline(during.probe, navigationEpochMs, clickedMs, metrics.firstReady.navigationMs),
       frames: during.gaps.length, frameGapMs: during.gaps.length ? summary(during.gaps) : null,
       syncMs: during.calls.length ? summary(during.calls) : null, longTasks: during.tasks,
@@ -383,12 +402,15 @@ async function openProject(browser, url, path, png, mode) {
   const data = readFileSync(path);
   assert.equal(data.subarray(0, 4).toString(), "DPR3");
   const local = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  await prepareGraphics(local);
   const issues = [];
   local.on("pageerror", error => issues.push(error.message));
   local.on("dialog", dialog => { issues.push(dialog.message()); void dialog.dismiss(); });
   await local.goto(url);
   await local.locator("#startup button").first().click();
   await local.waitForSelector("body[data-ready]");
+  const renderer = await local.evaluate(() => window.benchmarkRenderer);
+  if (graphics === "webgl2") assert.equal(renderer, "webgl2");
   const warmup = await local.evaluate(() => new Promise(resolve => {
     const start = performance.now();
     window.openGaps = [];
@@ -437,7 +459,7 @@ async function openProject(browser, url, path, png, mode) {
     assert.deepEqual(issues, []);
   }
   await local.close();
-  return { bytes: data.length, ...warmup, openMs, openWasm, frameGapMs, maxGapMs: frameGapMs.max,
+  return { bytes: data.length, renderer, ...warmup, openMs, openWasm, frameGapMs, maxGapMs: frameGapMs.max,
     frames: gaps.length, stalls: gaps.filter(ms => ms >= 50).length, resaveMs, resaveWasm };
 }
 
@@ -485,7 +507,11 @@ async function run(browser, url, count) {
     await waitFor(() => peers[i].offset === i + 2, "layer " + i);
   }
   await waitFor(() => peers.every(p => p.offset === count + 1), "personal layers");
-  const live = await observe(browser, url, name);
+  // A page from browser.newPage owns its implicit context exclusively.
+  // Create an explicit context when exercising a second tab in that profile.
+  const profile = joinProcess === "tab"
+    ? await browser.newContext({ viewport: { width: 1280, height: 800 } }) : null;
+  const live = await observe(browser, url, name, false, profile);
   const before = resources();
   latency.length = 0;
   const schedule = [], delivery = [], windows = [];
@@ -709,6 +735,7 @@ async function run(browser, url, count) {
     }
   }
   await live.page.close();
+  await profile?.close();
   await late.page.close();
   for (const peer of peers) peer.ws.close();
   const result = {
@@ -723,7 +750,7 @@ async function run(browser, url, count) {
     server: { cores: (after.cpu - before.cpu) * 1000 / (after.at - before.at), rssBytes: after.rss,
       peakBytes: after.peak, joinedRssBytes: joined.rss, joinedPeakBytes: joined.peak,
       deliveredBytes: peers.reduce((total,p) => total + p.bytes,0) },
-    browser: { syncMs: summary(liveStats.calls), frameGapMs: summary(liveStats.gaps),
+    browser: { renderer: live.renderer, syncMs: summary(liveStats.calls), frameGapMs: summary(liveStats.gaps),
       editMs: Object.fromEntries(Object.entries(liveStats.edits).map(([name, times]) =>
         [name, { count: times.length, ...summary(times) }])),
       longTasks: liveStats.longTasks.length, longestTaskMs: Math.max(0, ...liveStats.longTasks),
@@ -740,12 +767,13 @@ try {
   const [data] = await once(server.stdout, "data", { signal: AbortSignal.timeout(10000) });
   const url = data.toString().trim();
   if (!projectSource && !fixture) memory = monitorMemory(server.pid);
-  browser = await chromium.launch({ channel: "chrome" });
+  const launch = { channel: "chrome" };
+  browser = await chromium.launch(launch);
   // Launch the second process before the sender clock starts. Page startup
   // and loading the Rust UI are still part of the timed join.
-  if (joinProcess === "separate") joinBrowser = await chromium.launch({ channel: "chrome" });
+  if (joinProcess === "separate") joinBrowser = await chromium.launch(launch);
   const report = { browser: browser.version(), cpu: cpus()[0].model, cores: availableParallelism(),
-    interval, ticks, stressUndo, activePen, joinSeconds, joinProcess, runs: [] };
+    interval, ticks, stressUndo, activePen, joinSeconds, joinProcess, graphics, runs: [] };
   console.log(out);
   if (projectSource) {
     const source = resolve("results", projectSource);

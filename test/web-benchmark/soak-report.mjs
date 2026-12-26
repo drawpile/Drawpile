@@ -64,7 +64,10 @@ for (const dir of dirs) {
       const { beganMs, joinMs, firstReady, wasmBytes, incumbent, finalOffset, png } = complete.midJoin;
       assert.equal(complete.batches, finalOffset);
       assert.equal(complete.replay.png, png);
-      const mode = complete.midJoin.joinProcess === "separate" ? "別の Chrome" : "同じ Chrome";
+      const mode = { separate: "別の Chrome", shared: "同じ Chrome の別コンテキスト", tab: "同じ Chrome の別タブ" }[complete.midJoin.joinProcess];
+      if (complete.midJoin.renderer) {
+        console.log(`描画方式は既存ページ ${incumbent.renderer}、追加ページ ${complete.midJoin.renderer}。\n`);
+      }
       console.log(`描画開始${(beganMs / 1000).toFixed(1)}秒後に${mode}から参加。表示まで${(joinMs / 1000).toFixed(2)}秒、`
         + `初回同期までの受信量${mb(firstReady.bytes)} MB、表示時の WASM ${mb(wasmBytes)} MB。\n`);
       console.log(`参加中の既存画面は最大フレーム間隔${incumbent.frameGapMs?.max ?? "欠測"} ms、`
