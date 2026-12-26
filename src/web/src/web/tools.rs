@@ -131,7 +131,11 @@ impl Board {
         self.brush.erase = false;
         if matches!(
             self.view.tool,
-            super::Tool::Fill | super::Tool::Line | super::Tool::Rectangle | super::Tool::Ellipse
+            super::Tool::Fill
+                | super::Tool::Line
+                | super::Tool::Rectangle
+                | super::Tool::Ellipse
+                | super::Tool::Gradient
         ) {
             cx.notify();
         } else {

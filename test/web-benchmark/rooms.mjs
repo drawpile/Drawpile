@@ -567,6 +567,59 @@ async function exerciseRooms(url, room, first, second) {
     await sameCanvas(shapeClient, shapeObserver, "undo flip " + key);
   }
   console.log("Horizontal and vertical selection flips and remote undo passed");
+  // A gradient is a single, bounded layer edit. The selection is local to
+  // the sender and is included in the operation, not sent as pointer events.
+  await shapePage.keyboard.press("s");
+  await shapePage.mouse.move(231, 119);
+  await shapePage.mouse.down();
+  await shapePage.mouse.move(580, 271);
+  await shapePage.mouse.up();
+  await shapePage.keyboard.press("g");
+  const beforeDrag = shapeClient.sent.length;
+  await shapePage.mouse.click(300, 160);
+  await shapePage.keyboard.down("Shift");
+  await shapePage.mouse.move(240, 185);
+  await shapePage.mouse.down();
+  await shapePage.mouse.move(565, 202);
+  await shapePage.screenshot({ path: "results/gradient-drag.png" });
+  assert.equal(shapeClient.sent.length, beforeDrag, "zero-length and preview must stay local");
+  await shapePage.mouse.up();
+  await shapePage.keyboard.up("Shift");
+  await shapePage.keyboard.press("Control+d");
+  await waitFor(() => hasCommand(cmd => {
+    const op = cmd.Raster?.[1]?.Gradient;
+    return op && !op.gradient.radial && op.gradient.start[1] === op.gradient.end[1]
+      && op.rect.w < 2048 && op.rect.h < 2048;
+  }), "linear gradient clipped to selection");
+  await waitFor(async () => !matches(beforeFlip, await pixels(shapeObserver.page)), "gradient received");
+  await sameCanvas(shapeClient, shapeObserver, "linear gradient");
+  const clipped = await pixels(shapeObserver.page);
+  assert(matches(clipped.subarray(480 * 4 * 210), beforeFlip.subarray(480 * 4 * 210)), "gradient left lower half alone");
+  await shapePage.keyboard.press("Control+z");
+  await waitFor(async () => matches(beforeFlip, await pixels(shapeObserver.page)), "undo gradient");
+  await shapePage.keyboard.press("Control+y");
+  await waitFor(async () => matches(clipped, await pixels(shapeObserver.page)), "redo gradient");
+  await shapePage.keyboard.press("Control+z");
+  await waitFor(async () => matches(beforeFlip, await pixels(shapeObserver.page)), "undo gradient again");
+  await shapePage.keyboard.press("Shift+g");
+  await shapePage.keyboard.press("x");
+  await shapePage.mouse.move(426, 350);
+  await shapePage.mouse.down();
+  await shapePage.mouse.move(688, 542);
+  await shapePage.mouse.up();
+  await waitFor(() => hasCommand(cmd => {
+    const op = cmd.Raster?.[1]?.Gradient;
+    return op?.gradient.radial && op.rect.w === 2048 && op.rect.h === 2048
+      && op.gradient.colors[0].every(c => c === 255);
+  }), "radial gradient with reversed stops");
+  await waitFor(async () => !matches(beforeFlip, await pixels(shapeObserver.page)), "radial gradient pixels");
+  await sameCanvas(shapeClient, shapeObserver, "radial gradient");
+  await shapePage.screenshot({ path: "results/gradient.png" });
+  await shapePage.keyboard.press("Control+z");
+  await shapePage.keyboard.press("Escape");
+  await waitFor(async () => matches(beforeFlip, await pixels(shapeObserver.page)), "undo radial gradient");
+  await sameCanvas(shapeClient, shapeObserver, "undo radial gradient");
+  console.log("Clipped linear and full radial gradients, reverse, undo and redo passed");
   shapePage.once("dialog", dialog => dialog.accept("Outlines"));
   await shapePage.mouse.click(1090, 208);
   await waitFor(() => hasCommand(cmd => cmd.Rename?.[1] === "Outlines"), "rename");
@@ -576,7 +629,7 @@ async function exerciseRooms(url, room, first, second) {
   await shapePage.mouse.click(1080, 173);
   await waitFor(() => hasCommand(cmd => cmd.ChangeLayer?.[1]?.Lock === true), "lock");
   const sentCount = shapeClient.sent.length;
-  for (const key of ["Control+a", "h", "Control+x", "Delete", "Control+v", "Escape"]) {
+  for (const key of ["Control+a", "h", "Control+x", "Delete", "Control+v", "Escape", "g"]) {
     await shapePage.keyboard.press(key);
   }
   await line(shapePage, 680);

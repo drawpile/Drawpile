@@ -19,6 +19,7 @@ pub enum Tool {
     Line,
     Rectangle,
     Ellipse,
+    Gradient,
 }
 
 #[derive(Default)]
@@ -36,6 +37,7 @@ pub enum Drag {
     Select((u32, u32)),
     Move(Rect, (u32, u32)),
     Shape(Shape, (u32, u32), (u32, u32)),
+    Gradient((u32, u32), (u32, u32)),
 }
 
 impl View {
@@ -88,7 +90,7 @@ impl Board {
             return;
         }
         self.view.tool = tool;
-        if tool != Tool::Select {
+        if !matches!(tool, Tool::Select | Tool::Gradient) {
             self.view.selection = None;
         }
         cx.notify();
@@ -106,6 +108,9 @@ impl Board {
         } else {
             match self.view.tool {
                 Tool::Draw => return false,
+                Tool::Gradient => {
+                    self.view.drag = Some(Drag::Gradient((x, y), (x, y)));
+                }
                 Tool::Line | Tool::Rectangle | Tool::Ellipse => {
                     let shape = match self.view.tool {
                         Tool::Line => Shape::Line,
@@ -159,6 +164,27 @@ impl Board {
             "pointercancel" | "lostpointercapture"
         );
         match self.view.drag.as_mut().unwrap() {
+            Drag::Gradient(start, end) => {
+                *end = if event.shift_key() {
+                    Shape::Line.constrained_end(*start, point)
+                } else {
+                    point
+                };
+                if done && !cancel && start != end {
+                    let (start, end) = (*start, *end);
+                    let rect = self.view.selection.unwrap_or(Rect {
+                        x: 0,
+                        y: 0,
+                        w: SIDE,
+                        h: SIDE,
+                    });
+                    let gradient = self.gradient.effect(self.brush.color, start, end);
+                    self.action(
+                        Command::Raster(self.active, Raster::Gradient { rect, gradient }),
+                        cx,
+                    );
+                }
+            }
             Drag::Shape(shape, start, end) => {
                 *end = if event.shift_key() {
                     shape.constrained_end(*start, point)
@@ -383,11 +409,15 @@ impl Board {
     }
 
     pub fn shape_preview(&self, bounds: Bounds<Pixels>) -> Option<gpui::Path> {
-        let Some(Drag::Shape(shape, start, end)) = &self.view.drag else {
-            return None;
-        };
         let scale = f32::from(bounds.size.width) / SIDE as f32;
-        let mut path = gpui::PathBuilder::stroke(px((self.brush.diameter * scale).max(1.)));
+        let (shape, start, end, thickness) = match &self.view.drag {
+            Some(Drag::Shape(shape, start, end)) => {
+                (*shape, start, end, self.brush.diameter * scale)
+            }
+            Some(Drag::Gradient(start, end)) if start != end => (Shape::Line, start, end, 6.),
+            _ => return None,
+        };
+        let mut path = gpui::PathBuilder::stroke(px(thickness.max(1.)));
         for (index, (x, y)) in shape.points(*start, *end).into_iter().enumerate() {
             let p = bounds.origin + point(px(x * scale), px(y * scale));
             if index == 0 {
@@ -437,6 +467,7 @@ impl Board {
             Tool::Draw if self.brush.erase => "Eraser",
             Tool::Draw => "Brush",
             Tool::Fill => "Fill",
+            Tool::Gradient => "Gradient",
             Tool::Pick => "Eyedropper",
             Tool::Select => "Selection",
             Tool::Pan => "Pan",
@@ -511,7 +542,11 @@ impl Board {
             }
             panel = panel.child(sizes);
         }
+        if self.view.tool == Tool::Gradient {
+            panel = panel.child(self.gradient_controls(cx));
+        }
         let hint = match self.view.tool {
+            Tool::Gradient => Some("Shift · Snap to 45°   X · Swap"),
             Tool::Line => Some("Shift · Snap to 45°"),
             Tool::Select if self.view.selection.is_some() => Some("Arrows · 1 px   Shift · 10 px"),
             Tool::Rectangle | Tool::Select => Some("Shift · Square"),

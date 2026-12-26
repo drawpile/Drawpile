@@ -88,6 +88,12 @@ fn icon(tool: Tool, erase: bool, selected: bool) -> impl IntoElement {
                     line(&[(5., 6.), (1., 10.), (5., 14.)]);
                     line(&[(15., 6.), (19., 10.), (15., 14.)]);
                 }
+                Tool::Gradient => {
+                    line(&[(2., 3.), (18., 3.), (18., 17.), (2., 17.), (2., 3.)]);
+                    for x in [4., 6., 9., 13.] {
+                        line(&[(x, 4.), (x, 16.)]);
+                    }
+                }
                 Tool::Line => line(&[(2., 18.), (18., 2.)]),
                 Tool::Rectangle => line(&[(2., 4.), (18., 4.), (18., 16.), (2., 16.), (2., 4.)]),
                 Tool::Ellipse => {
@@ -133,6 +139,7 @@ impl Board {
             ("Line · U", Tool::Line, false),
             ("Rectangle · R", Tool::Rectangle, false),
             ("Ellipse · O", Tool::Ellipse, false),
+            ("Gradient · G", Tool::Gradient, false),
         ] {
             let selected =
                 self.view.tool == tool && (tool != Tool::Draw || self.brush.erase == erase);

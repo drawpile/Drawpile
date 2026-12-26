@@ -493,9 +493,41 @@ pub fn start_desktop() {
                                     assert!(b.session.can_edit(true));
                                     b.edit(true, cx);
                                     assert!(b.session.drawing.tile_ids().next().is_some());
+                                    let center = b.view.bounds(window).center();
+                                    b.view.selection = Some(crate::raster::Rect {
+                                        x: 960,
+                                        y: 960,
+                                        w: 128,
+                                        h: 128,
+                                    });
+                                    assert!(b.shortcut("g", false, true, cx));
+                                    for (kind, position) in [
+                                        ("pointerdown", center),
+                                        ("pointerup", center + point(px(80.), px(0.))),
+                                    ] {
+                                        b.pointer(
+                                            PointerEvent {
+                                                kind,
+                                                position,
+                                                button: Some(MouseButton::Left),
+                                                shift: false,
+                                            },
+                                            window,
+                                            cx,
+                                        );
+                                    }
+                                    let shade = b.session.drawing.color(1048, 1024);
+                                    assert!(shade[0] > 0 && shade[0] < 255);
+                                    assert_eq!(b.session.drawing.color(1100, 1024), [255; 3]);
+                                    b.edit(false, cx);
+                                    assert_eq!(b.session.drawing.color(1048, 1024), [255; 3]);
+                                    b.edit(true, cx);
+                                    assert_eq!(b.session.drawing.color(1048, 1024), shade);
                                 });
                                 success.set(true);
-                                eprintln!("GPUI stroke, tile upload, undo and redo passed");
+                                eprintln!(
+                                    "GPUI stroke, tile upload, gradient, undo and redo passed"
+                                );
                                 window.remove_window();
                             });
                             window.refresh();

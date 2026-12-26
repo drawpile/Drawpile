@@ -7,6 +7,7 @@ mod desktop;
 pub use desktop::start_desktop;
 mod editor;
 mod export;
+mod gradient;
 #[cfg(target_arch = "wasm32")]
 mod image_worker;
 use export::{ExportFormat, ExportOptions};
@@ -43,6 +44,7 @@ struct Board {
     session: Replica,
     connection: Option<Connection>,
     brush: Brush,
+    gradient: gradient::Settings,
     export: ExportOptions,
     pointer: Option<i32>,
     dirty: BTreeSet<TileId>,
@@ -176,6 +178,11 @@ impl Board {
                 cx.notify();
             }
             (false, "f") => self.set_tool(Tool::Fill, cx),
+            (false, "g") if self.pointer.is_none() => {
+                self.gradient.radial = shift;
+                self.set_tool(Tool::Gradient, cx);
+            }
+            (false, "x") if self.view.tool == Tool::Gradient => self.swap_stops(cx),
             (false, "i") => self.set_tool(Tool::Pick, cx),
             (false, "s") => self.set_tool(Tool::Select, cx),
             (false, "u" | "r" | "o" | "b" | "e") => {
@@ -437,8 +444,7 @@ impl Render for Board {
             .collect();
         let preview = self.shape_preview(bounds);
         let margin = tile_size / self.tile_pixels.min(TILE) as f32;
-        let [r, g, b] = self.brush.color;
-        let preview_color = rgb(u32::from_be_bytes([0, r, g, b]));
+        let preview_color = self.preview_color();
         #[cfg(target_arch = "wasm32")]
         let first_frame = !std::mem::replace(&mut self.ready, true);
         let surface = canvas(
@@ -484,6 +490,7 @@ impl Render for Board {
             .bg(rgb(0x17191e))
             .child(surface)
             .child(self.selection_overlay(bounds))
+            .child(self.gradient_handles(bounds))
             .child(self.rail(window, cx))
             .child(self.editor(window, cx))
             .child(self.layer_panel(window, cx))

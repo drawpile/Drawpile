@@ -25,6 +25,10 @@ fn pixel(x: u32, y: u32, tile: Option<&Arc<Tile>>) -> Rgba<u8> {
     let Some(tile) = tile else {
         return Rgba([bg, bg, bg, 255]);
     };
+    if let Tile::Gradient(effect, id) = tile.as_ref() {
+        let [r, g, b] = effect.thumbnail(*id);
+        return Rgba([b, g, r, 255]);
+    }
     // Each preview pixel summarizes one premultiplied RGBA tile.
     let mut sums = [0u32; 4];
     tile.spans(|_, bytes| {

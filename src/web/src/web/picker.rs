@@ -61,7 +61,7 @@ pub fn ring() -> std::sync::Arc<gpui::RenderImage> {
     ]))
 }
 
-fn gradient(from: u32, to: u32, angle: f32) -> gpui::Background {
+pub(super) fn gradient(from: u32, to: u32, angle: f32) -> gpui::Background {
     linear_gradient(
         angle,
         linear_color_stop(rgba(from), 0.),
