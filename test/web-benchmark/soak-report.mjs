@@ -13,8 +13,13 @@ for (const dir of dirs) {
   const report = join(dir, "report.json");
   const done = existsSync(report) ? JSON.parse(readFileSync(report, "utf8")).runs : [];
   console.log("### " + dir + "\n");
-  const samples = lines.map(line => JSON.parse(line));
-  for (const group of Object.values(Object.groupBy(samples, r => r.writers))) {
+  const groups = new Map();
+  for (const line of lines) {
+    const r = JSON.parse(line);
+    if (!groups.has(r.writers)) groups.set(r.writers, []);
+    groups.get(r.writers).push(r);
+  }
+  for (const group of groups.values()) {
     const {writers, pattern} = group[0];
     assert(group.every((r,i) => r.pattern === pattern && (!i || r.elapsedMs > group[i-1].elapsedMs)),
       "Expected a single drawing run per writer count");
