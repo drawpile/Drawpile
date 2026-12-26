@@ -567,6 +567,59 @@ async function exerciseRooms(url, room, first, second) {
     await sameCanvas(shapeClient, shapeObserver, "undo flip " + key);
   }
   console.log("Horizontal and vertical selection flips and remote undo passed");
+  // Similar colors must fill disconnected regions inside the selection.
+  // The receiver only sees the bounded edit, including its tolerance.
+  await shapePage.keyboard.press("s");
+  await shapePage.mouse.move(231, 119);
+  await shapePage.mouse.down();
+  await shapePage.mouse.move(580, 271);
+  await shapePage.mouse.up();
+  await shapePage.keyboard.press("Shift+f");
+  await shapePage.keyboard.press("]");
+  await shapePage.screenshot({ path: "results/bucket.png" });
+  const beforeBucket = shapeClient.sent.length;
+  await shapePage.mouse.click(350, 410);
+  assert.equal(shapeClient.sent.length, beforeBucket, "no fill outside selection");
+  await shapePage.mouse.click(255, 137);
+  await shapePage.keyboard.press("Control+d");
+  await waitFor(() => hasCommand(cmd => {
+    const op = cmd.Raster?.[1]?.Bucket;
+    return op?.area === "Similar" && op.tolerance === 1 && op.opacity === 100 && !op.preserve_alpha
+      && op.rect.w < 2048 && op.rect.h < 2048;
+  }), "clipped similar fill");
+  await waitFor(async () => !matches(beforeFlip, await pixels(shapeObserver.page)), "fill received");
+  await sameCanvas(shapeClient, shapeObserver, "clipped similar fill");
+  const filled = await pixels(shapeObserver.page);
+  assert(matches(filled.subarray(480 * 4 * 210), beforeFlip.subarray(480 * 4 * 210)), "fill left lower half alone");
+  await shapePage.keyboard.press("Control+z");
+  await waitFor(async () => matches(beforeFlip, await pixels(shapeObserver.page)), "undo fill");
+  await shapePage.keyboard.press("Control+y");
+  await waitFor(async () => matches(filled, await pixels(shapeObserver.page)), "redo fill");
+  await shapePage.keyboard.press("Control+z");
+  await waitFor(async () => matches(beforeFlip, await pixels(shapeObserver.page)), "undo fill again");
+  await shapePage.keyboard.press("s");
+  await shapePage.mouse.move(231, 119);
+  await shapePage.mouse.down();
+  await shapePage.mouse.move(580, 271);
+  await shapePage.mouse.up();
+  await shapePage.keyboard.press("f");
+  await shapePage.mouse.click(917, 295); // red swatch
+  await shapePage.mouse.click(853, 490); // opacity -5
+  await shapePage.mouse.click(881, 526); // preserve alpha
+  await shapePage.mouse.click(898, 560); // fill selection
+  await shapePage.keyboard.press("Control+d");
+  await waitFor(() => hasCommand(cmd => {
+    const op = cmd.Raster?.[1]?.Bucket;
+    return op?.area === "Selection" && op.preserve_alpha && op.opacity === 95;
+  }), "selection fill controls");
+  await waitFor(async () => !matches(beforeFlip, await pixels(shapeObserver.page)), "recolored lines");
+  await sameCanvas(shapeClient, shapeObserver, "preserve alpha");
+  const tinted = await pixels(shapeObserver.page);
+  assert(matches(tinted.subarray(0, 4 * 480 * 45), beforeFlip.subarray(0, 4 * 480 * 45)), "blank pixels unchanged");
+  await shapePage.keyboard.press("Control+z");
+  await waitFor(async () => matches(beforeFlip, await pixels(shapeObserver.page)), "undo selection fill");
+  await shapePage.mouse.click(887, 295);
+  console.log("Bounded similar fill, tolerance, remote undo and redo passed");
   // A gradient is a single, bounded layer edit. The selection is local to
   // the sender and is included in the operation, not sent as pointer events.
   await shapePage.keyboard.press("s");

@@ -25,6 +25,7 @@ pub enum Tool {
 #[derive(Default)]
 pub struct View {
     pub tool: Tool,
+    pub(super) fill: super::bucket::Settings,
     pub zoom: f32,
     pub offset: (f32, f32),
     pub drag: Option<Drag>,
@@ -90,7 +91,7 @@ impl Board {
             return;
         }
         self.view.tool = tool;
-        if !matches!(tool, Tool::Select | Tool::Gradient) {
+        if !matches!(tool, Tool::Select | Tool::Gradient | Tool::Fill) {
             self.view.selection = None;
         }
         cx.notify();
@@ -119,17 +120,7 @@ impl Board {
                     };
                     self.view.drag = Some(Drag::Shape(shape, (x, y), (x, y)));
                 }
-                Tool::Fill => self.action(
-                    Command::Raster(
-                        self.active,
-                        Raster::Fill {
-                            x,
-                            y,
-                            color: self.brush.color,
-                        },
-                    ),
-                    cx,
-                ),
+                Tool::Fill => self.bucket_at((x, y), cx),
                 Tool::Pick => {
                     self.select_color(self.session.drawing.color(x, y), cx);
                     self.view.tool = Tool::Draw;
@@ -545,6 +536,9 @@ impl Board {
         if self.view.tool == Tool::Gradient {
             panel = panel.child(self.gradient_controls(cx));
         }
+        if self.view.tool == Tool::Fill {
+            panel = panel.child(self.bucket_controls(cx));
+        }
         let hint = match self.view.tool {
             Tool::Gradient => Some("Shift · Snap to 45°   X · Swap"),
             Tool::Line => Some("Shift · Snap to 45°"),
@@ -552,6 +546,7 @@ impl Board {
             Tool::Rectangle | Tool::Select => Some("Shift · Square"),
             Tool::Ellipse => Some("Shift · Circle"),
             Tool::Draw => Some("[  ]   Adjust size"),
+            Tool::Fill => Some("[  ]   Adjust tolerance"),
             _ => None,
         };
         if let Some(hint) = hint {

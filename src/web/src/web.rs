@@ -5,6 +5,7 @@ mod cache;
 mod desktop;
 #[cfg(windows)]
 pub use desktop::start_desktop;
+mod bucket;
 mod editor;
 mod export;
 mod gradient;
@@ -173,11 +174,18 @@ impl Board {
                 self.flip_selection(key == "v", cx)
             }
             (false, "[" | "]") if self.pointer.is_none() => {
+                if self.view.tool == Tool::Fill {
+                    self.adjust_tolerance(if key == "[" { -1 } else { 1 }, cx);
+                    return true;
+                }
                 let delta = if key == "[" { -1. } else { 1. };
                 self.brush.diameter = (self.brush.diameter + delta).clamp(1., 128.);
                 cx.notify();
             }
-            (false, "f") => self.set_tool(Tool::Fill, cx),
+            (false, "f") if self.pointer.is_none() => {
+                self.view.fill.similar = shift;
+                self.set_tool(Tool::Fill, cx);
+            }
             (false, "g") if self.pointer.is_none() => {
                 self.gradient.radial = shift;
                 self.set_tool(Tool::Gradient, cx);
@@ -248,7 +256,8 @@ impl Board {
             let viewing = matches!(self.view.tool, Tool::Pan | Tool::Pick)
                 || self.view.space
                 || event.button() == 1;
-            if !viewing && !self.ensure_edit_layer(cx) {
+            // The bucket checks its selection before creating an owned layer.
+            if !viewing && self.view.tool != Tool::Fill && !self.ensure_edit_layer(cx) {
                 return;
             }
             if self.start_tool(&event, bounds, cx) {
