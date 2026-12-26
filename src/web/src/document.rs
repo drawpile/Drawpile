@@ -725,7 +725,14 @@ impl Document {
                 continue;
             };
             let pixels = output.get_or_insert_with(|| vec![255; TILE_BYTES]);
-            blend_tile(pixels, &tile.pixels(), layer.opacity, layer.blend);
+            tile.spans(|offset, bytes| {
+                blend_tile(
+                    &mut pixels[offset..offset + bytes.len()],
+                    bytes,
+                    layer.opacity,
+                    layer.blend,
+                );
+            });
         }
         output
     }
@@ -808,8 +815,8 @@ fn blend_tile(pixels: &mut [u8], source: &[u8], opacity: u8, blend: Blend) {
     if opacity == 100 && blend == Blend::Normal {
         // Personal layers are often sparse. Skip whole transparent runs
         // before doing per-pixel blending across the layer stack.
-        for (dst, src) in pixels.chunks_exact_mut(64).zip(source.chunks_exact(64)) {
-            if src == [0; 64] {
+        for (dst, src) in pixels.chunks_exact_mut(32).zip(source.chunks_exact(32)) {
+            if src == [0; 32] {
                 continue;
             }
             for (dst, src) in dst.chunks_exact_mut(4).zip(src.chunks_exact(4)) {

@@ -12,6 +12,56 @@ pub const TILE: u32 = 64;
 pub type TileId = (u32, u32);
 pub(crate) type Pen = (Sample, f32);
 pub const TILE_BYTES: usize = (TILE * TILE * 4) as usize;
+const BLOCK: usize = 8;
+const GRID: usize = TILE as usize / BLOCK;
+const BLOCK_BYTES: usize = BLOCK * BLOCK * 4;
+
+// A thin stroke usually occupies only a few 8x8 blocks in a 64x64 tile.
+// Zero means transparent, otherwise the slot is a one-based block index.
+#[derive(Debug, Clone)]
+pub struct SparseTile {
+    slots: [u8; GRID * GRID],
+    blocks: Vec<[u8; BLOCK_BYTES]>,
+}
+
+impl SparseTile {
+    fn new() -> Self {
+        Self {
+            slots: [0; GRID * GRID],
+            blocks: Vec::new(),
+        }
+    }
+
+    fn block_mut(&mut self, index: usize) -> &mut [u8; BLOCK_BYTES] {
+        let slot = &mut self.slots[index];
+        if *slot == 0 {
+            self.blocks.push([0; BLOCK_BYTES]);
+            *slot = self.blocks.len() as u8;
+        }
+        &mut self.blocks[*slot as usize - 1]
+    }
+
+    fn spans(&self, mut visit: impl FnMut(usize, &[u8])) {
+        for (index, &slot) in self.slots.iter().enumerate() {
+            if slot == 0 {
+                continue;
+            }
+            let start = (index / GRID * BLOCK * TILE as usize + index % GRID * BLOCK) * 4;
+            for (row, bytes) in self.blocks[slot as usize - 1]
+                .chunks_exact(BLOCK * 4)
+                .enumerate()
+            {
+                visit(start + row * TILE as usize * 4, bytes);
+            }
+        }
+    }
+
+    fn expand(&self) -> Vec<u8> {
+        let mut pixels = vec![0; TILE_BYTES];
+        self.spans(|offset, bytes| pixels[offset..offset + bytes.len()].copy_from_slice(bytes));
+        pixels
+    }
+}
 
 // Reuse the compression workspace across tiles. Each tile remains independently decodable.
 thread_local! {
@@ -19,42 +69,129 @@ thread_local! {
         RefCell::new(vec![0; lz4_flex::block::get_maximum_output_size(TILE_BYTES)]);
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub enum Tile {
     Pixels(Vec<u8>),
+    Sparse(SparseTile),
     Packed(Vec<u8>),
+}
+
+impl PartialEq for Tile {
+    fn eq(&self, other: &Self) -> bool {
+        self.pixels() == other.pixels()
+    }
 }
 
 impl Tile {
     pub fn pixels(&self) -> Cow<'_, [u8]> {
         match self {
             Self::Pixels(bytes) => Cow::Borrowed(bytes),
-            Self::Packed(bytes) => Cow::Owned(Self::unpack(bytes).expect("invalid internal tile")),
+            Self::Sparse(sparse) => Cow::Owned(sparse.expand()),
+            Self::Packed(bytes) => Cow::Owned(
+                Self::unpack(bytes)
+                    .expect("invalid internal tile")
+                    .pixels()
+                    .into_owned(),
+            ),
         }
     }
 
-    pub(crate) fn unpack(bytes: &[u8]) -> Option<Vec<u8>> {
-        let mut raw = vec![0; TILE_BYTES];
-        let len = lz4_flex::block::decompress_into(bytes, &mut raw).ok()?;
-        (len == TILE_BYTES).then_some(raw)
+    pub(crate) fn spans(&self, mut visit: impl FnMut(usize, &[u8])) {
+        match self {
+            Self::Sparse(sparse) => sparse.spans(visit),
+            _ => visit(0, &self.pixels()),
+        }
     }
 
-    fn pack(bytes: &[u8]) -> Vec<u8> {
+    // Packed tiles retain their layout. The prefix is either a dense marker
+    // or the list of occupied block positions in allocation order.
+    pub(crate) fn unpack(bytes: &[u8]) -> Option<Self> {
+        let (&count, data) = bytes.split_first()?;
+        if count == u8::MAX {
+            let mut pixels = vec![0; TILE_BYTES];
+            let len = lz4_flex::block::decompress_into(data, &mut pixels).ok()?;
+            return (len == TILE_BYTES).then_some(Self::Pixels(pixels));
+        }
+        let count = count as usize;
+        if count > GRID * GRID {
+            return None;
+        }
+        let (positions, packed) = data.split_at_checked(count)?;
+        let mut sparse = SparseTile::new();
+        for (slot, &index) in positions.iter().enumerate() {
+            let entry = sparse.slots.get_mut(index as usize)?;
+            if *entry != 0 {
+                return None;
+            }
+            *entry = (slot + 1) as u8;
+        }
+        sparse.blocks.resize(count, [0; BLOCK_BYTES]);
+        let bytes = sparse.blocks.as_flattened_mut();
+        let len = lz4_flex::block::decompress_into(packed, bytes).ok()?;
+        (len == bytes.len()).then_some(Self::Sparse(sparse))
+    }
+
+    fn pack(&self) -> Vec<u8> {
+        let mut positions = [0; GRID * GRID];
+        let (count, bytes) = match self {
+            Self::Pixels(bytes) => (u8::MAX, bytes.as_slice()),
+            Self::Sparse(sparse) => {
+                for (index, &slot) in sparse.slots.iter().enumerate() {
+                    if slot != 0 {
+                        positions[slot as usize - 1] = index as u8;
+                    }
+                }
+                (sparse.blocks.len() as u8, sparse.blocks.as_flattened())
+            }
+            Self::Packed(_) => unreachable!(),
+        };
         ENCODER.with_borrow_mut(|scratch| {
             let len =
                 lz4_flex::block::compress_into(bytes, scratch).expect("tile buffer sized for LZ4");
-            scratch[..len].to_vec()
+            let mut packed =
+                Vec::with_capacity(1 + len + if count == u8::MAX { 0 } else { count as usize });
+            packed.push(count);
+            if count != u8::MAX {
+                packed.extend_from_slice(&positions[..count as usize]);
+            }
+            packed.extend_from_slice(&scratch[..len]);
+            packed
         })
     }
 
     pub(crate) fn make_mut(tile: &mut Arc<Self>) -> &mut Vec<u8> {
-        if let Self::Packed(bytes) = tile.as_ref() {
-            *tile = Arc::new(Self::Pixels(
-                Self::unpack(bytes).expect("invalid internal tile"),
-            ));
+        if !matches!(tile.as_ref(), Self::Pixels(_)) {
+            *tile = Arc::new(Self::Pixels(tile.pixels().into_owned()));
         }
         match Arc::make_mut(tile) {
             Self::Pixels(bytes) => bytes,
+            _ => unreachable!(),
+        }
+    }
+
+    fn paint_row(
+        &mut self,
+        row: usize,
+        left: usize,
+        right: usize,
+        mut paint: impl FnMut(usize, &mut [u8]),
+    ) {
+        match self {
+            Self::Pixels(bytes) => {
+                let start = row * TILE as usize * 4;
+                paint(left, &mut bytes[start + left * 4..start + right * 4]);
+            }
+            Self::Sparse(sparse) => {
+                let mut x = left;
+                while x < right {
+                    let index = row / BLOCK * GRID + x / BLOCK;
+                    let end = right.min((x / BLOCK + 1) * BLOCK);
+                    let start = (row % BLOCK * BLOCK + x % BLOCK) * 4;
+                    let block = sparse.block_mut(index);
+                    paint(x, &mut block[start..start + (end - x) * 4]);
+                    x = end;
+                }
+            }
             Self::Packed(_) => unreachable!(),
         }
     }
@@ -97,10 +234,10 @@ pub struct Drawing {
 impl Drawing {
     pub(crate) fn pack(&mut self, shared: &mut HashMap<*const Tile, Arc<Tile>>) {
         for tile in self.tiles.values_mut() {
-            if let Tile::Pixels(bytes) = tile.as_ref() {
+            if !matches!(tile.as_ref(), Tile::Packed(_)) {
                 let packed = shared
                     .entry(Arc::as_ptr(tile))
-                    .or_insert_with(|| Arc::new(Tile::Packed(Tile::pack(bytes))));
+                    .or_insert_with(|| Arc::new(Tile::Packed(tile.pack())));
                 *tile = packed.clone();
             }
         }
@@ -108,7 +245,7 @@ impl Drawing {
 
     pub(crate) fn unpack_tiles(&mut self) {
         for tile in self.tiles.values_mut() {
-            if matches!(tile.as_ref(), Tile::Packed(_)) {
+            if !matches!(tile.as_ref(), Tile::Pixels(_)) {
                 Tile::make_mut(tile);
             }
         }
@@ -120,6 +257,17 @@ impl Drawing {
             .entry(id)
             .or_insert_with(|| Arc::new(Tile::Pixels(vec![0; TILE_BYTES])));
         Tile::make_mut(tile)
+    }
+
+    fn brush_tile(&mut self, id: TileId) -> &mut Tile {
+        let tile = self
+            .tiles
+            .entry(id)
+            .or_insert_with(|| Arc::new(Tile::Sparse(SparseTile::new())));
+        if let Tile::Packed(bytes) = tile.as_ref() {
+            *tile = Arc::new(Tile::unpack(bytes).expect("invalid internal tile"));
+        }
+        Arc::make_mut(tile)
     }
 
     pub fn snapshot(&self) -> Self {
@@ -196,7 +344,7 @@ impl Drawing {
                 if self.clip.as_ref().is_some_and(|tiles| !tiles.contains(&id)) {
                     continue;
                 }
-                let tile = self.tile_mut(id);
+                let tile = self.brush_tile(id);
                 stamp.paint(tile, id, color);
                 while stamps
                     .peek()
@@ -223,7 +371,7 @@ impl Drawing {
                 if self.clip.as_ref().is_some_and(|tiles| !tiles.contains(&id)) {
                     continue;
                 }
-                stamp.paint(self.tile_mut(id), id, color);
+                stamp.paint(self.brush_tile(id), id, color);
                 changed(id);
             }
         }
@@ -275,7 +423,7 @@ impl Stamp {
             .then_some(id)
     }
 
-    fn paint(&self, pixels: &mut [u8], (tx, ty): TileId, color: [f32; 4]) {
+    fn paint(&self, tile: &mut Tile, (tx, ty): TileId, color: [f32; 4]) {
         let x0 = tx * TILE;
         let y0 = ty * TILE;
         let radius2 = self.radius * self.radius;
@@ -283,24 +431,29 @@ impl Stamp {
         let right = self.right.min(x0 + TILE);
         for row in self.top.max(y0)..self.bottom.min(y0 + TILE) {
             let dy = (row as f32 + 0.5 - self.point.y).abs();
-            let start = (((row - y0) * TILE + left - x0) * 4) as usize;
-            let end = start + ((right - left) * 4) as usize;
-            for (i, pixel) in pixels[start..end].chunks_exact_mut(4).enumerate() {
-                let dx = (left as f32 + i as f32 + 0.5 - self.point.x).abs();
-                let coverage = if self.radius < 1. {
-                    (1. - dx).max(0.) * (1. - dy).max(0.)
-                } else {
-                    let normalized = (dx * dx + dy * dy) / radius2;
-                    (1. - normalized * normalized).max(0.)
-                };
-                let alpha = self.point.pressure * coverage;
-                if alpha > 0. {
-                    for (target, source) in pixel.iter_mut().zip(color) {
-                        let old = *target as f32;
-                        *target = (old + alpha * (source - old)).round() as u8;
+            tile.paint_row(
+                (row - y0) as usize,
+                (left - x0) as usize,
+                (right - x0) as usize,
+                |x, pixels| {
+                    for (i, pixel) in pixels.chunks_exact_mut(4).enumerate() {
+                        let dx = (x0 as f32 + x as f32 + i as f32 + 0.5 - self.point.x).abs();
+                        let coverage = if self.radius < 1. {
+                            (1. - dx).max(0.) * (1. - dy).max(0.)
+                        } else {
+                            let normalized = (dx * dx + dy * dy) / radius2;
+                            (1. - normalized * normalized).max(0.)
+                        };
+                        let alpha = self.point.pressure * coverage;
+                        if alpha > 0. {
+                            for (target, source) in pixel.iter_mut().zip(color) {
+                                let old = *target as f32;
+                                *target = (old + alpha * (source - old)).round() as u8;
+                            }
+                        }
                     }
-                }
-            }
+                },
+            );
         }
     }
 }
@@ -311,6 +464,31 @@ mod tests {
 
     fn sample(x: f32, y: f32, pressure: f32) -> Sample {
         Sample { x, y, pressure }
+    }
+
+    #[test]
+    fn sparse_blocks_match_dense_pixels_and_survive_packing() {
+        let mut sparse = Tile::Sparse(SparseTile::new());
+        let mut dense = Tile::Pixels(vec![0; TILE_BYTES]);
+        for (x, y, diameter) in [
+            (63., 62., 7.),
+            (30., 17., 20.),
+            (7., 7., 4.),
+            (42., 44., 21.),
+        ] {
+            let stamp = Stamp::new(diameter, sample(x, y, 0.75));
+            for tile in [&mut sparse, &mut dense] {
+                stamp.paint(tile, (0, 0), [100., 150., 20., 255.]);
+            }
+        }
+        assert_eq!(sparse, dense);
+        for tile in [&sparse, &dense, &Tile::Sparse(SparseTile::new())] {
+            let bytes = tile.pack();
+            assert_eq!(Tile::unpack(&bytes).unwrap(), *tile);
+            assert!(Tile::unpack(&bytes[..bytes.len() - 1]).is_none());
+        }
+        assert!(Tile::unpack(&[2, 0, 0]).is_none());
+        assert!(Tile::unpack(&[1, 64]).is_none());
     }
 
     #[test]

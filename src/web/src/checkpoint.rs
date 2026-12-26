@@ -14,7 +14,7 @@ use std::{
 };
 
 const MAX_BYTES: usize = 64 * 1024 * 1024;
-pub const TAG: u8 = 9;
+pub const TAG: u8 = 10;
 const HEADER: usize = 15;
 
 fn codec() -> impl Options {
@@ -215,7 +215,7 @@ pub(crate) mod tiles {
         for compressed in data {
             let tile = Tile::unpack(compressed).ok_or_else(|| D::Error::custom("invalid tile"))?;
             decoded.push(Arc::new(if cfg!(target_arch = "wasm32") {
-                Tile::Pixels(tile)
+                tile
             } else {
                 Tile::Packed(compressed.to_vec())
             }));

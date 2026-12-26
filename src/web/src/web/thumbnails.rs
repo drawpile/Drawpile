@@ -27,11 +27,13 @@ fn pixel(x: u32, y: u32, tile: Option<&Arc<Tile>>) -> Rgba<u8> {
     };
     // Each preview pixel summarizes one premultiplied RGBA tile.
     let mut sums = [0u32; 4];
-    for sample in tile.pixels().chunks_exact(4) {
-        for (sum, channel) in sums.iter_mut().zip(sample) {
-            *sum += *channel as u32;
+    tile.spans(|_, bytes| {
+        for sample in bytes.chunks_exact(4) {
+            for (sum, channel) in sums.iter_mut().zip(sample) {
+                *sum += *channel as u32;
+            }
         }
-    }
+    });
     let [r, g, b, a] = sums.map(|sum| sum as f32 / (TILE * TILE) as f32);
     if a == 0. {
         return Rgba([bg, bg, bg, 255]);
