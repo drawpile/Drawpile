@@ -172,6 +172,7 @@ pub struct Replica {
     next_id: u64,
     pending: VecDeque<Batch>,
     archive: Option<crate::checkpoint::Archive>,
+    local_png: Option<Vec<u8>>,
     history: ProjectLog,
     sent: usize,
 }
@@ -245,10 +246,37 @@ impl Replica {
     }
 
     pub fn project(&self) -> serde_json::Result<Vec<u8>> {
-        serde_json::to_vec(&(1u32, ProjectCommands(self)))
+        let mut bytes = Vec::new();
+        if let Some(png) = &self.local_png {
+            bytes.extend(b"DPR2");
+            bytes.extend((png.len() as u32).to_le_bytes());
+            bytes.extend(png);
+        }
+        serde_json::to_writer(&mut bytes, &(1u32, ProjectCommands(self)))?;
+        Ok(bytes)
+    }
+
+    pub fn from_file(bytes: &[u8]) -> Option<Self> {
+        if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+            let (drawing, source) = Document::import_png(bytes)?;
+            return Some(Self {
+                drawing,
+                local_png: Some(source),
+                ..Self::default()
+            });
+        }
+        Self::from_project(bytes)
     }
 
     pub fn from_project(bytes: &[u8]) -> Option<Self> {
+        let (mut drawing, local_png, bytes) = if let Some(rest) = bytes.strip_prefix(b"DPR2") {
+            let (len, payload) = rest.split_first_chunk::<4>()?;
+            let (png, json) = payload.split_at_checked(u32::from_le_bytes(*len) as usize)?;
+            let (drawing, source) = Document::import_png(png)?;
+            (drawing, Some(source), json)
+        } else {
+            (Document::default(), None, bytes)
+        };
         let (version, commands): (u32, Vec<(u64, Command)>) = serde_json::from_slice(bytes).ok()?;
         if version != 1
             || commands.len() > 2_097_152
@@ -256,7 +284,6 @@ impl Replica {
         {
             return None;
         }
-        let mut drawing = Document::default();
         let mut dirty = BTreeSet::new();
         let mut history = ProjectLog::default();
         for (client, command) in commands {
@@ -265,6 +292,7 @@ impl Replica {
         }
         Some(Self {
             drawing,
+            local_png,
             history,
             ..Self::default()
         })

@@ -357,7 +357,7 @@ impl Board {
                     if data.len() > max as usize {
                         return None;
                     }
-                    Replica::from_project(&data)
+                    Replica::from_file(&data)
                 })
                 .await;
             let _ = board.update(cx, |b, cx| {
@@ -366,7 +366,9 @@ impl Board {
                 }
                 let dialog = match project {
                     Some(project) => Dialog::Open(Box::new(project)),
-                    None => Dialog::Notice("Cannot open this project (64 MiB limit).".into()),
+                    None => Dialog::Notice(
+                        "Open a DPR or a still PNG up to 2048 × 2048 (64 MiB limit).".into(),
+                    ),
                 };
                 b.dialog(dialog, String::new(), cx);
             });

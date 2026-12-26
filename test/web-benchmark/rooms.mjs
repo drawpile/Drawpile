@@ -366,6 +366,34 @@ async function exerciseRooms(url, room, first, second) {
   await waitFor(async () => matches(saved, await pixels(reopened.page)), "project open");
   await reopened.page.keyboard.press("Control+z");
   await waitFor(async () => !matches(saved, await pixels(reopened.page)), "undo after open");
+  const imported = await open(restart);
+  const sample = new PNG({ width: 256, height: 256 });
+  sample.data.fill(Buffer.from([255, 0, 0, 128]));
+  await imported.page.locator("#project-file").setInputFiles({
+    name: "source.png", mimeType: "image/png", buffer: PNG.sync.write(sample),
+  });
+  const center = (322 * 480 + 240) * 4;
+  await waitFor(async () => (await pixels(imported.page)).subarray(center, center + 3).join() === "255,127,127", "PNG alpha");
+  const original = await pixels(imported.page);
+  await imported.page.mouse.click(440, 422);
+  await waitFor(async () => !matches(original, await pixels(imported.page)), "draw over PNG");
+  const painted = await pixels(imported.page);
+  const saveImage = imported.page.waitForEvent("download");
+  await imported.page.mouse.click(84, 22);
+  const payload = [];
+  for await (const chunk of await (await saveImage).createReadStream()) payload.push(chunk);
+  const imageProject = Buffer.concat(payload);
+  assert.equal(imageProject.subarray(0, 4).toString(), "DPR2");
+  await imported.context.close();
+  const loadedImage = await open(restart);
+  await loadedImage.page.locator("#project-file").setInputFiles({
+    name: "image.dpr", mimeType: "application/octet-stream", buffer: imageProject,
+  });
+  await waitFor(async () => matches(painted, await pixels(loadedImage.page)), "PNG project open");
+  await loadedImage.page.keyboard.press("Control+z");
+  await waitFor(async () => matches(original, await pixels(loadedImage.page)), "undo over PNG");
+  await loadedImage.context.close();
+  console.log("PNG alpha, local project and undo passed");
   await page.mouse.move(440, 400);
   await page.mouse.wheel(0, -100);
   await waitFor(async () => !matches(saved, await pixels(page)), "zoom");

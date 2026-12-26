@@ -232,7 +232,7 @@ impl Board {
         let document = web_sys::window().unwrap().document().unwrap();
         let input: HtmlInputElement = document.create_element("input").unwrap().unchecked_into();
         input.set_type("file");
-        input.set_accept(".dpr,application/json");
+        input.set_accept(".dpr,.png,image/png,application/json");
         input.set_id("project-file");
         input.set_hidden(true);
         document.body().unwrap().append_child(&input).unwrap();
@@ -253,7 +253,7 @@ impl Board {
                         .await
                         .ok()
                         .and_then(|buffer| {
-                            crate::session::Replica::from_project(
+                            crate::session::Replica::from_file(
                                 &js_sys::Uint8Array::new(&buffer).to_vec(),
                             )
                         })
@@ -261,7 +261,9 @@ impl Board {
                     None
                 };
                 let Some(project) = project else {
-                    let _ = window.alert_with_message("Cannot open this Drawpile Rust project.");
+                    let _ = window.alert_with_message(
+                        "Open a DPR project or a still PNG up to 2048 × 2048 (64 MiB limit).",
+                    );
                     return;
                 };
                 let _ = board.update(&mut app, |board, cx| {
@@ -293,7 +295,14 @@ impl Board {
             .session
             .project()
             .map_err(|err| JsValue::from_str(&err.to_string()))
-            .and_then(|data| download(&data, "application/json", "drawing.dpr"));
+            .and_then(|data| {
+                let mime = if data.starts_with(b"DPR2") {
+                    "application/octet-stream"
+                } else {
+                    "application/json"
+                };
+                download(&data, mime, "drawing.dpr")
+            });
         if result.is_err() {
             let _ = web_sys::window()
                 .unwrap()

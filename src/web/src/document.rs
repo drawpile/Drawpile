@@ -8,6 +8,8 @@ use std::{
 
 pub const MAX_LAYERS: usize = 255;
 
+mod png_import;
+
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Layer {
     pub id: u64,
