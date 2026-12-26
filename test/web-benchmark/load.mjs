@@ -13,14 +13,17 @@ import { PNG } from "pngjs";
 
 const sizes = process.argv.slice(2).map(Number);
 if (!sizes.length) sizes.push(8, 32, 64, 128);
-assert(sizes.every(n => Number.isInteger(n) && n >= 1 && n <= 247));
 const cycles = Number(process.env.DRAWPILE_LOAD_CYCLES ?? 1);
 const stressUndo = process.env.DRAWPILE_LOAD_UNDO === "1";
+const activePen = process.env.DRAWPILE_LOAD_PEN === "1";
+// Nine layers at peak belong to the editor, including its temporary copy.
+assert(sizes.every(n => Number.isInteger(n) && n >= 1 && n + 9 + Number(activePen) <= 255));
 const pattern = process.env.DRAWPILE_LOAD_PATTERN ?? "sweep";
 assert(["sweep", "sketch"].includes(pattern));
 assert(Number.isInteger(cycles) && cycles > 0);
 const ticks = 60 * cycles, interval = 100;
-assert(sizes.every(n => n * (ticks + 1) + 13 * cycles + 3 <= 1048576), "Workload exceeds the room history limit");
+const penBudget = activePen ? 1 + ticks * 8 : 0;
+assert(sizes.every(n => n * (ticks + 1) + 13 * cycles + 3 + penBudget <= 1048576), "Workload exceeds the room history limit");
 const dir = fileURLToPath(new URL("../../src/web/", import.meta.url));
 mkdirSync("results", { recursive: true });
 const out = resolve(mkdtempSync("results/load-"));
@@ -165,6 +168,7 @@ async function observe(browser, url, name) {
     const stats = window.stats = { offset: 0, ready: false, calls: [], gaps: [], longTasks: [], bytes: 0 };
     const decoder = new TextDecoder();
     stats.edits = {};
+    stats.sent = 0;
     new PerformanceObserver(list => {
       for (const task of list.getEntries()) stats.longTasks.push(task.duration);
     }).observe({ type: "longtask" });
@@ -176,6 +180,10 @@ async function observe(browser, url, name) {
     }
     requestAnimationFrame(frame);
     window.WebSocket = class extends WebSocket {
+      send(data) {
+        super.send(data);
+        if (typeof data !== "string") stats.sent++;
+      }
       set onmessage(handler) {
         super.onmessage = event => {
           if (typeof event.data === "string") return handler.call(this, event);
@@ -262,19 +270,48 @@ async function run(browser, url, count) {
       s.lastGap = s.gaps.length;
       const tasks = s.longTasks.length - (s.lastTask ?? 0);
       s.lastTask = s.longTasks.length;
-      return { offset: s.offset, gaps, tasks, wasmBytes: window.benchmarkMemory.buffer.byteLength,
+      return { offset: s.offset, sent: s.sent, gaps, tasks, wasmBytes: window.benchmarkMemory.buffer.byteLength,
         painting: document.body.hasAttribute("data-painting") };
     });
     const { gaps, ...metrics } = snapshot;
     const record = { writers: count, pattern, elapsedMs: Math.round(performance.now() - start),
-      target, ...metrics, frames: gaps.length, frameGapMs: gaps.length ? summary(gaps) : null };
+      target: target + metrics.sent, ...metrics, frames: gaps.length, frameGapMs: gaps.length ? summary(gaps) : null };
     windows.push(record);
     appendFileSync(resolve(out, "windows.jsonl"), JSON.stringify(record) + "\n");
   };
-  await live.page.evaluate(() => {
+  await live.page.evaluate(active => {
     window.stats.longTasks = [];
     window.stats.recording = true;
-  });
+    if (!active) return;
+    // Exercise the real pointer and optimistic local edit paths. Drive
+    // them on the browser's frame clock, independently of Node writers.
+    const canvas = document.querySelector("canvas");
+    const costs = [];
+    let request, step = 0;
+    function dispatch(type) {
+      const start = performance.now();
+      const up = type === "pointerup";
+      canvas.dispatchEvent(new PointerEvent(type, {
+        bubbles: true, cancelable: true, pointerId: 77, pointerType: "pen",
+        isPrimary: true, button: type === "pointermove" ? -1 : 0,
+        buttons: up ? 0 : 1, pressure: up ? 0 : .7,
+        clientX: 370 + (step % 30) * 5, clientY: 360 + 61 * Math.sin(step / 17),
+      }));
+      costs.push(performance.now() - start);
+    }
+    function draw() {
+      dispatch(step % 30 ? "pointermove" : "pointerdown");
+      if (step % 30 === 29) dispatch("pointerup");
+      step++;
+      request = requestAnimationFrame(draw);
+    }
+    request = requestAnimationFrame(draw);
+    window.finishPen = () => {
+      cancelAnimationFrame(request);
+      if (step % 30) dispatch("pointerup");
+      return { costs, samples: step, batches: window.stats.sent };
+    };
+  }, activePen);
   const start = performance.now();
   for (let tick = 0; tick < ticks; tick++) {
     const due = start + tick * interval;
@@ -298,15 +335,17 @@ async function run(browser, url, count) {
         .catch(error => { sampleError = error; }).finally(() => { sampling = undefined; });
     }
   }
-  const expected = peers.reduce((n, p) => n + p.id, 0);
-  assert.equal(expected, count * (ticks + 1) + edits.size * cycles + cycles);
+  const pen = activePen ? await live.page.evaluate(() => window.finishPen()) : null;
+  if (pen) assert(pen.batches > 1 && pen.samples > 0, "active browser did not send pen strokes");
+  const nodeBatches = peers.reduce((n, p) => n + p.id, 0);
+  assert.equal(nodeBatches, count * (ticks + 1) + edits.size * cycles + cycles);
+  const expected = nodeBatches + (pen?.batches ?? 0);
   await waitFor(() => peers.every(p => p.offset === expected), "all peers synced");
   const elapsed = performance.now() - start;
   await sampling;
   if (sampleError) throw sampleError;
   assert.equal(sent.size, 0);
-  const after = resources();
-  assert.equal(latency.length, expected - 1 - count);
+  assert.equal(latency.length, nodeBatches - 1 - count);
   assert.equal(new Set(peers.map(p => p.hash.copy().digest("hex"))).size, 1, "different histories");
   const liveStats = await live.page.evaluate(async expected => {
     const start = performance.now();
@@ -320,6 +359,7 @@ async function run(browser, url, count) {
   }, expected);
   assert.equal(liveStats.offset, expected);
   const settledMs = performance.now() - start;
+  const after = resources();
   writeFileSync(resolve(out, "live-" + count + ".json"), JSON.stringify({
     expected, elapsed, settledMs, windows, frameGapMs: summary(liveStats.gaps),
     wasmBytes: liveStats.wasmBytes, longTasks: liveStats.longTasks.length, server: after,
@@ -427,7 +467,8 @@ async function run(browser, url, count) {
   await late.page.close();
   for (const peer of peers) peer.ws.close();
   const result = {
-    writers: count, editors: 1, observers: 1, batches: expected,
+    writers: count, editors: 1, observers: activePen ? 0 : 1, batches: expected,
+    browserPen: pen && { samples: pen.samples, batches: pen.batches, dispatchMs: summary(pen.costs) },
     samples: (count * ticks - (stressUndo ? 4 * cycles : 0)) * 6,
     elapsedMs: elapsed, settledMs, pattern, windows, senderDelayMs: summary(schedule),
     replay: { png, maxDiff, meanDiff },
@@ -453,7 +494,7 @@ try {
   const url = data.toString().trim();
   browser = await chromium.launch({ channel: "chrome" });
   const report = { browser: browser.version(), cpu: cpus()[0].model, cores: availableParallelism(),
-    interval, ticks, stressUndo, runs: [] };
+    interval, ticks, stressUndo, activePen, runs: [] };
   console.log(out);
   for (const size of sizes) {
     report.runs.push(await run(browser, url, size));
