@@ -9,6 +9,13 @@ use crate::{
 const END: u8 = 0x80;
 const JSON: u8 = 0;
 
+// Only brush-only batches have a trailing sequence of fixed-size samples.
+// This also works on a checkpoint header before the samples are restored.
+pub(crate) const SAMPLE_BYTES: usize = 12;
+pub(crate) fn sample_tail(tag: u8) -> usize {
+    (tag & !END) as usize * SAMPLE_BYTES
+}
+
 pub fn encode_batch(batch: &Batch) -> Vec<u8> {
     let mut data = Vec::with_capacity(32 + 12 * batch.commands.len());
     data.extend(batch.client.to_le_bytes());

@@ -205,7 +205,7 @@ async function observe(browser, url, name) {
           const data = new DataView(event.data);
           stats.bytes += data.byteLength;
           let offset = data.getUint32(8, true);
-          if (data.getUint8(12) === 12) {
+          if (data.getUint8(12) === 13) {
             stats.checkpoint ??= { offset, bytes: 0, decodeMs: 0, parts: 0 };
             handler.call(this, event);
             stats.checkpoint.bytes += data.byteLength;
@@ -286,7 +286,8 @@ async function replayRoom(browser, url, { room, minimum }) {
     }
     assert.deepEqual(errors, []);
     await page.close();
-    runs.push({ mode, png, ...metrics });
+    const { rss, peak } = resources();
+    runs.push({ mode, png, ...metrics, server: { rssBytes: rss, peakBytes: peak } });
     console.log(JSON.stringify(runs.at(-1)));
     writeFileSync(resolve(out, "replay.json"), JSON.stringify({
       replaySource, room, browser: browser.version(), runs,
@@ -477,7 +478,7 @@ async function run(browser, url, count) {
   let warm, restoredEditMs;
   if (late.checkpoint) {
     await late.page.waitForFunction(async () => {
-      const cache = await caches.open("drawpile-checkpoint-v12");
+      const cache = await caches.open("drawpile-checkpoint-v13");
       return !!(await cache.match("/.drawpile/last-checkpoint"));
     });
     // A cached prefix must still accept new commands sent after the initial join.

@@ -14,7 +14,9 @@ use std::{
 };
 
 const MAX_BYTES: usize = 64 * 1024 * 1024;
-pub const TAG: u8 = 12;
+pub const TAG: u8 = 13;
+mod archive;
+pub(crate) use archive::Archive;
 const HEADER: usize = 15;
 
 fn codec() -> impl Options {
@@ -49,20 +51,21 @@ pub fn encode_part(
     bytes.extend([TAG, part as u8, document.layers.len() as u8]);
     let codec = bincode::DefaultOptions::new();
     if part == 0 {
-        let mut history = Vec::with_capacity(batches.iter().map(|b| b.len() + 2).sum());
-        for batch in batches {
-            history.extend(u16::try_from(batch.len()).ok()?.to_le_bytes());
-            history.extend_from_slice(batch);
+        if batches.len() != offset {
+            return None;
         }
-        let compressed = lz4_flex::block::compress_prepend_size(&history);
-        bytes.extend((compressed.len() as u32).to_le_bytes());
-        bytes.extend(compressed);
+        bytes.extend(0u32.to_le_bytes());
+        archive::encode(batches, &mut bytes)?;
+        let length = u32::try_from(bytes.len() - HEADER - 4).ok()?;
+        bytes[HEADER..HEADER + 4].copy_from_slice(&length.to_le_bytes());
         codec.serialize_into(&mut bytes, document).ok()?;
     } else {
         let layer = document.layers.get(part - 1)?;
         codec.serialize_into(&mut bytes, layer).ok()?;
     }
-    Some(bytes)
+    // A poorly compressible first page may exceed the original estimate.
+    // Decline the snapshot before sending any parts so the server can replay.
+    (bytes.len() <= capacity).then_some(bytes)
 }
 
 pub struct Incoming {
@@ -87,20 +90,13 @@ impl Incoming {
         }
         let length = u32::from_le_bytes(bytes.get(HEADER..HEADER + 4)?.try_into().ok()?) as usize;
         let (compressed, body) = bytes[HEADER + 4..].split_at_checked(length)?;
-        let (size, _) = lz4_flex::block::uncompressed_size(compressed).ok()?;
-        if size > MAX_BYTES || offset * 19 > size {
-            return None;
-        }
         Some(Self {
             epoch,
             offset,
             count,
             bytes: bytes.len(),
             document: codec().deserialize(body).ok()?,
-            archive: Archive {
-                count: offset,
-                compressed: compressed.to_vec(),
-            },
+            archive: Archive::parse(offset, compressed)?,
         })
     }
 
@@ -146,40 +142,6 @@ fn header(bytes: &[u8]) -> Option<(u64, usize, usize, usize)> {
     let epoch = u64::from_le_bytes(header[..8].try_into().ok()?);
     let offset = u32::from_le_bytes(header[8..12].try_into().ok()?) as usize;
     Some((epoch, offset, header[13] as usize, count))
-}
-
-// Undo uses the document's per-layer mark log. Only project export needs
-// the complete ordered command stream from before the checkpoint.
-pub(crate) struct Archive {
-    count: usize,
-    compressed: Vec<u8>,
-}
-
-impl Archive {
-    pub(crate) fn write<S: serde::ser::SerializeSeq>(&self, seq: &mut S) -> Result<(), S::Error> {
-        use serde::ser::Error;
-        let raw = lz4_flex::block::decompress_size_prepended(&self.compressed)
-            .map_err(S::Error::custom)?;
-        let mut rest = raw.as_slice();
-        for _ in 0..self.count {
-            let Some((&len, data)) = rest.split_first_chunk::<2>() else {
-                return Err(S::Error::custom("truncated archived batch"));
-            };
-            let (bytes, next) = data
-                .split_at_checked(u16::from_le_bytes(len) as usize)
-                .ok_or_else(|| S::Error::custom("invalid archived batch size"))?;
-            let batch = wire::decode_batch(bytes)
-                .ok_or_else(|| S::Error::custom("invalid archived batch"))?;
-            for command in batch.commands {
-                seq.serialize_element(&(batch.client, command))?;
-            }
-            rest = next;
-        }
-        if !rest.is_empty() {
-            return Err(S::Error::custom("unexpected archived data"));
-        }
-        Ok(())
-    }
 }
 
 pub(crate) mod tiles {
