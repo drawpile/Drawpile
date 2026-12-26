@@ -20,11 +20,12 @@ for (const dir of dirs) {
     groups.get(r.writers).push(r);
   }
   for (const group of groups.values()) {
-    const {writers, pattern} = group[0];
-    assert(group.every((r,i) => r.pattern === pattern && (!i || r.elapsedMs > group[i-1].elapsedMs)),
+    const {writers, pattern, interval = 100} = group[0];
+    assert(group.every((r,i) => r.pattern === pattern && (r.interval ?? 100) === interval
+      && (!i || r.elapsedMs > group[i-1].elapsedMs)),
       "Expected a single drawing run per writer count");
     const complete = done.find(run => run.writers === writers && run.pattern === pattern);
-    console.log(`${writers}人 / ${pattern} / ${complete ? "完了" : "最終結果なし"}\n`);
+    console.log(`${writers}人 / ${pattern} / 6点ごとに${interval} ms / ${complete ? "完了" : "最終結果なし"}\n`);
     console.log("| 経過秒 | WASM MB | 区間増分 MB | サーバー常駐 / ピーク MB | 最大フレーム間隔 ms | 長いタスク | 最大未反映バッチ数 |");
     console.log("|---:|---:|---:|---:|---:|---:|---:|");
     for (let i = 0; i < group.length; i += 10) {

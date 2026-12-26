@@ -22,8 +22,13 @@ assert(sizes.every(n => Number.isInteger(n) && n >= 1 && n + 9 + Number(activePe
 const pattern = process.env.DRAWPILE_LOAD_PATTERN ?? "sweep";
 assert(["sweep", "sketch"].includes(pattern));
 assert(Number.isInteger(cycles) && cycles > 0);
-const ticks = 60 * cycles, interval = 100;
-const penBudget = activePen ? 1 + ticks * 8 : 0;
+const ticks = 60 * cycles, interval = Number(process.env.DRAWPILE_LOAD_INTERVAL_MS ?? 100);
+assert(Number.isInteger(interval) && interval >= 100 && interval <= 1000
+  && 6000 % interval === 0 && (ticks * interval) % 6000 === 0,
+  "Choose 100–1000 ms dividing 6000 evenly and a whole number of 6 s windows");
+const windowTicks = 6000 / interval;
+// The browser pen stays on the frame clock as simulated writers slow down.
+const penBudget = activePen ? 1 + Math.ceil(ticks * interval * 80 / 1000) : 0;
 assert(sizes.every(n => n * (ticks + 1) + 13 * cycles + 3 + penBudget <= 1048576), "Workload exceeds the room history limit");
 const dir = fileURLToPath(new URL("../../src/web/", import.meta.url));
 mkdirSync("results", { recursive: true });
@@ -57,7 +62,7 @@ const metadata = {
   started: new Date().toISOString(), node: process.version, platform: process.platform,
   serverSha256: fingerprint(binary), wasmSha256: fingerprint("dist/drawpile_bg.wasm"),
   indexSha256: fingerprint("dist/index.html"), workerSha256: fingerprint("dist/export-worker.js"),
-  sizes, pattern, cycles, stressUndo, activePen, replaySource, projectSource,
+  sizes, pattern, cycles, interval, stressUndo, activePen, replaySource, projectSource,
 };
 writeFileSync(resolve(out, "run.json"), JSON.stringify(metadata, null, 2));
 const server = spawn(executable, [], {
@@ -428,7 +433,7 @@ async function run(browser, url, count) {
         painting: document.body.hasAttribute("data-painting") };
     });
     const { gaps, ...metrics } = snapshot;
-    const record = { writers: count, pattern, elapsedMs: Math.round(performance.now() - start),
+    const record = { writers: count, pattern, interval, elapsedMs: Math.round(performance.now() - start),
       serverMemory: memory.read(),
       target: target + metrics.sent, ...metrics, frames: gaps.length, frameGapMs: gaps.length ? summary(gaps) : null };
     windows.push(record);
@@ -484,7 +489,7 @@ async function run(browser, url, count) {
     if (edits.has(tick % 60)) editor.send(edit(edits.get(tick % 60)));
     delivery.push(Math.max(...peers.map(p => p.ws.bufferedAmount)));
     if (sampleError) throw sampleError;
-    if (tick % 60 === 59 && !sampling) {
+    if ((tick + 1) % windowTicks === 0 && !sampling) {
       // Do not stall the sender clock if the main thread is behind.
       sampling = sample(peers.reduce((n, p) => n + p.id, 0))
         .catch(error => { sampleError = error; }).finally(() => { sampling = undefined; });
