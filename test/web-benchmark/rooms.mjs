@@ -466,6 +466,23 @@ async function exerciseRooms(url, room, first, second) {
     await sameCanvas(shapeClient, shapeObserver, "constrained " + shape);
   }
   await shapePage.screenshot({ path: "results/constrained.png" });
+  const beforeFlip = await pixels(shapeObserver.page);
+  for (const key of ["h", "v"]) {
+    await shapePage.keyboard.press("s");
+    await shapePage.mouse.move(231, 119);
+    await shapePage.mouse.down();
+    await shapePage.mouse.move(580, 271);
+    await shapePage.mouse.up();
+    await shapePage.keyboard.press(key);
+    await shapePage.keyboard.press("Escape");
+    await waitFor(() => hasCommand(cmd => cmd.Raster?.[1]?.Flip?.vertical === (key === "v")), "flip " + key);
+    await waitFor(async () => !matches(beforeFlip, await pixels(shapeObserver.page)), "flip pixels " + key);
+    await sameCanvas(shapeClient, shapeObserver, "flip " + key);
+    await shapePage.keyboard.press("Control+z");
+    await waitFor(async () => matches(beforeFlip, await pixels(shapeObserver.page)), "undo flip " + key);
+    await sameCanvas(shapeClient, shapeObserver, "undo flip " + key);
+  }
+  console.log("Horizontal and vertical selection flips and remote undo passed");
   shapePage.once("dialog", dialog => dialog.accept("Outlines"));
   await shapePage.mouse.click(1090, 208);
   await waitFor(() => hasCommand(cmd => cmd.Rename?.[1] === "Outlines"), "rename");

@@ -3,6 +3,45 @@ use crate::drawing::{Brush, Drawing, SIDE, Sample, TILE, TILE_BYTES, Tile, TileI
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, sync::Arc};
 
+// Apply the axis swap first, then reflect the destination axes. The same
+// mapping drives tile sharing, individual pixels and undo dependencies.
+#[derive(Clone, Copy)]
+pub(crate) struct Orientation {
+    swap: bool,
+    flip_x: bool,
+    flip_y: bool,
+}
+
+impl Orientation {
+    pub(crate) fn rotation(turns: u8) -> Self {
+        Self {
+            swap: turns % 2 == 1,
+            flip_x: matches!(turns, 1 | 2),
+            flip_y: matches!(turns, 2 | 3),
+        }
+    }
+
+    pub(crate) fn mirror(vertical: bool) -> Self {
+        Self {
+            swap: false,
+            flip_x: !vertical,
+            flip_y: vertical,
+        }
+    }
+
+    fn map(self, x: u32, y: u32, w: u32, h: u32) -> (u32, u32) {
+        let (x, y, w, h) = if self.swap {
+            (y, x, h, w)
+        } else {
+            (x, y, w, h)
+        };
+        (
+            if self.flip_x { w - 1 - x } else { x },
+            if self.flip_y { h - 1 - y } else { y },
+        )
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Rect {
     pub x: u32,
@@ -48,7 +87,7 @@ impl Rect {
         self,
         tile: TileId,
         other: Rect,
-        turns: u8,
+        orientation: Orientation,
         reverse: bool,
     ) -> Option<Rect> {
         let range = |origin: u32, size: u32, index: u32| {
@@ -62,14 +101,14 @@ impl Rect {
         let mut h = self.h;
         let flip = |(start, end): (u32, u32), size| (size - end, size - start);
         if reverse {
-            if matches!(turns, 1 | 2) {
+            if orientation.flip_x {
                 x = flip(x, w);
             }
-            if matches!(turns, 2 | 3) {
+            if orientation.flip_y {
                 y = flip(y, h);
             }
         }
-        if turns % 2 == 1 {
+        if orientation.swap {
             std::mem::swap(&mut x, &mut y);
             std::mem::swap(&mut w, &mut h);
         }
@@ -86,10 +125,10 @@ impl Rect {
         x = scale(x, w, other.w);
         y = scale(y, h, other.h);
         if !reverse {
-            if matches!(turns, 1 | 2) {
+            if orientation.flip_x {
                 x = flip(x, other.w);
             }
-            if matches!(turns, 2 | 3) {
+            if orientation.flip_y {
                 y = flip(y, other.h);
             }
         }
@@ -188,6 +227,10 @@ pub enum Raster {
         turns: u8,
         copy: bool,
     },
+    Flip {
+        rect: Rect,
+        vertical: bool,
+    },
 }
 
 impl Raster {
@@ -203,7 +246,7 @@ impl Raster {
                     && (1.0..=128.0).contains(&brush.diameter)
             }
             Self::Fill { x, y, .. } => x < SIDE && y < SIDE,
-            Self::Delete(rect) => rect.valid(),
+            Self::Delete(rect) | Self::Flip { rect, .. } => rect.valid(),
             Self::Transform {
                 from, to, turns, ..
             } => from.valid() && to.valid() && turns < 4,
@@ -229,62 +272,47 @@ impl Raster {
                 drawing.fill(x, y, [color[0], color[1], color[2], 255], dirty)
             }
             Self::Delete(rect) => drawing.clear(rect, dirty),
+            Self::Flip { rect, vertical } => {
+                drawing.transform(rect, rect, Orientation::mirror(vertical), false, dirty)
+            }
             Self::Transform {
                 from,
                 to,
                 turns,
                 copy,
-            } => {
-                // The original tiles stay shared, including when source and destination overlap.
-                let mut source = drawing.clone();
-                if !tile_aligned(from, to, turns) {
-                    source.unpack_tiles();
-                }
-                if !copy {
-                    drawing.clear(from, dirty);
-                }
-                drawing.blit(&source, from, to, turns, dirty);
-            }
+            } => drawing.transform(from, to, Orientation::rotation(turns), copy, dirty),
         }
     }
 }
 
-fn tile_aligned(from: Rect, to: Rect, turns: u8) -> bool {
-    let size = if turns % 2 == 0 {
+fn tile_aligned(from: Rect, to: Rect, orientation: Orientation) -> bool {
+    let size = if !orientation.swap {
         (from.w, from.h)
     } else {
         (from.h, from.w)
     };
-    turns < 4
-        && size == (to.w, to.h)
+    size == (to.w, to.h)
         && [from.x, from.y, from.w, from.h, to.x, to.y]
             .iter()
             .all(|v| v % TILE == 0)
 }
 
-fn rotate(x: u32, y: u32, width: u32, height: u32, turns: u8) -> (u32, u32) {
-    match turns {
-        0 => (x, y),
-        1 => (height - 1 - y, x),
-        2 => (width - 1 - x, height - 1 - y),
-        _ => (y, width - 1 - x),
-    }
-}
-
 // Adjacent coordinates of a filled layer can all point at one Arc.
 // Rotate each distinct source once, preserving sharing for opaque output.
-fn rotated_tile(tile: &Arc<Tile>, turns: u8) -> Option<(Arc<Tile>, bool)> {
+fn oriented_tile(tile: &Arc<Tile>, orientation: Orientation) -> Option<(Arc<Tile>, bool)> {
     let bytes = tile.pixels();
     if bytes.chunks_exact(4).all(|p| p[3] == 0) {
         return None;
     }
     let opaque = bytes.chunks_exact(4).all(|p| p[3] == 255);
-    if turns == 0 || bytes.chunks_exact(4).all(|p| p == &bytes[..4]) {
+    if !(orientation.swap || orientation.flip_x || orientation.flip_y)
+        || bytes.chunks_exact(4).all(|p| p == &bytes[..4])
+    {
         return Some((tile.clone(), opaque));
     }
     let mut output = vec![0; TILE_BYTES];
     for (i, src) in bytes.chunks_exact(4).enumerate() {
-        let (x, y) = rotate(i as u32 % TILE, i as u32 / TILE, TILE, TILE, turns);
+        let (x, y) = orientation.map(i as u32 % TILE, i as u32 / TILE, TILE, TILE);
         let at = ((y * TILE + x) * 4) as usize;
         output[at..at + 4].copy_from_slice(src);
     }
@@ -303,26 +331,43 @@ fn over(dst: &mut [u8], pixel: &[u8]) {
 }
 
 impl Drawing {
-    pub fn blit(
+    fn transform(
+        &mut self,
+        from: Rect,
+        to: Rect,
+        orientation: Orientation,
+        copy: bool,
+        dirty: &mut BTreeSet<TileId>,
+    ) {
+        let mut source = self.clone();
+        if !tile_aligned(from, to, orientation) {
+            source.unpack_tiles();
+        }
+        if !copy {
+            self.clear(from, dirty);
+        }
+        self.blit(&source, from, to, orientation, dirty);
+    }
+
+    pub(crate) fn blit(
         &mut self,
         source: &Self,
         from: Rect,
         to: Rect,
-        turns: u8,
+        orientation: Orientation,
         dirty: &mut BTreeSet<TileId>,
     ) {
-        if tile_aligned(from, to, turns) {
+        if tile_aligned(from, to, orientation) {
             let mut transformed = std::collections::HashMap::new();
             for (x, y) in from.tiles() {
                 let Some(tile) = source.tiles.get(&(x, y)) else {
                     continue;
                 };
-                let (dx, dy) = rotate(
+                let (dx, dy) = orientation.map(
                     x - from.x / TILE,
                     y - from.y / TILE,
                     from.w / TILE,
                     from.h / TILE,
-                    turns,
                 );
                 let id = (to.x / TILE + dx, to.y / TILE + dy);
                 if self.clip.as_ref().is_some_and(|clip| !clip.contains(&id)) {
@@ -330,7 +375,7 @@ impl Drawing {
                 }
                 let Some((src, opaque)) = transformed
                     .entry(Arc::as_ptr(tile))
-                    .or_insert_with(|| rotated_tile(tile, turns))
+                    .or_insert_with(|| oriented_tile(tile, orientation))
                 else {
                     continue;
                 };
@@ -364,16 +409,16 @@ impl Drawing {
                 })
                 .collect()
         };
-        let rotated = turns % 2 == 1;
+        let rotated = orientation.swap;
         let (xs, ys) = if rotated {
             (
-                axis(to.h, from.x, from.w, turns == 3),
-                axis(to.w, from.y, from.h, turns == 1),
+                axis(to.h, from.x, from.w, orientation.flip_y),
+                axis(to.w, from.y, from.h, orientation.flip_x),
             )
         } else {
             (
-                axis(to.w, from.x, from.w, turns == 2),
-                axis(to.h, from.y, from.h, turns == 2),
+                axis(to.w, from.x, from.w, orientation.flip_x),
+                axis(to.h, from.y, from.h, orientation.flip_y),
             )
         };
         let mut last = None;
@@ -473,7 +518,7 @@ impl Drawing {
     }
 
     fn clear(&mut self, rect: Rect, dirty: &mut BTreeSet<TileId>) {
-        if tile_aligned(rect, rect, 0) {
+        if tile_aligned(rect, rect, Orientation::rotation(0)) {
             for id in rect.tiles() {
                 if self.clip.as_ref().is_none_or(|clip| clip.contains(&id))
                     && self.tiles.remove(&id).is_some()
@@ -567,6 +612,12 @@ impl Drawing {
 mod tests {
     use super::*;
 
+    fn orientations() -> impl Iterator<Item = Orientation> {
+        (0..4)
+            .map(Orientation::rotation)
+            .chain([Orientation::mirror(false), Orientation::mirror(true)])
+    }
+
     #[test]
     fn shift_shapes_keep_equal_sides_and_stay_on_the_canvas() {
         assert_eq!(Shape::Line.constrained_end((15, 20), (75, 35)), (75, 20));
@@ -600,8 +651,8 @@ mod tests {
                 p.copy_from_slice(&[(i % 64) as u8, (i / 64) as u8, id.1 as u8, alpha]);
             }
         }
-        for turns in 0..4 {
-            let (w, h) = if turns % 2 == 0 {
+        for orientation in orientations() {
+            let (w, h) = if !orientation.swap {
                 (128, 192)
             } else {
                 (192, 128)
@@ -619,10 +670,16 @@ mod tests {
                 target.fill(0, 0, [20, 90, 150, 255], &mut dirty);
             }
             // A one-pixel shift forces the generic, unaligned blitter.
-            reference.blit(&source, from, Rect { x: 257, ..to }, turns, &mut dirty);
+            reference.blit(
+                &source,
+                from,
+                Rect { x: 257, ..to },
+                orientation,
+                &mut dirty,
+            );
             fast.clip = Some(to.tiles().filter(|&id| id != (4, 4)).collect());
             dirty.clear();
-            fast.blit(&source, from, to, turns, &mut dirty);
+            fast.blit(&source, from, to, orientation, &mut dirty);
             assert_eq!(dirty, fast.clip.clone().unwrap());
             for y in to.y..to.y + h {
                 for x in to.x..to.x + w {
@@ -654,7 +711,7 @@ mod tests {
             w: 89,
             h: 215,
         };
-        for turns in 0..4 {
+        for orientation in orientations() {
             let mut source = Drawing::default();
             for id in from.tiles() {
                 let tile = source.tile_mut(id);
@@ -663,7 +720,7 @@ mod tests {
                 }
             }
             let mut result = Drawing::default();
-            result.blit(&source, from, to, turns, &mut BTreeSet::new());
+            result.blit(&source, from, to, orientation, &mut BTreeSet::new());
             let mut observed = BTreeSet::new();
             for y in to.y..to.y + to.h {
                 for x in to.x..to.x + to.w {
@@ -673,13 +730,13 @@ mod tests {
             }
             for (src, dst) in observed {
                 assert!(
-                    from.project(src, to, turns, false)
+                    from.project(src, to, orientation, false)
                         .unwrap()
                         .tiles()
                         .any(|id| id == dst)
                 );
                 assert!(
-                    to.project(dst, from, turns, true)
+                    to.project(dst, from, orientation, true)
                         .unwrap()
                         .tiles()
                         .any(|id| id == src)
@@ -716,7 +773,7 @@ mod tests {
             target.paint_run(61, 67, y, [0, 0, 255, 255], &mut dirty);
         }
         dirty.clear();
-        target.blit(&source, from, to, 1, &mut dirty);
+        target.blit(&source, from, to, Orientation::rotation(1), &mut dirty);
         for y in 0..4 {
             for x in 0..6 {
                 let src = source.pixel(63 + y / 2, 64 - x / 2);

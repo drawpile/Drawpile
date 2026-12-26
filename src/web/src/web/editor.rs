@@ -223,6 +223,18 @@ impl Board {
         cx.notify();
     }
 
+    pub(super) fn flip_selection(&mut self, vertical: bool, cx: &mut Context<Self>) {
+        if self.pointer.is_none()
+            && self.owns(self.active)
+            && let Some(rect) = self.view.selection
+        {
+            self.action(
+                Command::Raster(self.active, Raster::Flip { rect, vertical }),
+                cx,
+            );
+        }
+    }
+
     fn transform(&mut self, factor: f32, rotate: bool, copy: bool, cx: &mut Context<Self>) {
         let Some(from) = self.view.selection else {
             return;
@@ -498,6 +510,21 @@ impl Board {
                     },
                 )));
             }
+            panel = panel.child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .justify_between()
+                    .flex_none()
+                    .child(
+                        button("Flip H", false)
+                            .on_click(cx.listener(|b, _, _, cx| b.flip_selection(false, cx))),
+                    )
+                    .child(
+                        button("Flip V", false)
+                            .on_click(cx.listener(|b, _, _, cx| b.flip_selection(true, cx))),
+                    ),
+            );
             panel = panel.child(
                 button("Delete area", false)
                     .on_click(cx.listener(|board, _, _, cx| board.delete_selection(cx))),

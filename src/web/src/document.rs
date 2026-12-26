@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use crate::drawing::{Brush, Drawing, Pen, SIDE, Sample, TILE, TILE_BYTES, Tile, TileId};
-use crate::raster::{Raster, Rect};
+use crate::raster::{Orientation, Raster, Rect};
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
@@ -200,7 +200,22 @@ impl Layer {
                     MarkKind::Raster(Raster::Transform {
                         from, to, turns, ..
                     }) => {
-                        extend_projection(&mut affected, from, to, turns, false);
+                        extend_projection(
+                            &mut affected,
+                            from,
+                            to,
+                            Orientation::rotation(turns),
+                            false,
+                        );
+                    }
+                    MarkKind::Raster(Raster::Flip { rect, vertical }) => {
+                        extend_projection(
+                            &mut affected,
+                            rect,
+                            rect,
+                            Orientation::mirror(vertical),
+                            false,
+                        );
                     }
                     MarkKind::Raster(Raster::Fill { .. }) => {
                         // Flood connectivity can change far from the edited tile.
@@ -227,7 +242,10 @@ impl Layer {
                 MarkKind::Raster(Raster::Transform {
                     from, to, turns, ..
                 }) => {
-                    extend_projection(&mut needed, to, from, turns, true);
+                    extend_projection(&mut needed, to, from, Orientation::rotation(turns), true);
+                }
+                MarkKind::Raster(Raster::Flip { rect, vertical }) => {
+                    extend_projection(&mut needed, rect, rect, Orientation::mirror(vertical), true);
                 }
                 MarkKind::Raster(Raster::Fill { .. })
                     if !base.tiles.is_empty() || first_stroke != Some(mark.stroke) =>
@@ -272,10 +290,16 @@ fn canvas() -> Rect {
     }
 }
 
-fn extend_projection(tiles: &mut BTreeSet<TileId>, from: Rect, to: Rect, turns: u8, reverse: bool) {
+fn extend_projection(
+    tiles: &mut BTreeSet<TileId>,
+    from: Rect,
+    to: Rect,
+    orientation: Orientation,
+    reverse: bool,
+) {
     let projected: Vec<_> = tiles
         .iter()
-        .filter_map(|&id| from.project(id, to, turns, reverse))
+        .filter_map(|&id| from.project(id, to, orientation, reverse))
         .flat_map(Rect::tiles)
         .collect();
     tiles.extend(projected);
@@ -818,7 +842,8 @@ impl Mark {
             MarkKind::Point(_, _, segment) => segment.bounds(),
             MarkKind::End => None,
             MarkKind::Raster(Raster::Fill { .. }) => Some(canvas()),
-            MarkKind::Raster(Raster::Delete(rect)) | MarkKind::Paste(_, _, rect) => Some(rect),
+            MarkKind::Raster(Raster::Delete(rect) | Raster::Flip { rect, .. })
+            | MarkKind::Paste(_, _, rect) => Some(rect),
             MarkKind::Raster(Raster::Transform { from, to, copy, .. }) => {
                 if !copy {
                     extra = Some(from);
@@ -852,7 +877,9 @@ impl Mark {
             }
             MarkKind::End => drawing.end_stroke(self.client),
             MarkKind::Raster(op) => op.apply(self.client, drawing, dirty),
-            MarkKind::Paste(source, from, to) => drawing.blit(source, *from, *to, 0, dirty),
+            MarkKind::Paste(source, from, to) => {
+                drawing.blit(source, *from, *to, Orientation::rotation(0), dirty)
+            }
         }
     }
 }
@@ -1058,6 +1085,31 @@ mod tests {
         let mut continued = original;
         continued.draw(2, brush, point(400.), |_| {});
         assert_eq!(doc.layers[0].drawing.tiles, continued.tiles);
+    }
+
+    #[test]
+    fn mirrored_stroke_tracks_undo_and_redo_across_tile_boundaries() {
+        for vertical in [false, true] {
+            let mut doc = Document::default();
+            let mut dirty = BTreeSet::new();
+            dot(&mut doc, 1, 0, [0, 0, 255]);
+            let rect = Rect {
+                x: 0,
+                y: 0,
+                w: 193,
+                h: 135,
+            };
+            doc.raster(2, 0, Raster::Flip { rect, vertical }, &mut dirty);
+            let (x, y) = if vertical { (0, 134) } else { (192, 0) };
+            assert_eq!(doc.color(x, y), [0, 0, 255]);
+            assert_eq!(doc.color(0, 0), [255; 3]);
+            doc.undo(1, false, &mut dirty);
+            assert_eq!(doc.color(x, y), [255; 3]);
+            doc.undo(1, true, &mut dirty);
+            assert_eq!(doc.color(x, y), [0, 0, 255]);
+            doc.undo(2, false, &mut dirty);
+            assert_eq!(doc.color(0, 0), [0, 0, 255]);
+        }
     }
 
     #[test]

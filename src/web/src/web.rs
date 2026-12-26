@@ -148,6 +148,9 @@ impl Board {
             (false, " " | "space") => self.view.space = true,
             (false, "escape") => self.set_tool(Tool::Draw, cx),
             (false, "delete") => self.delete_selection(cx),
+            (false, "h" | "v") if self.view.selection.is_some() => {
+                self.flip_selection(key == "v", cx)
+            }
             (false, "[" | "]") if self.pointer.is_none() => {
                 let delta = if key == "[" { -1. } else { 1. };
                 self.brush.diameter = (self.brush.diameter + delta).clamp(1., 128.);
