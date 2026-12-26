@@ -4,17 +4,7 @@
 
 ## 実行
 
-リポジトリのルートから実行します。ハードウェア、ブラウザ、表示モード、ネットワーク設定を揃えて比較してください。
-
-```powershell
-cd test/web-benchmark
-npm ci
-npm run benchmark -- --build ../../buildemrelease/bin
-```
-
-`--build` はビルド済みの Web アプリのディレクトリです。パスは `test/web-benchmark` からの相対パスか絶対パスで指定します。別の環境で作った Web ビルドをディレクトリごとコピーしても実行できます。
-
-### Rust / GPUI 版
+ハードウェア、ブラウザ、表示モード、ネットワーク設定を揃えて比較してください。既定の配布先は `src/web/dist` です。別の Rust 版と比較するときは `--build` に `test/web-benchmark` からの相対パスか絶対パスを指定できます。
 
 リポジトリのルートから実行します。Rust 1.100.1、wasm-pack 0.14.0、Node.js 20 以上を使います。GPUI 0.3.0 の単一スレッド版を WebGL2 対応ブラウザで動かします。
 
@@ -23,7 +13,7 @@ rustup toolchain install 1.100.1 --profile minimal --target wasm32-unknown-unkno
 node src/web/build.mjs
 cd test/web-benchmark
 npm ci
-npm run benchmark -- --build ../../src/web/dist
+npm run benchmark
 ```
 
 Rust 版は 2048 × 2048 のキャンバス、筆圧ブラシ、消しゴム、レイヤー、取り消し・やり直し、PNG 保存を実装した試作です。既存の Sketch のサイズ曲線、硬さ、間隔を参考に、64 × 64 のタイルを更新します。通常のベンチマークは単独描画モードを使います。共同描画の実行手順は [Rust Web 版の README](../../src/web/README.md) にあります。
@@ -52,16 +42,7 @@ node compare.mjs results/BASELINE results/RUST
 
 描画量の目安として、線の中央部分の赤成分から黒の被覆量を計算します。各列で中心線の上下4 pxを合計し、真っ黒な画素の数に換算した平均値です。色、線の太さ、透明度の差を含みます。
 
-Web ビルドがない場合は、Linux 上でこのリポジトリの [Emscripten ビルドスクリプト](../../pkg/emscripten/build.bash) を使います。Emscripten 3.1.50 を有効にし、Qt のビルドに必要な開発環境、CMake、Ninja、Python、Node.js、npm を用意します。リポジトリのルートで次を実行します。
-
-```bash
-bash pkg/emscripten/build.bash hostsetup
-bash pkg/emscripten/build.bash emsetup
-bash pkg/emscripten/build.bash configure
-cmake --build buildemrelease
-```
-
-初回の `hostsetup` と `emsetup` は Qt 6.7.2 などの依存関係を構築します。同じ環境で再ビルドするときは `cmake --build buildemrelease` を実行します。
+旧 Qt 版を新たに測定する場合は分岐元 `local-validation` のベンチマークを使います。このブランチでは Rust Web 版だけを起動します。以前に記録した結果ディレクトリは引き続き `compare.mjs` で比較できます。
 
 ## 共同描画の遅延と通信量
 
@@ -160,8 +141,8 @@ WASM は区間末の線形メモリ容量で、増分は前の区間末との差
 ## 計測条件
 
 - 既定はヘッドレス Chrome で5回。各回で新しいブラウザを起動し、HTTP キャッシュを無効にします。CDP の回線設定は上下 6 MiB/s、遅延 40 ms です。ループバックの速度で測る場合は `--network local` を指定します。
-- 配信は一時的なループバック専用 HTTP サーバーで行います。COOP と COEP を設定し、WASM と JavaScript などは gzip で配信します。素材の `assets.bundle` はビルド時の形式で配信します。
-- 更新確認を無効にし、Qt の起動引数に `--blank 2048x2048xFFFFFF` を指定します。表示領域は 1280 × 800、DPR は 1、言語は英語です。既定の Sketch ブラシを使います。
+- 配信は一時的なループバック専用 HTTP サーバーで行います。COOP と COEP を設定し、WASM と JavaScript などは gzip で配信します。
+- 2048 × 2048 の白紙から開始します。表示領域は 1280 × 800、DPR は 1、言語は英語です。既定のブラシを使います。
 - `--runs 1` で動作確認、`--startup-only` で起動だけの測定、`--headed` でブラウザを表示して実行できます。
 
 ## 結果の読み方
@@ -170,8 +151,8 @@ WASM は区間末の線形メモリ容量で、増分は前の区間末との差
 
 | 指標 | 測定方法 |
 | --- | --- |
-| `canvasMs` | Start ボタンのクリックから最初の可視 canvas を検出したアニメーションフレームまで。Qt は Shadow DOM 内、Rust は GPUI が最初の描画処理を行った後に検出します。ページ読み込みと更新確認は対象外です。 |
-| `transferBytes` | Qt 版は `init.js`、`drawpile.js`、`drawpile.wasm`、`assets.bundle`、Rust 版は `drawpile.js` と `drawpile_bg.wasm` の Resource Timing の transferSize 合計。HTTP ヘッダーを含みます。 |
+| `canvasMs` | Start ボタンのクリックから GPUI の初回描画後に可視 canvas を検出したフレームまで。ページの読み込みは対象外です。 |
+| `transferBytes` | `drawpile.js` と `drawpile_bg.wasm` の Resource Timing の transferSize 合計。HTTP ヘッダーを含みます。 |
 | `strokeMs` | 各回20本の筆圧ストロークを描き、全試行のサンプルを集計します。ペンの pointerdown から線を検出した最初の CDP フレームまでの時間です。 |
 | `startupMemory` / `finalMemory` | 描画前後の WASM 線形メモリの容量とページの JS ヒープ使用量。GPU、ワーカーの JS ヒープ、ブラウザ全体の常駐メモリは対象外です。 |
 

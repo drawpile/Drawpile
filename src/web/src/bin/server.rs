@@ -588,14 +588,15 @@ mod server {
     }
 
     fn asset(
+        dist: &std::path::Path,
         name: &'static str,
         mime: &'static str,
     ) -> std::io::Result<axum::routing::MethodRouter<Server>> {
-        let bytes = Bytes::from(std::fs::read(format!("dist/{name}"))?);
+        let bytes = Bytes::from(std::fs::read(dist.join(name))?);
         let gzip = if name == "index.html" {
             None
         } else {
-            Some(Bytes::from(std::fs::read(format!("dist/{name}.gz"))?))
+            Some(Bytes::from(std::fs::read(dist.join(format!("{name}.gz")))?))
         };
         Ok(get(move |headers: HeaderMap| async move {
             let accepts_gzip = headers
@@ -632,23 +633,36 @@ mod server {
 
     pub async fn run() -> std::io::Result<()> {
         let address = std::env::var("DRAWPILE_ADDR").unwrap_or_else(|_| "127.0.0.1:8080".into());
-        let path = std::env::var_os("DRAWPILE_DB").unwrap_or_else(|| "data/rooms.redb".into());
-        let db = store::open(std::path::Path::new(&path))?;
+        // Both workspace and package launches must see the same existing rooms.
+        // A standalone installation keeps dist/ and data/ in the working directory.
+        let package = std::path::Path::new("src/web");
+        let root = if package.join("Cargo.toml").is_file() {
+            package
+        } else {
+            std::path::Path::new(".")
+        };
+        let dist = root.join("dist");
+        let path = std::env::var_os("DRAWPILE_DB")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| root.join("data/rooms.redb"));
         let app = Router::new()
-            .route("/", asset("index.html", "text/html; charset=utf-8")?)
-            .route("/drawpile.js", asset("drawpile.js", "text/javascript")?)
+            .route("/", asset(&dist, "index.html", "text/html; charset=utf-8")?)
+            .route(
+                "/drawpile.js",
+                asset(&dist, "drawpile.js", "text/javascript")?,
+            )
             .route(
                 "/export-worker.js",
-                asset("export-worker.js", "text/javascript")?,
+                asset(&dist, "export-worker.js", "text/javascript")?,
             )
             .route(
                 "/drawpile_bg.wasm",
-                asset("drawpile_bg.wasm", "application/wasm")?,
+                asset(&dist, "drawpile_bg.wasm", "application/wasm")?,
             )
             .route("/ws/{room}", get(upgrade))
             .with_state(Server {
                 rooms: Rooms::default(),
-                db,
+                db: store::open(&path)?,
                 snapshots: snapshots::Budget {
                     workers: Arc::new(Semaphore::new(2)),
                     memory: Arc::new(Semaphore::new(128)),

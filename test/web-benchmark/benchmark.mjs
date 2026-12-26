@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { mkdir, writeFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
+import { fileURLToPath } from "node:url";
 import { resolve, join } from "node:path";
 import { chromium } from "playwright-core";
 import { serve } from "./server.mjs";
 import { draw, startX, strokeLength } from "./stroke.mjs";
 
 const { values: options } = parseArgs({ options: {
-  build: { type: "string" },
+  build: { type: "string", default: fileURLToPath(new URL("../../src/web/dist/", import.meta.url)) },
   runs: { type: "string", default: "5" },
   network: { type: "string", default: "limited" },
   channel: { type: "string", default: "chrome" },
@@ -17,7 +18,7 @@ const { values: options } = parseArgs({ options: {
 const count = Number(options.runs);
 if (!options.build || !Number.isSafeInteger(count) || count < 1 ||
     !["limited", "local"].includes(options.network)) {
-  throw new Error("Usage: npm run benchmark -- --build PATH [--runs 5] [--network limited|local]");
+  throw new Error("Usage: npm run benchmark -- [--build PATH] [--runs 5] [--network limited|local]");
 }
 
 const viewport = { width: 1280, height: 800 };
@@ -37,23 +38,11 @@ function summarize(values) {
   };
 }
 
-// Install before the startup button is clicked. Keep the production loader and
-// drawing code intact, but open a known document instead of the welcome dialog.
-function instrument(client) {
-  const load = window.qtLoad;
-  if (client === "qt") {
-    window.qtLoad = function (config) {
-      config.arguments = ["--blank", "2048x2048xFFFFFF"];
-      window.benchmarkMemory = config.wasmMemory;
-      return load(config);
-    };
-  }
+function instrument() {
   document.querySelector("#startup > button").addEventListener("click", () => {
     const start = performance.now();
     function check() {
-      const root = client === "qt"
-        ? document.querySelector("#qt-shadow-container")?.shadowRoot
-        : document.querySelector("body[data-ready]");
+      const root = document.querySelector("body[data-ready]");
       const visible = root && [...root.querySelectorAll("canvas")].some(canvas =>
         canvas.clientWidth > 0 && canvas.clientHeight > 0 && canvas.checkVisibility());
       if (visible) {
@@ -66,13 +55,13 @@ function instrument(client) {
   }, { once: true, capture: true });
 }
 
-async function run(browser, url, client, index) {
+async function run(browser, url, index) {
   const context = await browser.newContext({ viewport, deviceScaleFactor: 1, locale: "en-US" });
   const page = await context.newPage();
   page.setDefaultTimeout(60000);
   page.on("pageerror", error => console.error(error.message));
   page.on("console", msg => {
-    if (msg.type() === "error" && !msg.text().includes("Update check blocked")) {
+    if (msg.type() === "error") {
       console.error(msg.text().slice(0, 300));
     }
   });
@@ -81,16 +70,14 @@ async function run(browser, url, client, index) {
     await cdp.send("Network.enable");
     await cdp.send("Network.setCacheDisabled", { cacheDisabled: true });
     if (network) await cdp.send("Network.emulateNetworkConditions", network);
-    await page.goto(url + "?standalone=1&blockupdatecheck=1");
+    await page.goto(url);
     if (!await page.evaluate(() => crossOriginIsolated)) throw new Error("COOP/COEP required");
     const button = page.locator("#startup > button").first();
     await button.waitFor();
-    await page.evaluate(instrument, client);
+    await page.evaluate(instrument);
     await button.click();
     await page.waitForFunction(() => window.canvasMs !== undefined);
-    const files = client === "qt"
-      ? ["init.js", "drawpile.js", "drawpile.wasm", "assets.bundle"]
-      : ["drawpile.js", "drawpile_bg.wasm"];
+    const files = ["drawpile.js", "drawpile_bg.wasm"];
     const startup = await page.evaluate(files => ({
       commit: document.documentElement.dataset.commit,
       canvasMs: window.canvasMs,
@@ -133,7 +120,7 @@ try {
     const browser = await chromium.launch({ channel: options.channel, headless: !options.headed });
     try {
       report.browser = browser.version();
-      const result = await run(browser, url, client, index);
+      const result = await run(browser, url, index);
       runs.push(result);
       console.log(index, round(result.canvasMs), "ms", result.transferBytes, "bytes");
       report.summary = {

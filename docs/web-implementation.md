@@ -2,7 +2,7 @@
 
 ## 移植状況の要約
 
-新しい Web 版と Windows 版は [src/web](../src/web/README.md) からビルドする。Web は Rust と GPUI の WASM、Windows は GPUI と D3D11 を使う。旧 Qt クライアントの機能は移植途中で、従来の CMake と Emscripten のビルド経路も残している。旧版を削除して機能を失うことは避けた。
+このブランチは `local-validation` の `c67deaf09` から分岐した。ルートの Cargo ワークスペースは [src/web](../src/web/README.md) の1パッケージで、Web は Rust と GPUI の WASM、Windows は GPUI と D3D11 を使う。従来の Qt / CMake / Emscripten のソースとビルド経路は分岐元に残した。以下の分岐前の調査で言及する旧版のパスやファイル数は `local-validation` のもの。旧実装をブランチから外した機能は移植済みとして数えない。
 
 | 領域 | Rust 版で実装した範囲 | 制限・未確認の範囲 |
 |---|---|---|

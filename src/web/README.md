@@ -7,13 +7,14 @@ Rust 1.100.1、Node.js 20 以上、wasm-pack 0.14.0、WebGL2 対応ブラウザ�
 ```powershell
 rustup toolchain install 1.100.1 --profile minimal --target wasm32-unknown-unknown
 node src/web/build.mjs
-cd src/web
-cargo +1.100.1 run --locked --target-dir target/native --bin server
+cargo run --locked --release --bin server
 ```
 
 [ローカルの Web 版](http://127.0.0.1:8080/) で Start を押すと単独描画、New room を押すと共同描画を開始します。共同描画はアドレスバーの URL を別のブラウザで開き、Join room を押すと参加できます。
 
 Renderer は通常 Automatic のまま使えます。同じ Chrome で複数の画面を開くときに既存の画面が止まる場合は、両方の起動画面で WebGL2 を選んでから開始してみてください。WebGL2 は [直接指定した URL](http://127.0.0.1:8080/?renderer=webgl2) でも使えます。選択はそのタブの URL に残り、Share が作る招待リンクには含まれません。描画面が開けなかった場合は Choose another renderer で同じルームの起動画面に戻れます。
+
+ルートの Cargo.lock とリリース設定を使います。Cargo の既定出力先は `src/web/target` です。作業ディレクトリがルートでも `src/web` でも、同じ `src/web/dist` と `src/web/data/rooms.redb` を使います。実行ファイルを単体で配置する場合は、起動ディレクトリに `dist` を置いてください。
 
 ## 配布ファイルと依存関係の確認
 

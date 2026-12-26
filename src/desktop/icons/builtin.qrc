@@ -1,6 +1,0 @@
-<RCC>
-    <qresource prefix="/icons">
-        <file>drawpile.png</file>
-        <file>censored.svg</file>
-    </qresource>
-</RCC>

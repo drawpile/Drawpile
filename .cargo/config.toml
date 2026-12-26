@@ -1,0 +1,3 @@
+# Keep the Web build, native client and benchmark launchers on the same paths.
+[build]
+target-dir = "src/web/target"

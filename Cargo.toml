@@ -1,22 +1,8 @@
 [workspace]
-resolver = "2"
-members = [
-    "src/drawdance/rust",
-    "src/tools/dprectool",
-    "src/tools/drawpile-cmd",
-    "src/tools/drawpile-timelapse",
-]
+resolver = "3"
+members = ["src/web"]
 
-[workspace.package]
-version = "2.3.2-pre"
-publish = false
-edition = "2021"
-license = "GPL-3.0-or-later"
-
-[profile.relwithdebinfo]
-inherits = "release"
-debug = true
-
-[profile.minsizerel]
-inherits = "release"
-opt-level = "s"
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = "debuginfo"
