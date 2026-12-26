@@ -12,6 +12,7 @@ import { chromium } from "playwright-core";
 import { PNG } from "pngjs";
 import { monitorMemory } from "./server-memory.mjs";
 import { startJoinProbe, joinTimeline } from "./join-probe.mjs";
+import { frameCounts } from "./frame-pauses.mjs";
 
 const sizes = process.argv.slice(2).map(Number);
 if (!sizes.length) sizes.push(8, 32, 64, 128);
@@ -387,7 +388,8 @@ async function joinWhileDrawing(browser, url, name, live, latency, start) {
   const report = { ...metrics, joinProcess, beganMs, readyMs, memoryBefore, memoryAfter,
     incumbent: { renderer: live.renderer, from: from.offset, through: during.offset, sent: during.sent,
       timeline: joinTimeline(during.probe, navigationEpochMs, clickedMs, metrics.firstReady.navigationMs),
-      frames: during.gaps.length, frameGapMs: during.gaps.length ? summary(during.gaps) : null,
+      frames: during.gaps.length, frameCounts: frameCounts(during.gaps),
+      frameGapMs: during.gaps.length ? summary(during.gaps) : null,
       syncMs: during.calls.length ? summary(during.calls) : null, longTasks: during.tasks,
       editMs: Object.fromEntries(during.edits.filter(([, v]) => v.length)
         .map(([name, v]) => [name, { count: v.length, ...summary(v) }])),
@@ -551,7 +553,8 @@ async function run(browser, url, count) {
       serverMemory: memory.read(),
       ackMs: acknowledged.length ? summary(acknowledged) : null,
       slowAcks: acknowledged.filter(ms => ms >= 100).length,
-      target: target + metrics.sent, ...metrics, frames: gaps.length, frameGapMs: gaps.length ? summary(gaps) : null };
+      target: target + metrics.sent, ...metrics, frames: gaps.length, frameCounts: frameCounts(gaps),
+      frameGapMs: gaps.length ? summary(gaps) : null };
     windows.push(record);
     appendFileSync(resolve(out, "windows.jsonl"), JSON.stringify(record) + "\n");
   };
@@ -655,8 +658,9 @@ async function run(browser, url, count) {
     assert.deepEqual(observer.errors, []);
     await observer.page.close();
   }
+  const counts = frameCounts(liveStats.gaps);
   writeFileSync(resolve(out, "live-" + count + ".json"), JSON.stringify({
-    expected, elapsed, settledMs, windows, frameGapMs: summary(liveStats.gaps),
+    expected, elapsed, settledMs, windows, frameGapMs: summary(liveStats.gaps), frameCounts: counts,
     wasmBytes: liveStats.wasmBytes, longTasks: liveStats.longTasks.length, server: after,
   }, null, 2));
   const late = await observe(browser, url, name);
@@ -769,6 +773,7 @@ async function run(browser, url, count) {
       peakBytes: after.peak, joinedRssBytes: joined.rss, joinedPeakBytes: joined.peak,
       deliveredBytes: peers.reduce((total,p) => total + p.bytes,0) },
     browser: { renderer: live.renderer, syncMs: summary(liveStats.calls), frameGapMs: summary(liveStats.gaps),
+      frameCounts: counts,
       editMs: Object.fromEntries(Object.entries(liveStats.edits).map(([name, times]) =>
         [name, { count: times.length, ...summary(times) }])),
       longTasks: liveStats.longTasks.length, longestTaskMs: Math.max(0, ...liveStats.longTasks),

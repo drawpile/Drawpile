@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { pauseSummary } from "./frame-pauses.mjs";
 
 const dirs = process.argv.slice(2);
 assert(dirs.length, "Usage: node soak-report.mjs results/load-… [results/load-…]");
@@ -40,6 +41,17 @@ for (const dir of dirs) {
       console.log(`| ${Math.round(end.elapsedMs/1000)} | ${mb(end.wasmBytes)} | ${delta} | ${server} | ${gap} | ${tasks} | ${lag} |`);
     }
     console.log();
+    const { sampled, affected, missing, worst, counts, fullRun } = pauseSummary(group, complete);
+    console.log(`フレーム間隔が25 ms以上の区間は観測${sampled}区間中${affected}区間、欠測${missing}区間。\n`);
+    if (worst) {
+      const ack = worst.ackMs?.p95 == null ? "欠測" : worst.ackMs.p95 + " ms";
+      console.log(`区間最大は開始${(worst.elapsedMs / 1000).toFixed(1)}秒までの${worst.frameGapMs.max} ms。`
+        + `同じ区間の ACK p95 は${ack}、長いタスクは${worst.tasks}件。\n`);
+    }
+    if (counts) {
+      console.log(`${fullRun ? "終了処理まで" : "観測区間内"}のフレーム間隔${counts.total}件中、`
+        + `25 ms以上${counts.over25}件、50 ms以上${counts.over50}件、100 ms以上${counts.over100}件。\n`);
+    }
     // Compare samples 100 six-second windows apart. Use the observed time
     // difference for the rate, not the nominal sender schedule.
     if (group.length > 100) {
