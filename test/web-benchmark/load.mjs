@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { spawn, execFileSync } from "node:child_process";
 import { createHash, randomUUID, randomBytes } from "node:crypto";
 import { once } from "node:events";
-import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { availableParallelism, cpus } from "node:os";
 import { resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -27,6 +27,19 @@ assert(sizes.every(n => n * (ticks + 1) + 13 * cycles + 3 + penBudget <= 1048576
 const dir = fileURLToPath(new URL("../../src/web/", import.meta.url));
 mkdirSync("results", { recursive: true });
 const out = resolve(mkdtempSync("results/load-"));
+const replaySource = process.env.DRAWPILE_REPLAY_SOURCE;
+let fixture;
+if (replaySource) {
+  assert(/^load-[a-zA-Z0-9_-]+$/.test(replaySource), "Expected a results directory name");
+  const source = resolve("results", replaySource);
+  const report = JSON.parse(readFileSync(resolve(source, "report.json"), "utf8"));
+  const run = report.runs.find(run => run.writers === sizes[0]);
+  assert(run && sizes.length === 1, "Choose a single writer count from the saved run");
+  const room = process.env.DRAWPILE_REPLAY_ROOM ?? run.room;
+  assert(/^[a-f0-9-]{36}$/.test(room), "Supply DRAWPILE_REPLAY_ROOM for older reports");
+  fixture = { room, minimum: run.batches };
+  copyFileSync(resolve(source, "rooms.redb"), resolve(out, "rooms.redb"));
+}
 const server = spawn(process.env.DRAWPILE_SERVER || "target/release/server", [], {
   cwd: dir, env: { ...process.env, DRAWPILE_ADDR: "127.0.0.1:0", DRAWPILE_DB: resolve(out, "rooms.redb") },
   stdio: ["ignore", "pipe", "inherit"],
@@ -165,7 +178,8 @@ async function observe(browser, url, name) {
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   await page.addInitScript(() => {
-    const stats = window.stats = { offset: 0, ready: false, calls: [], gaps: [], longTasks: [], bytes: 0 };
+    const stats = window.stats = { offset: 0, ready: false, calls: [], gaps: [], longTasks: [], bytes: 0,
+      replay: { frames: 0, ms: 0, maxMs: 0 } };
     const decoder = new TextDecoder();
     stats.edits = {};
     stats.sent = 0;
@@ -213,6 +227,12 @@ async function observe(browser, url, name) {
           }
           const apply = performance.now();
           handler.call(this, event);
+          if (!stats.ready) {
+            const ms = performance.now() - apply;
+            stats.replay.frames++;
+            stats.replay.ms += ms;
+            stats.replay.maxMs = Math.max(ms, stats.replay.maxMs);
+          }
           stats.offset = offset;
           stats.ready = !!data.getUint8(12);
           if (stats.recording) {
@@ -236,10 +256,42 @@ async function join(page, address) {
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await page.waitForFunction(() => !document.body.hasAttribute("data-painting"));
   const joinMs = performance.now() - start;
-  const { bytes, checkpoint, offset, wasmBytes } = await page.evaluate(() => ({
+  const { bytes, checkpoint, offset, wasmBytes, replay } = await page.evaluate(() => ({
     ...window.stats, wasmBytes: window.benchmarkMemory.buffer.byteLength,
   }));
-  return { joinMs, checkpoint, bytes, offset, wasmBytes };
+  return { joinMs, checkpoint, bytes, offset, wasmBytes, replay };
+}
+
+async function exportPng({page}) {
+  const download = page.waitForEvent("download");
+  await page.mouse.click(80, 22);
+  const chunks = [];
+  for await (const data of await (await download).createReadStream()) chunks.push(data);
+  return Buffer.concat(chunks);
+}
+
+// Reuse one immutable workload, including the validation edits after the live run.
+// First render without snapshots to get an independent pixel reference.
+async function replayRoom(browser, url, { room, minimum }) {
+  const runs = [];
+  for (const mode of ["log", "checkpoint"]) {
+    const { page, errors, ...metrics } = await observe(browser, url,
+      room + (mode === "log" ? "&checkpoint=false" : ""));
+    assert(metrics.offset >= minimum, "Saved log is incomplete or belongs to a different room");
+    if (mode === "log") assert(!metrics.checkpoint);
+    const png = createHash("sha256").update(await exportPng({page})).digest("hex");
+    if (runs.length) {
+      assert.equal(metrics.offset, runs[0].offset);
+      assert.equal(png, runs[0].png, "checkpoint replay must match full history");
+    }
+    assert.deepEqual(errors, []);
+    await page.close();
+    runs.push({ mode, png, ...metrics });
+    console.log(JSON.stringify(runs.at(-1)));
+    writeFileSync(resolve(out, "replay.json"), JSON.stringify({
+      replaySource, room, browser: browser.version(), runs,
+    }, null, 2));
+  }
 }
 
 async function run(browser, url, count) {
@@ -384,13 +436,6 @@ async function run(browser, url, count) {
     writeFileSync(resolve(out, "replay.png"), b);
     throw new Error(`live and replay canvases differ: max ${maxDiff}, mean ${meanDiff}`);
   }
-  const exportPng = async ({page}) => {
-    const download = page.waitForEvent("download");
-    await page.mouse.click(80, 22);
-    const chunks = [];
-    for await (const data of await (await download).createReadStream()) chunks.push(data);
-    return Buffer.concat(chunks);
-  };
   const exports = await Promise.all([live, late].map(exportPng));
   if (!exports[0].equals(exports[1])) {
     writeFileSync(resolve(out, "live-export.png"), exports[0]);
@@ -467,7 +512,7 @@ async function run(browser, url, count) {
   await late.page.close();
   for (const peer of peers) peer.ws.close();
   const result = {
-    writers: count, editors: 1, observers: activePen ? 0 : 1, batches: expected,
+    room: name, writers: count, editors: 1, observers: activePen ? 0 : 1, batches: expected,
     browserPen: pen && { samples: pen.samples, batches: pen.batches, dispatchMs: summary(pen.costs) },
     samples: (count * ticks - (stressUndo ? 4 * cycles : 0)) * 6,
     elapsedMs: elapsed, settledMs, pattern, windows, senderDelayMs: summary(schedule),
@@ -482,7 +527,7 @@ async function run(browser, url, count) {
       longTasks: liveStats.longTasks.length, longestTaskMs: Math.max(0, ...liveStats.longTasks),
       wasmBytes: liveStats.wasmBytes, lateJoinWasmBytes: late.wasmBytes,
       lateJoinMs: late.joinMs, lateJoinBytes: late.bytes,
-      checkpoint: late.checkpoint, warm, restoredEditMs, zoom16Ms: zoom },
+      checkpoint: late.checkpoint, replay: late.replay, warm, restoredEditMs, zoom16Ms: zoom },
   };
   console.log(JSON.stringify({ ...result, windows: windows.length }));
   return result;
@@ -496,7 +541,9 @@ try {
   const report = { browser: browser.version(), cpu: cpus()[0].model, cores: availableParallelism(),
     interval, ticks, stressUndo, activePen, runs: [] };
   console.log(out);
-  for (const size of sizes) {
+  if (fixture) {
+    await replayRoom(browser, url, fixture);
+  } else for (const size of sizes) {
     report.runs.push(await run(browser, url, size));
     writeFileSync(resolve(out, "report.json"), JSON.stringify(report, null, 2));
   }
