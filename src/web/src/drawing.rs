@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+use crate::raster::Gradient;
 use serde::{Deserialize, Serialize};
 use std::{
     borrow::Cow,
@@ -93,6 +94,7 @@ thread_local! {
 
 #[derive(Debug, Clone)]
 pub enum Tile {
+    Gradient(Gradient, TileId),
     Pixels(Vec<u8>),
     Sparse(SparseTile),
     Rows(Box<[TileRow]>),
@@ -108,6 +110,7 @@ impl PartialEq for Tile {
 impl Tile {
     pub fn pixels(&self) -> Cow<'_, [u8]> {
         match self {
+            Self::Gradient(effect, id) => Cow::Owned(effect.pixels(*id)),
             Self::Pixels(bytes) => Cow::Borrowed(bytes),
             Self::Sparse(sparse) => Cow::Owned(sparse.expand()),
             Self::Rows(rows) => {
@@ -165,6 +168,16 @@ impl Tile {
     // or the list of occupied block positions in allocation order.
     pub(crate) fn unpack(bytes: &[u8]) -> Option<Self> {
         let (&count, data) = bytes.split_first()?;
+        if count == 254 {
+            use bincode::Options;
+            let (effect, id): (Gradient, TileId) = bincode::DefaultOptions::new()
+                .with_fixint_encoding()
+                .reject_trailing_bytes()
+                .deserialize(data)
+                .ok()?;
+            return (effect.valid() && id.0 < SIDE / TILE && id.1 < SIDE / TILE)
+                .then_some(Self::Gradient(effect, id));
+        }
         if count == u8::MAX {
             let mut pixels = vec![0; TILE_BYTES];
             let len = lz4_flex::block::decompress_into(data, &mut pixels).ok()?;
@@ -192,6 +205,11 @@ impl Tile {
     fn pack(&self) -> Vec<u8> {
         let mut positions = [0; GRID * GRID];
         let (count, bytes) = match self {
+            Self::Gradient(effect, id) => {
+                let mut out = vec![254];
+                bincode::serialize_into(&mut out, &(effect, id)).unwrap();
+                return out;
+            }
             Self::Pixels(bytes) => (u8::MAX, bytes.as_slice()),
             Self::Rows(rows) => return Self::Sparse(SparseTile::from_rows(rows)).pack(),
             Self::Sparse(sparse) => {
@@ -251,7 +269,7 @@ impl Tile {
                     x = end;
                 }
             }
-            Self::Packed(_) | Self::Rows(_) => unreachable!(),
+            Self::Packed(_) | Self::Rows(_) | Self::Gradient(..) => unreachable!(),
         }
     }
 }
@@ -332,6 +350,9 @@ impl Drawing {
             *tile = Arc::new(Tile::unpack(bytes).expect("invalid internal tile"));
         } else if let Tile::Rows(rows) = tile.as_ref() {
             *tile = Arc::new(Tile::Sparse(SparseTile::from_rows(rows)));
+        }
+        if matches!(tile.as_ref(), Tile::Gradient(..)) {
+            Tile::make_mut(tile);
         }
         Arc::make_mut(tile)
     }

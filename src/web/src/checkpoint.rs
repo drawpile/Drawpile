@@ -185,14 +185,16 @@ pub(crate) mod tiles {
         for compressed in data {
             let mut tile =
                 Tile::unpack(compressed).ok_or_else(|| D::Error::custom("invalid tile"))?;
-            decoded.push(Arc::new(if cfg!(target_arch = "wasm32") {
-                if index.len() > 16 {
-                    tile.compact();
-                }
-                tile
-            } else {
-                Tile::Packed(compressed.to_vec())
-            }));
+            decoded.push(Arc::new(
+                if cfg!(target_arch = "wasm32") || matches!(tile, Tile::Gradient(..)) {
+                    if index.len() > 16 {
+                        tile.compact();
+                    }
+                    tile
+                } else {
+                    Tile::Packed(compressed.to_vec())
+                },
+            ));
         }
         let mut tiles = Tiles::new();
         for ((x, y), slot) in index {
@@ -228,6 +230,150 @@ mod tests {
                 commands,
             }],
         }
+    }
+
+    #[test]
+    #[ignore = "release timing for 128 separate full-canvas gradient layers"]
+    fn gradient_layer_cost() {
+        use crate::raster::{Gradient, Spread};
+        use std::time::Instant;
+        let mut doc = Document::default();
+        let mut dirty = BTreeSet::new();
+        let mut log = Vec::new();
+        let start = Instant::now();
+        for client in 1..=128u64 {
+            let batch = Batch {
+                client,
+                id: 1,
+                commands: vec![
+                    Command::AddLayer(client),
+                    Command::Raster(
+                        client,
+                        Raster::Gradient {
+                            rect: Rect {
+                                x: 0,
+                                y: 0,
+                                w: SIDE,
+                                h: SIDE,
+                            },
+                            gradient: Gradient {
+                                start: (300, 400),
+                                end: (1777, 1234),
+                                colors: [[client as u8, 0, 0], [0, 255, 255]],
+                                radial: client % 2 == 0,
+                                spread: Spread::Reflect,
+                            },
+                        },
+                    ),
+                ],
+            };
+            log.push(wire::encode_batch(&batch));
+            for command in batch.commands {
+                command.apply(&mut doc, client, &mut dirty);
+            }
+        }
+        let apply = start.elapsed();
+        let start = Instant::now();
+        for &id in &dirty {
+            std::hint::black_box(doc.composite(id));
+        }
+        let composite = start.elapsed();
+        let start = Instant::now();
+        for client in 1..=128u64 {
+            doc.undo(client, false, &mut dirty);
+            doc.undo(client, true, &mut dirty);
+        }
+        let undo_redo = start.elapsed();
+        assert_eq!(doc.color(300, 400), [128, 0, 0]);
+        let start = Instant::now();
+        let archive = ArchiveMeter::default()
+            .measure(log.iter().map(Vec::as_slice))
+            .unwrap();
+        let sizes = prepare(&mut doc, archive).unwrap();
+        let prep = start.elapsed();
+        let mut total = 0;
+        for (part, capacity) in sizes.iter().enumerate() {
+            total += encode_part(
+                1,
+                &doc,
+                log.iter().map(Vec::as_slice),
+                log.len(),
+                part,
+                *capacity,
+            )
+            .unwrap()
+            .len();
+        }
+        assert_eq!(sizes.iter().sum::<usize>(), total);
+        println!(
+            "gradient: apply={apply:?} composite={composite:?} undo_redo={undo_redo:?} prepare={prep:?} bytes={total}"
+        );
+    }
+
+    #[test]
+    fn gradient_checkpoint_keeps_tile_recipes_and_preserves_undo_after_paint() {
+        use crate::raster::{Gradient, Spread};
+        let command = Command::Raster(
+            0,
+            Raster::Gradient {
+                rect: Rect {
+                    x: 0,
+                    y: 0,
+                    w: SIDE,
+                    h: SIDE,
+                },
+                gradient: Gradient {
+                    start: (0, 0),
+                    end: (300, 400),
+                    colors: [[0, 0, 0], [255, 0, 0]],
+                    radial: true,
+                    spread: Spread::Pad,
+                },
+            },
+        );
+        let mut doc = Document::default();
+        let mut dirty = BTreeSet::new();
+        command.apply(&mut doc, 1, &mut dirty);
+        let batches = [wire::encode_batch(&sync(0, vec![command]).batches[0])];
+        let archive = ArchiveMeter::default()
+            .measure(batches.iter().map(Vec::as_slice))
+            .unwrap();
+        let sizes = prepare(&mut doc, archive).unwrap();
+        assert!(sizes.iter().sum::<usize>() < 64 * 1024);
+        let packet = |part| {
+            encode_part(
+                73,
+                &doc,
+                batches.iter().map(Vec::as_slice),
+                1,
+                part,
+                sizes[part],
+            )
+            .unwrap()
+        };
+        let mut incoming = Incoming::start(&packet(0)).unwrap();
+        incoming.push(&packet(1)).unwrap();
+        let mut joined = Replica::new(2);
+        incoming.install(&mut joined, &mut dirty).unwrap();
+        let drawing = &mut joined.drawing;
+        assert_eq!(drawing.color(150, 200), [128, 0, 0]);
+        drawing.point(
+            1,
+            0,
+            Brush::default(),
+            Sample {
+                x: 150.5,
+                y: 200.5,
+                pressure: 1.,
+            },
+            &mut dirty,
+        );
+        drawing.end(1);
+        assert_eq!(drawing.color(150, 200), [0; 3]);
+        drawing.undo(1, false, &mut dirty);
+        assert_eq!(drawing.color(150, 200), [128, 0, 0]);
+        drawing.undo(1, false, &mut dirty);
+        assert_eq!(drawing.color(150, 200), [255; 3]);
     }
 
     #[test]

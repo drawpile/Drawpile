@@ -791,13 +791,39 @@ impl Document {
 
     pub fn composite(&self, id: TileId) -> Option<Vec<u8>> {
         let mut output = None;
-        for layer in &self.layers {
+        let mut layers = self.layers.iter();
+        let mut checked = false;
+        while let Some(layer) = layers.next() {
             if !layer.visible || layer.opacity == 0 {
                 continue;
             }
             let Some(tile) = layer.drawing.tiles.get(&id) else {
                 continue;
             };
+            if matches!(tile.as_ref(), Tile::Gradient(..)) {
+                // Skip procedural layers covered by a higher opaque gradient.
+                // Ordinary brush tiles need no extra lookups.
+                if !checked {
+                    checked = true;
+                    let rest = layers.as_slice();
+                    if let Some(index) = rest.iter().rposition(|l| {
+                        l.visible
+                            && l.opacity == 100
+                            && l.blend == Blend::Normal
+                            && matches!(
+                                l.drawing.tiles.get(&id).map(AsRef::as_ref),
+                                Some(Tile::Gradient(..))
+                            )
+                    }) {
+                        layers = rest[index..].iter();
+                        continue;
+                    }
+                }
+                if layer.opacity == 100 && layer.blend == Blend::Normal {
+                    output = Some(tile.pixels().into_owned());
+                    continue;
+                }
+            }
             let pixels = output.get_or_insert_with(|| vec![255; TILE_BYTES]);
             tile.spans(|offset, bytes| {
                 blend_tile(
@@ -872,7 +898,9 @@ impl Mark {
             MarkKind::Point(_, _, segment) => segment.bounds(),
             MarkKind::End => None,
             MarkKind::Raster(Raster::Fill { .. }) => Some(canvas()),
-            MarkKind::Raster(Raster::Delete(rect) | Raster::Flip { rect, .. })
+            MarkKind::Raster(
+                Raster::Delete(rect) | Raster::Flip { rect, .. } | Raster::Gradient { rect, .. },
+            )
             | MarkKind::Paste(_, _, rect) => Some(rect),
             MarkKind::Raster(Raster::Transform { from, to, copy, .. }) => {
                 if !copy {

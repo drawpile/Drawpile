@@ -2,6 +2,8 @@
 use crate::drawing::{Brush, Drawing, SIDE, Sample, TILE, TILE_BYTES, Tile, TileId};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, sync::Arc};
+mod gradient;
+pub use gradient::{Gradient, Spread};
 
 // Apply the axis swap first, then reflect the destination axes. The same
 // mapping drives tile sharing, individual pixels and undo dependencies.
@@ -231,6 +233,10 @@ pub enum Raster {
         rect: Rect,
         vertical: bool,
     },
+    Gradient {
+        rect: Rect,
+        gradient: Gradient,
+    },
 }
 
 impl Raster {
@@ -246,6 +252,7 @@ impl Raster {
                     && (1.0..=128.0).contains(&brush.diameter)
             }
             Self::Fill { x, y, .. } => x < SIDE && y < SIDE,
+            Self::Gradient { rect, gradient } => rect.valid() && gradient.valid(),
             Self::Delete(rect) | Self::Flip { rect, .. } => rect.valid(),
             Self::Transform {
                 from, to, turns, ..
@@ -272,6 +279,7 @@ impl Raster {
                 drawing.fill(x, y, [color[0], color[1], color[2], 255], dirty)
             }
             Self::Delete(rect) => drawing.clear(rect, dirty),
+            Self::Gradient { rect, gradient } => gradient.apply(rect, drawing, dirty),
             Self::Flip { rect, vertical } => {
                 drawing.transform(rect, rect, Orientation::mirror(vertical), false, dirty)
             }
