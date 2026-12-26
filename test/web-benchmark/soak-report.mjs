@@ -40,6 +40,19 @@ for (const dir of dirs) {
       console.log(`| ${Math.round(end.elapsedMs/1000)} | ${mb(end.wasmBytes)} | ${delta} | ${server} | ${gap} | ${tasks} | ${lag} |`);
     }
     console.log();
+    // Compare samples 100 six-second windows apart. Use the observed time
+    // difference for the rate, not the nominal sender schedule.
+    if (group.length > 100) {
+      const end = group.at(-1);
+      const start = group.at(-101);
+      const minutes = (end.elapsedMs - start.elapsedMs) / 60000;
+      const growth = delta => `${mb(delta)} MB（${(delta / 1e6 / minutes).toFixed(2)} MB/分）`;
+      let text = `直近${minutes.toFixed(2)}分の増減は WASM ${growth(end.wasmBytes - start.wasmBytes)}`;
+      if (start.serverMemory && end.serverMemory) {
+        text += `、サーバー常駐 ${growth(end.serverMemory.rssBytes - start.serverMemory.rssBytes)}`;
+      }
+      console.log(text + "。\n");
+    }
     if (complete?.totalAcks) {
       console.log(`100 ms以上の ACK は全${complete.totalAcks}件中${complete.slowAcks}件、最大${complete.ackMs.max} ms。\n`);
     }
@@ -56,6 +69,15 @@ for (const dir of dirs) {
         + `初回同期までの受信量${mb(firstReady.bytes)} MB、表示時の WASM ${mb(wasmBytes)} MB。\n`);
       console.log(`参加中の既存画面は最大フレーム間隔${incumbent.frameGapMs?.max ?? "欠測"} ms、`
         + `長いタスク${incumbent.longTasks}件、ACK p95 ${incumbent.ackMs.p95} ms。終了時の PNG 一致。\n`);
+      const t = incumbent.timeline;
+      if (t) {
+        const gap = g => `${g.ms.toFixed(1)} ms（${g.fromMs.toFixed(1)}〜${g.toMs.toFixed(1)}）`;
+        const visibility = t.visibility.map(v => `${v.state} @ ${v.ms.toFixed(1)}`).join(" → ");
+        console.log(`既存ページの観測開始からの時刻（ms）。表示状態 ${visibility}。`
+          + `追加ページの遷移 ${t.navigationMs.toFixed(1)}、開始クリック ${t.startClickMs.toFixed(1)}、初回同期 ${t.firstReadyMs.toFixed(1)}。\n`);
+        console.log(`最大間隔と発生区間は rAF 呼び出し ${gap(t.maxFrameCallbackGap)}、`
+          + `20 ms タイマー ${gap(t.maxTimerGap)}、バイナリ受信 ${gap(t.maxMessageGap)}。\n`);
+      }
     }
   }
 }
