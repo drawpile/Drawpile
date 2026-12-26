@@ -21,7 +21,6 @@ pub struct Budget {
 pub struct Snapshot {
     pub offset: usize,
     document: Arc<Document>,
-    history_bytes: usize,
     sending: Vec<Part>,
     workers: Arc<Semaphore>,
     _space: OwnedSemaphorePermit,
@@ -114,15 +113,10 @@ pub async fn build(state: Arc<Mutex<Room>>, budget: Budget) {
                 .map(|s| s.document.clone())
                 .or_else(|| document.take());
             let first = if previous.is_none() { 0 } else { offset };
-            let bytes = room.snapshot.as_ref().map_or(0, |s| s.history_bytes)
-                + room.history[if room.snapshot.is_some() { first } else { 0 }..]
-                    .iter()
-                    .map(|b| b.len() + 2)
-                    .sum::<usize>();
             (
                 previous,
                 room.history[first..].to_vec(),
-                bytes,
+                room.history_bytes,
                 room.history.len(),
             )
         };
@@ -159,7 +153,6 @@ pub async fn build(state: Arc<Mutex<Room>>, budget: Budget) {
                         })
                         .collect(),
                     document: next,
-                    history_bytes,
                     workers: budget.workers.clone(),
                     _space: space,
                 }));

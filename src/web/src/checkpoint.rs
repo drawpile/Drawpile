@@ -77,7 +77,12 @@ pub struct Incoming {
 impl Incoming {
     pub fn start(bytes: &[u8]) -> Option<Self> {
         let (epoch, offset, part, count) = header(bytes)?;
-        if part != 0 || epoch == 0 || offset == 0 || offset > 32_768 || bytes.len() > MAX_BYTES {
+        if part != 0
+            || epoch == 0
+            || offset == 0
+            || offset > wire::MAX_BATCHES
+            || bytes.len() > MAX_BYTES
+        {
             return None;
         }
         let length = u32::from_le_bytes(bytes.get(HEADER..HEADER + 4)?.try_into().ok()?) as usize;

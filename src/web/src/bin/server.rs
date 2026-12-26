@@ -32,7 +32,7 @@ mod server {
     use tokio::sync::{Mutex, Semaphore, mpsc, watch};
 
     const MAX_ROOMS: usize = 128;
-    const MAX_BATCHES: usize = 32_768;
+    const MAX_LOG_BYTES: usize = 128 * 1024 * 1024;
     const MAX_FRAME: usize = 16 * 1024;
 
     type Rooms = Arc<Mutex<HashMap<String, RoomHandle>>>;
@@ -56,6 +56,7 @@ mod server {
     struct Room {
         epoch: u64,
         history: Vec<Arc<[u8]>>,
+        history_bytes: usize,
         frames: HashMap<usize, Bytes>,
         last_id: HashMap<u64, u64>,
         base_owner: u64,
@@ -72,6 +73,7 @@ mod server {
                     .unwrap()
                     .as_micros() as u64,
                 history: Vec::new(),
+                history_bytes: 0,
                 frames: HashMap::new(),
                 last_id: HashMap::new(),
                 base_owner: 0,
@@ -97,13 +99,14 @@ mod server {
             {
                 return true;
             }
-            if self.history.len() >= MAX_BATCHES {
+            if self.history.len() >= wire::MAX_BATCHES {
                 return false;
             }
             self.last_id.insert(batch.client, batch.id);
             for command in &batch.commands {
                 update_layers(&mut self.layout, batch.client, command);
             }
+            self.history_bytes += encoded.len() + 2;
             self.history.push(encoded.into());
             self.frames.clear();
             true
@@ -234,14 +237,20 @@ mod server {
             let offset = room.history.len();
             let epoch = room.epoch;
             let base_owner = room.base_owner;
-            if offset + group.len() > MAX_BATCHES {
+            if offset + group.len() > wire::MAX_BATCHES {
                 room.updated.send_replace(usize::MAX);
                 return;
             }
+            let remaining = MAX_LOG_BYTES.saturating_sub(room.history_bytes);
             drop(room);
             let log = log.clone();
             let result = tokio::task::spawn_blocking(move || {
                 let encoded = group.iter().map(wire::encode_batch).collect::<Vec<_>>();
+                // Check the whole commit before touching redb. Old rooms above
+                // the byte budget are still readable through RoomLog::load.
+                if encoded.iter().map(|b| b.len() + 2).sum::<usize>() > remaining {
+                    return Err(std::io::Error::other("room log full"));
+                }
                 log.save(epoch, base_owner, offset, &encoded)?;
                 std::io::Result::Ok((group, encoded))
             })
@@ -336,6 +345,7 @@ mod server {
             ..batch.clone()
         }));
         assert_eq!(room.history.len(), 1);
+        assert_eq!(room.history_bytes, room.history[0].len() + 2);
         let (end, frame) = room.frame(0);
         assert_eq!(end, 1);
         assert_eq!(room.frame(0).1.as_ptr(), frame.as_ptr());

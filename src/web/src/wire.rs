@@ -106,6 +106,7 @@ pub fn decode_batch(mut data: &[u8]) -> Option<Batch> {
 }
 
 pub const SYNC_LIMIT: usize = 32;
+pub const MAX_BATCHES: usize = 1 << 20;
 
 pub fn encode_sync(
     epoch: u64,

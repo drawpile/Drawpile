@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { spawn, execFileSync } from "node:child_process";
 import { createHash, randomUUID, randomBytes } from "node:crypto";
 import { once } from "node:events";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { availableParallelism, cpus } from "node:os";
 import { resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -16,9 +16,11 @@ if (!sizes.length) sizes.push(8, 32, 64, 128);
 assert(sizes.every(n => Number.isInteger(n) && n >= 1 && n <= 247));
 const cycles = Number(process.env.DRAWPILE_LOAD_CYCLES ?? 1);
 const stressUndo = process.env.DRAWPILE_LOAD_UNDO === "1";
+const pattern = process.env.DRAWPILE_LOAD_PATTERN ?? "sweep";
+assert(["sweep", "sketch"].includes(pattern));
 assert(Number.isInteger(cycles) && cycles > 0);
 const ticks = 60 * cycles, interval = 100;
-assert(sizes.every(n => 1 + n * (ticks + 1) + 13 * cycles <= 32768), "Workload exceeds the room history limit");
+assert(sizes.every(n => n * (ticks + 1) + 13 * cycles + 3 <= 1048576), "Workload exceeds the room history limit");
 const dir = fileURLToPath(new URL("../../src/web/", import.meta.url));
 mkdirSync("results", { recursive: true });
 const out = resolve(mkdtempSync("results/load-"));
@@ -30,7 +32,7 @@ const server = spawn(process.env.DRAWPILE_SERVER || "target/release/server", [],
 function summary(values) {
   const sorted = values.toSorted((a, b) => a - b);
   const q = p => Math.round(sorted[Math.ceil(p * sorted.length) - 1] * 100) / 100;
-  return { median: q(.5), p95: q(.95), max: q(1) };
+  return { median: q(.5), p95: q(.95), p99: q(.99), max: q(1) };
 }
 
 function resources() {
@@ -60,8 +62,16 @@ function stroke(client, tick) {
   frame.writeFloatLE(4 + client % 8, 25);
   frame.set([client * 71 % 255, client * 53 % 255, client * 17 % 255], 29);
   for (let i = 0; i < 6; i++) {
-    const x = 16 + ((tick % 5) * 6 + i) * 65;
-    const y = 24 + (client * 137 + Math.floor(tick / 5) * 103) % 1920 + 20 * Math.sin(x / 160);
+    const t = (tick % 5) * 6 + i;
+    const line = Math.floor(tick / 5);
+    let x = 16 + t * 65;
+    let y = 24 + (client * 137 + line * 103) % 1920 + 20 * Math.sin(x / 160);
+    if (pattern === "sketch") {
+      // A 128x256 patch per writer, with curved strokes at 60 samples/s.
+      const phase = line * .73 + client;
+      x = (client % 16) * 128 + 64 + 54 * Math.sin(t / 11 + phase);
+      y = (Math.floor(client / 16) % 8) * 256 + 128 + 110 * Math.cos(t / 19 - phase);
+    }
     frame.writeFloatLE(x, 33 + i * 12);
     frame.writeFloatLE(y, 37 + i * 12);
     frame.writeFloatLE(.4 + i / 10, 41 + i * 12);
@@ -127,7 +137,11 @@ async function connect(url, name, sent, latency) {
       peer.hash.update(part);
       const sender = part.readBigUInt64LE(0);
       const id = Number(part.readBigUInt64LE(8));
-      if (sender === client) latency.push(now - sent.get(client + ":" + id));
+      if (sender === client) {
+        const key = client + ":" + id;
+        latency.push(now - sent.get(key));
+        sent.delete(key);
+      }
       peer.offset++;
       i += 2 + length;
     }
@@ -235,7 +249,24 @@ async function run(browser, url, count) {
   const live = await observe(browser, url, name);
   const before = resources();
   latency.length = 0;
-  const schedule = [], delivery = [];
+  const schedule = [], delivery = [], windows = [];
+  let sampling, sampleError;
+  const sample = async target => {
+    const snapshot = await live.page.evaluate(() => {
+      const s = window.stats;
+      const gaps = s.gaps.slice(s.lastGap ?? 0);
+      s.lastGap = s.gaps.length;
+      const tasks = s.longTasks.length - (s.lastTask ?? 0);
+      s.lastTask = s.longTasks.length;
+      return { offset: s.offset, gaps, tasks, wasmBytes: window.benchmarkMemory.buffer.byteLength,
+        painting: document.body.hasAttribute("data-painting") };
+    });
+    const { gaps, ...metrics } = snapshot;
+    const record = { writers: count, pattern, elapsedMs: Math.round(performance.now() - start),
+      target, ...metrics, frames: gaps.length, frameGapMs: gaps.length ? summary(gaps) : null };
+    windows.push(record);
+    appendFileSync(resolve(out, "windows.jsonl"), JSON.stringify(record) + "\n");
+  };
   await live.page.evaluate(() => {
     window.stats.longTasks = [];
     window.stats.recording = true;
@@ -256,11 +287,20 @@ async function run(browser, url, count) {
     if (tick > 0 && tick % 60 === 0) editor.send(edit([{ AddLayer: 7 }]));
     if (edits.has(tick % 60)) editor.send(edit(edits.get(tick % 60)));
     delivery.push(Math.max(...peers.map(p => p.ws.bufferedAmount)));
+    if (sampleError) throw sampleError;
+    if (tick % 60 === 59 && !sampling) {
+      // Do not stall the sender clock if the main thread is behind.
+      sampling = sample(peers.reduce((n, p) => n + p.id, 0))
+        .catch(error => { sampleError = error; }).finally(() => { sampling = undefined; });
+    }
   }
-  const expected = sent.size;
+  const expected = peers.reduce((n, p) => n + p.id, 0);
   assert.equal(expected, count * (ticks + 1) + edits.size * cycles + cycles);
   await waitFor(() => peers.every(p => p.offset === expected), "all peers synced");
   const elapsed = performance.now() - start;
+  await sampling;
+  if (sampleError) throw sampleError;
+  assert.equal(sent.size, 0);
   const after = resources();
   assert.equal(latency.length, expected - 1 - count);
   assert.equal(new Set(peers.map(p => p.hash.copy().digest("hex"))).size, 1, "different histories");
@@ -275,6 +315,11 @@ async function run(browser, url, count) {
     return { ...window.stats, wasmBytes: window.benchmarkMemory.buffer.byteLength };
   }, expected);
   assert.equal(liveStats.offset, expected);
+  const settledMs = performance.now() - start;
+  writeFileSync(resolve(out, "live-" + count + ".json"), JSON.stringify({
+    expected, elapsed, settledMs, windows, frameGapMs: summary(liveStats.gaps),
+    wasmBytes: liveStats.wasmBytes, longTasks: liveStats.longTasks.length, server: after,
+  }, null, 2));
   const late = await observe(browser, url, name);
   const joined = resources();
   assert.equal(await late.page.evaluate(() => window.stats.offset), expected);
@@ -380,7 +425,7 @@ async function run(browser, url, count) {
   const result = {
     writers: count, editors: 1, observers: 1, batches: expected,
     samples: (count * ticks - (stressUndo ? 4 * cycles : 0)) * 6,
-    elapsedMs: elapsed, senderDelayMs: summary(schedule),
+    elapsedMs: elapsed, settledMs, pattern, windows, senderDelayMs: summary(schedule),
     replay: { png, maxDiff, meanDiff },
     maxBufferedBytes: Math.max(...delivery), ackMs: summary(latency),
     server: { cores: (after.cpu - before.cpu) * 1000 / (after.at - before.at), rssBytes: after.rss,
@@ -394,7 +439,7 @@ async function run(browser, url, count) {
       lateJoinMs: late.joinMs, lateJoinBytes: late.bytes,
       checkpoint: late.checkpoint, warm, restoredEditMs, zoom16Ms: zoom },
   };
-  console.log(JSON.stringify(result));
+  console.log(JSON.stringify({ ...result, windows: windows.length }));
   return result;
 }
 
