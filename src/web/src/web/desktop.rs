@@ -6,7 +6,9 @@ use gpui::{
 };
 use std::{cell::Cell, rc::Rc};
 
+mod files;
 mod room;
+use files::Launch;
 pub(super) use room::Connection;
 
 #[derive(Default)]
@@ -343,34 +345,36 @@ impl Board {
             let Some(path) = paths.into_iter().next() else {
                 return;
             };
+            let _ = board.update(cx, |b, cx| b.load_path(path, cx));
+        })
+        .detach();
+    }
+
+    fn load_path(&mut self, path: std::path::PathBuf, cx: &mut Context<Self>) {
+        cx.spawn(async move |board, cx| {
             let project = cx
                 .background_executor()
-                .spawn(async move {
-                    use std::io::Read;
-                    let mut data = Vec::new();
-                    let max = 64 * 1024 * 1024;
-                    std::fs::File::open(path)
-                        .ok()?
-                        .take(max + 1)
-                        .read_to_end(&mut data)
-                        .ok()?;
-                    if data.len() > max as usize {
-                        return None;
-                    }
-                    Replica::from_file(&data)
-                })
+                .spawn(async move { files::load(&path) })
                 .await;
             let _ = board.update(cx, |b, cx| {
-                if b.connection.is_some() || b.pointer.is_some() {
+                if b.connection.is_some() || b.pointer.is_some() || b.native.dialog.is_some() {
                     return;
                 }
-                let dialog = match project {
-                    Some(project) => Dialog::Open(Box::new(project)),
-                    None => Dialog::Notice(
-                        "Open a DPR or a still PNG up to 2048 × 2048 (64 MiB limit).".into(),
-                    ),
+                let Some(project) = project else {
+                    b.dialog(
+                        Dialog::Notice(
+                            "Open a DPR or a still PNG up to 2048 × 2048 (64 MiB limit).".into(),
+                        ),
+                        String::new(),
+                        cx,
+                    );
+                    return;
                 };
-                b.dialog(dialog, String::new(), cx);
+                b.dialog(Dialog::Open(Box::new(project)), String::new(), cx);
+                // Check again after loading. The user could draw while the file is read.
+                if b.session.is_blank_local() {
+                    b.accept(cx);
+                }
             });
         })
         .detach();
@@ -394,7 +398,11 @@ impl Board {
             };
             let saved = cx
                 .background_executor()
-                .spawn(async move { std::fs::write(path, bytes?).ok() })
+                .spawn(async move {
+                    use std::io::Write;
+                    let bytes = bytes?;
+                    files::save(&path, |file| file.write_all(&bytes)).ok()
+                })
                 .await;
             if saved.is_none() {
                 let _ = board.update(cx, |b, cx| {
@@ -411,10 +419,8 @@ impl Board {
 }
 
 pub fn start_desktop() {
-    let smoke = std::env::args().any(|v| v == "--smoke-test");
-    let room = std::env::args()
-        .skip(1)
-        .find_map(|arg| arg.strip_prefix("--room=").map(str::to_owned));
+    let launch = Launch::parse(std::env::args_os().skip(1));
+    let smoke = matches!(launch, Launch::Smoke);
     let presented = Rc::new(Cell::new(false));
     let success = presented.clone();
     let platform = gpui_platform_windows::WindowsPlatform::new(false).expect("initialize Windows");
@@ -447,8 +453,18 @@ pub fn start_desktop() {
                     window.set_window_title("Drawpile Rust");
                     let board = cx.new(|cx| {
                         let mut board = Board::default();
-                        if !smoke && let Some(room) = room {
-                            board.join_room(&room, cx);
+                        match launch {
+                            Launch::Room(room) => board.join_room(&room, cx),
+                            Launch::Open(path) => board.load_path(path, cx),
+                            Launch::Invalid => board.dialog(
+                                Dialog::Notice(
+                                    "Use one file, --open <path>, --blank or --room=8080/room-name"
+                                        .into(),
+                                ),
+                                String::new(),
+                                cx,
+                            ),
+                            Launch::Blank | Launch::Smoke => {}
                         }
                         board
                     });

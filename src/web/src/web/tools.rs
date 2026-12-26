@@ -270,7 +270,7 @@ impl Board {
                     if board.connection.is_some() || board.pointer.is_some() {
                         return;
                     }
-                    if board.session.drawing.tile_ids().next().is_some()
+                    if !board.session.is_blank_local()
                         && !window
                             .confirm_with_message("Replace the current local drawing?")
                             .unwrap_or(false)

@@ -20,10 +20,13 @@ Windows x64、Rust MSVC、Windows SDK（リンカーとシェーダーコンパ�
 ```powershell
 cargo +1.100.1 run --locked --features desktop --bin drawpile
 cargo +1.100.1 run --locked --features desktop --bin drawpile -- --smoke-test
+cargo +1.100.1 run --locked --features desktop --bin drawpile -- --open "C:\作品\下絵.png"
 cargo +1.100.1 run --locked --features desktop --bin drawpile -- --room=8080/sketch
 ```
 
 最後の例は上のサーバーの [sketch ルーム](http://127.0.0.1:8080/?room=sketch) に参加します。Windows 版の通信は同じ PC 内に限定しています。再接続時は参加者を維持しますが、アプリの再起動後は新しい参加者になります。マウスの左ボタンで描画、中ボタンで移動、ホイールでズームします。Ctrl+O でローカルプロジェクトを開き、Ctrl+S で DPR 保存、Ctrl+Shift+S で PNG を書き出せます。閉じる前に保存してください。ネイティブの筆圧入力、IME による名前編集、外部サーバーへの TLS 接続は未対応です。
+
+`--open` に DPR または静止 PNG を1つ指定すると読み込んで開始します。ファイル名だけの指定にも対応します。`--blank` は白紙で開始します。ファイルとルームの同時指定はできません。Windows 版は保存先と同じディレクトリに一時ファイルを書き込み、書き込みと同期が成功してから置き換えます。
 
 ## 描画操作
 

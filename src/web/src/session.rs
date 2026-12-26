@@ -256,6 +256,15 @@ impl Replica {
         Ok(bytes)
     }
 
+    #[cfg(any(test, target_arch = "wasm32", all(windows, feature = "desktop")))]
+    pub(crate) fn is_blank_local(&self) -> bool {
+        self.client == 0
+            && self.archive.is_none()
+            && self.local_png.is_none()
+            && self.history.pages.is_empty()
+            && self.history.tail.is_empty()
+    }
+
     pub fn from_file(bytes: &[u8]) -> Option<Self> {
         if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
             let (drawing, source) = Document::import_png(bytes)?;
@@ -531,6 +540,20 @@ mod tests {
         println!(
             "active writer (us) median={} p95={} max={}",
             times[49], times[94], times[99]
+        );
+    }
+
+    #[test]
+    fn empty_added_layer_is_still_local_work() {
+        let mut local = Replica::default();
+        assert!(local.is_blank_local());
+        local.enqueue(Command::AddLayer(3), &mut BTreeSet::new());
+        assert!(local.drawing.tile_ids().next().is_none());
+        assert!(!local.is_blank_local());
+        assert!(
+            !Replica::from_project(&local.project().unwrap())
+                .unwrap()
+                .is_blank_local()
         );
     }
 
