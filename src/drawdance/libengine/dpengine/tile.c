@@ -1134,6 +1134,7 @@ void DP_transient_tile_mask(DP_TransientTile *DP_RESTRICT tt,
     DP_ASSERT(DP_atomic_get(&mt->refcount) > 0);
     DP_ASSERT(tt->transient);
     DP_mask_tile(tt->pixels, t->pixels, mt->pixels);
+    tt->maybe_blank = true;
 }
 
 void DP_transient_tile_mask_in_place(DP_TransientTile *DP_RESTRICT tt,
@@ -1145,6 +1146,7 @@ void DP_transient_tile_mask_in_place(DP_TransientTile *DP_RESTRICT tt,
     DP_ASSERT(DP_atomic_get(&mt->refcount) > 0);
     DP_ASSERT(tt->transient);
     DP_mask_tile_in_place(tt->pixels, mt->pixels);
+    tt->maybe_blank = true;
 }
 
 void DP_transient_tile_merge(DP_TransientTile *DP_RESTRICT tt,
