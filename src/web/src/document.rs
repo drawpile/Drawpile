@@ -53,11 +53,62 @@ struct MarkLog {
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 enum MarkPage {
     Open(Vec<Mark>),
-    Packed(#[serde(with = "sealed_marks")] Vec<u8>),
+    Packed(#[serde(with = "sealed_marks")] PackedMarks),
+}
+
+#[derive(Clone)]
+struct PackedMarks {
+    bytes: Vec<u8>,
+    pen: Option<PenIndex>,
+}
+
+// Derived locally at seal/validation time. Never trust external metadata to
+// skip drawing work, or change the checkpoint wire format for this index.
+#[derive(Clone)]
+struct PenIndex {
+    min_stroke: u64,
+    max_stroke: u64,
+    first: (u8, u8),
+    last: (u8, u8),
+}
+
+impl PenIndex {
+    fn build(marks: &[Mark]) -> Option<Self> {
+        let mut index = Self {
+            min_stroke: u64::MAX,
+            max_stroke: 0,
+            first: (255, 255),
+            last: (0, 0),
+        };
+        for mark in marks {
+            // Strokes may interleave. The first and last entries alone do
+            // not determine the minimum and maximum stroke in a page.
+            index.min_stroke = index.min_stroke.min(mark.stroke);
+            index.max_stroke = index.max_stroke.max(mark.stroke);
+            match mark.kind {
+                MarkKind::Point(_, _, s) => {
+                    index.first.0 = index.first.0.min(s.first.0);
+                    index.first.1 = index.first.1.min(s.first.1);
+                    index.last.0 = index.last.0.max(s.last.0);
+                    index.last.1 = index.last.1.max(s.last.1);
+                }
+                MarkKind::End => {}
+                _ => return None,
+            }
+        }
+        Some(index)
+    }
+
+    fn intersects(&self, tiles: &BTreeSet<TileId>) -> bool {
+        tiles.iter().any(|&(x, y)| {
+            (self.first.0 as u32..=self.last.0 as u32).contains(&x)
+                && (self.first.1 as u32..=self.last.1 as u32).contains(&y)
+        })
+    }
 }
 
 mod sealed_marks {
-    use super::{Mark, MarkKind, MarkLog, pen_page};
+    use super::{Mark, MarkKind, MarkLog, PackedMarks, PenIndex, pen_page};
     use serde::{Deserializer, Serializer, de::Error};
 
     pub(super) fn encode(marks: &[Mark]) -> Option<Vec<u8>> {
@@ -77,14 +128,22 @@ mod sealed_marks {
         .then_some(marks)
     }
 
-    pub fn serialize<S: Serializer>(bytes: &[u8], serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_bytes(bytes)
+    pub(super) fn serialize<S: Serializer>(
+        page: &PackedMarks,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        serializer.serialize_bytes(&page.bytes)
     }
 
-    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<u8>, D::Error> {
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<PackedMarks, D::Error> {
         let bytes: &[u8] = serde::Deserialize::deserialize(deserializer)?;
-        decode(bytes).ok_or_else(|| D::Error::custom("invalid sealed mark page"))?;
-        Ok(bytes.to_vec())
+        let marks = decode(bytes).ok_or_else(|| D::Error::custom("invalid sealed mark page"))?;
+        Ok(PackedMarks {
+            bytes: bytes.to_vec(),
+            pen: PenIndex::build(&marks),
+        })
     }
 }
 
@@ -99,7 +158,7 @@ impl MarkPage {
     fn read(&self) -> Vec<Mark> {
         match self {
             Self::Open(marks) => marks.clone(),
-            Self::Packed(bytes) => sealed_marks::decode(bytes).expect("validated mark page"),
+            Self::Packed(page) => sealed_marks::decode(&page.bytes).expect("validated mark page"),
         }
     }
 }
@@ -131,7 +190,10 @@ impl MarkLog {
         if marks.len() == Self::PAGE_SIZE
             && let Some(bytes) = sealed_marks::encode(marks)
         {
-            *page = MarkPage::Packed(bytes);
+            *page = MarkPage::Packed(PackedMarks {
+                bytes,
+                pen: PenIndex::build(marks),
+            });
         }
     }
 
@@ -140,10 +202,22 @@ impl MarkLog {
     }
 
     fn from(&self, start: usize) -> impl DoubleEndedIterator<Item = Mark> {
+        self.matching(start, |_| true)
+    }
+
+    fn matching(
+        &self,
+        start: usize,
+        include: impl Fn(&PenIndex) -> bool,
+    ) -> impl DoubleEndedIterator<Item = Mark> {
         self.pages
             .iter()
             .skip(start / Self::PAGE_SIZE)
             .enumerate()
+            .filter(move |(_, page)| match page.as_ref() {
+                MarkPage::Open(_) => true,
+                MarkPage::Packed(p) => p.pen.as_ref().is_none_or(&include),
+            })
             .flat_map(move |(i, page)| {
                 let skip = if i == 0 { start % Self::PAGE_SIZE } else { 0 };
                 page.read().into_iter().skip(skip)
@@ -201,7 +275,10 @@ impl Layer {
         // Follow just the changed pixels forward through later transforms.
         // A stroke may have points on both sides of a concurrent edit.
         let mut affected = BTreeSet::new();
-        for mark in marks() {
+        for mark in self
+            .history
+            .matching(start, |p| (p.min_stroke..=p.max_stroke).contains(&stroke))
+        {
             if mark.stroke == stroke {
                 affected.extend(mark.tiles());
             } else if !affected.is_empty() && !hidden.contains(&mark.stroke) {
@@ -246,50 +323,113 @@ impl Layer {
 
         // Work backwards to find the source tiles of any transforms that
         // write to the result. Only the affected set will be published.
-        let mut needed = affected.clone();
+        enum Replay<'a> {
+            Pen(&'a MarkPage, usize, Arc<BTreeSet<TileId>>),
+            Mixed(Vec<Mark>),
+        }
+        let mut needed = Arc::new(affected.clone());
         let mut replay = Vec::new();
-        let first_stroke = marks().next().map(|mark| mark.stroke);
-        for mark in marks().rev().filter(|mark| !hidden.contains(&mark.stroke)) {
-            if !mark.tiles().any(|id| needed.contains(&id)) {
+        let first_stroke = std::cell::OnceCell::new();
+        let is_first =
+            |stroke| *first_stroke.get_or_init(|| marks().next().map(|m| m.stroke)) == Some(stroke);
+        for (i, page) in self
+            .history
+            .pages
+            .iter()
+            .enumerate()
+            .skip(start / MarkLog::PAGE_SIZE)
+            .rev()
+        {
+            let skip = start.saturating_sub(i * MarkLog::PAGE_SIZE);
+            // Brush pages cannot change which source tiles a transform needs.
+            // Keep only a reference and the tile set at this point in time.
+            if let MarkPage::Packed(PackedMarks {
+                pen: Some(index), ..
+            }) = page.as_ref()
+            {
+                if index.intersects(&needed) {
+                    replay.push(Replay::Pen(page, skip, needed.clone()));
+                }
                 continue;
             }
-            match mark.kind {
-                MarkKind::Raster(Raster::Transform {
-                    from, to, turns, ..
-                }) => {
-                    extend_projection(&mut needed, to, from, Orientation::rotation(turns), true);
+            let mut selected = Vec::new();
+            for mark in page
+                .read()
+                .into_iter()
+                .skip(skip)
+                .rev()
+                .filter(|mark| !hidden.contains(&mark.stroke))
+            {
+                if !mark.tiles().any(|id| needed.contains(&id)) {
+                    continue;
                 }
-                MarkKind::Raster(Raster::Flip { rect, vertical }) => {
-                    extend_projection(&mut needed, rect, rect, Orientation::mirror(vertical), true);
+                match mark.kind {
+                    MarkKind::Raster(Raster::Transform {
+                        from, to, turns, ..
+                    }) => {
+                        extend_projection(
+                            Arc::make_mut(&mut needed),
+                            to,
+                            from,
+                            Orientation::rotation(turns),
+                            true,
+                        );
+                    }
+                    MarkKind::Raster(Raster::Flip { rect, vertical }) => {
+                        extend_projection(
+                            Arc::make_mut(&mut needed),
+                            rect,
+                            rect,
+                            Orientation::mirror(vertical),
+                            true,
+                        );
+                    }
+                    MarkKind::Raster(Raster::Fill { .. })
+                        if !base.tiles.is_empty() || !is_first(mark.stroke) =>
+                    {
+                        Arc::make_mut(&mut needed).extend(canvas().tiles());
+                    }
+                    MarkKind::Raster(Raster::Bucket(bucket))
+                        if bucket.area != crate::raster::FillArea::Selection
+                            && (!base.tiles.is_empty() || !is_first(mark.stroke)) =>
+                    {
+                        Arc::make_mut(&mut needed).extend(bucket.rect.tiles());
+                    }
+                    _ => {}
                 }
-                MarkKind::Raster(Raster::Fill { .. })
-                    if !base.tiles.is_empty() || first_stroke != Some(mark.stroke) =>
-                {
-                    needed.extend(canvas().tiles());
-                }
-                MarkKind::Raster(Raster::Bucket(bucket))
-                    if bucket.area != crate::raster::FillArea::Selection
-                        && (!base.tiles.is_empty() || first_stroke != Some(mark.stroke)) =>
-                {
-                    needed.extend(bucket.rect.tiles());
-                }
-                _ => {}
+                selected.push(mark);
             }
-            replay.push(mark);
+            if !selected.is_empty() {
+                replay.push(Replay::Mixed(selected));
+            }
         }
         let mut scratch = Drawing::default();
-        for &id in &needed {
+        for &id in needed.iter() {
             if let Some(tile) = base.tiles.get(&id) {
                 scratch.tiles.insert(id, tile.clone());
             }
         }
-        scratch.clip = Some(needed);
+        scratch.clip = Some(Arc::unwrap_or_clone(needed));
         let mut changed = BTreeSet::new();
-        for mark in replay.into_iter().rev() {
+        let mut apply = |mark: Mark| {
             if let MarkKind::Point(_, _, segment) = mark.kind {
                 scratch.restore_pen(mark.client, segment.pen);
             }
             mark.apply(&mut scratch, &mut changed);
+        };
+        for step in replay.into_iter().rev() {
+            match step {
+                Replay::Mixed(selected) => selected.into_iter().rev().for_each(&mut apply),
+                Replay::Pen(page, skip, tiles) => {
+                    for mark in page.read().into_iter().skip(skip) {
+                        if !hidden.contains(&mark.stroke)
+                            && mark.tiles().any(|id| tiles.contains(&id))
+                        {
+                            apply(mark);
+                        }
+                    }
+                }
+            }
         }
         for id in affected {
             if let Some(tile) = scratch.tiles.remove(&id) {
@@ -1052,12 +1192,103 @@ mod tests {
         let restored: MarkLog = bincode::deserialize(&bytes).unwrap();
         assert_eq!(restored.from(249).count(), 8);
         assert_eq!(restored.from(249).rev().count(), 8);
+        assert_eq!(restored.matching(249, |_| false).count(), 1);
+        assert_eq!(bincode::serialize(&restored).unwrap(), bytes);
         assert!(sealed_marks::decode(&[255; 20]).is_none());
         assert_eq!(before.pages[1].len(), 1);
         assert_eq!(after.pages[1].len(), 2);
         drawing.undo(1, false, &mut dirty);
         assert_eq!(drawing.color(4, 4), [255; 3]);
         assert_ne!(snapshot.color(4, 4), [255; 3]);
+    }
+
+    #[test]
+    fn restored_brush_pages_follow_old_strokes_through_a_later_copy() {
+        let mut doc = Document::default();
+        let mut dirty = BTreeSet::new();
+        let dab = |doc: &mut Document, client, x, color| {
+            doc.point(
+                client,
+                0,
+                Brush {
+                    color,
+                    ..Default::default()
+                },
+                Sample {
+                    x,
+                    y: 10.,
+                    pressure: 1.,
+                },
+                &mut BTreeSet::new(),
+            );
+            doc.end(client);
+        };
+        dab(&mut doc, 1, 74., [0, 255, 0]);
+        let original = doc.color(74, 10);
+        assert_ne!(original, [255; 3]);
+        for _ in 1..128 {
+            dab(&mut doc, 2, 1800., [0, 0, 255]);
+        }
+        for _ in 0..128 {
+            dab(&mut doc, 2, 10., [255, 0, 0]);
+        }
+        doc.raster(
+            3,
+            0,
+            Raster::Transform {
+                from: Rect {
+                    x: 0,
+                    y: 0,
+                    w: 64,
+                    h: 64,
+                },
+                to: Rect {
+                    x: 64,
+                    y: 0,
+                    w: 64,
+                    h: 64,
+                },
+                turns: 0,
+                copy: true,
+            },
+            &mut dirty,
+        );
+        for _ in 0..256 {
+            dab(&mut doc, 2, 1800., [0, 0, 255]);
+        }
+        // Rebuild the page index as a late joiner, without the local boundary.
+        doc.pack_tiles();
+        let bytes = bincode::serialize(&doc.layers[0]).unwrap();
+        doc.layers[0] = bincode::deserialize(&bytes).unwrap();
+        let history = &doc.layers[0].history;
+        assert_eq!(history.matching(0, |_| false).count(), 257);
+        let distant = doc.layers[0].drawing.tiles[&(28, 0)].clone();
+        dirty.clear();
+        doc.undo(1, false, &mut dirty);
+        assert_eq!(dirty, BTreeSet::from([(1, 0)]));
+        assert_eq!(doc.color(74, 10), [255, 0, 0]);
+        assert!(Arc::ptr_eq(
+            &distant,
+            &doc.layers[0].drawing.tiles[&(28, 0)]
+        ));
+        doc.undo(3, false, &mut dirty);
+        assert_eq!(doc.color(74, 10), [255; 3]);
+        doc.undo(1, true, &mut dirty);
+        assert_eq!(doc.color(74, 10), original);
+        doc.undo(3, true, &mut dirty);
+        assert_eq!(doc.color(74, 10), [255, 0, 0]);
+    }
+
+    #[test]
+    fn pen_index_includes_interleaved_strokes_and_empty_segments() {
+        let end = |stroke| Mark {
+            client: 1,
+            stroke,
+            kind: MarkKind::End,
+        };
+        let index = PenIndex::build(&[end(7), end(90), end(2), end(8)]).unwrap();
+        assert_eq!((index.min_stroke, index.max_stroke), (2, 90));
+        assert!(!index.intersects(&BTreeSet::from([(0, 0)])));
     }
 
     #[test]
