@@ -80,7 +80,7 @@ DP_CanvasState *DP_ops_canvas_resize(DP_CanvasState *cs,
         DP_transient_canvas_state_transient_layers_set_noinc(tcs, tll);
     }
 
-    if (left > 0 || top > 0) {
+    if (left != 0 || top != 0) {
         DP_AnnotationList *al =
             DP_transient_canvas_state_annotations_noinc(tcs);
         int annotation_count = DP_annotation_list_count(al);
