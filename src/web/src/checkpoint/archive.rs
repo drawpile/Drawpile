@@ -6,13 +6,18 @@ use super::{MAX_BYTES, wire};
 use wire::SAMPLE_BYTES;
 
 const PAGE: usize = 128 * 1024;
+// Signalled outside the compressed block so older readers reject the
+// checkpoint immediately instead of accepting an unreadable project log.
+const REFERENCES: u32 = 1 << 31;
+mod headers;
 
 pub(crate) fn encode<'a>(
     batches: impl ExactSizeIterator<Item = &'a [u8]> + Clone,
     out: &mut Vec<u8>,
 ) -> Option<()> {
-    encode_pages(batches, |block, _, _| {
-        out.extend((block.len() as u32).to_le_bytes());
+    encode_pages(batches, |block, _, _, references| {
+        let flag = if references { REFERENCES } else { 0 };
+        out.extend((block.len() as u32 | flag).to_le_bytes());
         out.extend_from_slice(block);
         (out.len() <= MAX_BYTES).then_some(())
     })
@@ -36,7 +41,7 @@ impl ArchiveMeter {
         batches: impl ExactSizeIterator<Item = &'a [u8]> + Clone,
     ) -> Option<usize> {
         let mut total = self.bytes;
-        encode_pages(batches, |block, count, last| {
+        encode_pages(batches, |block, count, last, _| {
             total = total.checked_add(4 + block.len())?;
             if !last {
                 self.first += count;
@@ -50,7 +55,7 @@ impl ArchiveMeter {
 
 fn encode_pages<'a>(
     batches: impl ExactSizeIterator<Item = &'a [u8]> + Clone,
-    mut emit: impl FnMut(&[u8], usize, bool) -> Option<()>,
+    mut emit: impl FnMut(&[u8], usize, bool, bool) -> Option<()>,
 ) -> Option<()> {
     let capacity = if batches.len() <= wire::REPLAY_LIMIT {
         batches
@@ -84,25 +89,32 @@ fn encode_pages<'a>(
             samples.extend_from_slice(&batch[head..]);
             batches.next();
         }
+        // Short replay frames retain their original representation.
+        let count = start - batches.len();
+        let references = count > wire::REPLAY_LIMIT && headers::predict(&mut raw)?;
         let split = raw.len() as u32;
         for byte in 0..SAMPLE_BYTES {
             raw.extend(samples.chunks_exact(SAMPLE_BYTES).map(|p| p[byte]));
         }
         raw.extend(split.to_le_bytes());
         let block = lz4_flex::block::compress_prepend_size(&raw);
-        emit(&block, start - batches.len(), batches.len() == 0)?;
+        emit(&block, count, batches.len() == 0, references)?;
     }
     Some(())
 }
 
-fn page(bytes: &[u8]) -> Option<(&[u8], &[u8])> {
+fn page(bytes: &[u8]) -> Option<(&[u8], &[u8], bool)> {
     let (len, data) = bytes.split_first_chunk::<4>()?;
-    data.split_at_checked(u32::from_le_bytes(*len) as usize)
+    let len = u32::from_le_bytes(*len);
+    let (block, rest) = data.split_at_checked((len & !REFERENCES) as usize)?;
+    Some((block, rest, len & REFERENCES != 0))
 }
 
 // A network catch-up frame contains exactly one bounded archive page.
 pub(crate) fn replay(bytes: &[u8], count: usize) -> Option<Vec<crate::session::Batch>> {
-    let (block, rest) = page(bytes)?;
+    let (block, rest, false) = page(bytes)? else {
+        return None;
+    };
     if !rest.is_empty() || count == 0 || count > wire::REPLAY_LIMIT {
         return None;
     }
@@ -138,7 +150,7 @@ impl Archive {
         let mut remaining = compressed.as_slice();
         let mut size = 0usize;
         while !remaining.is_empty() {
-            let (block, next) = page(remaining)?;
+            let (block, next, _) = page(remaining)?;
             let (len, _) = lz4_flex::block::uncompressed_size(block).ok()?;
             if !(19 + 4..=PAGE + 4).contains(&len) {
                 return None;
@@ -183,12 +195,16 @@ impl Archive {
         input: &mut &[u8],
         remaining: &mut usize,
     ) -> Option<Vec<crate::session::Batch>> {
-        let (block, next) = page(input)?;
+        let (block, next, references) = page(input)?;
         let (size, _) = lz4_flex::block::uncompressed_size(block).ok()?;
         if size > PAGE + 4 {
             return None;
         }
-        let raw = lz4_flex::block::decompress_size_prepended(block).ok()?;
+        let mut raw = lz4_flex::block::decompress_size_prepended(block).ok()?;
+        if references {
+            let (data, split) = raw.split_last_chunk_mut::<4>()?;
+            headers::restore(data.get_mut(..u32::from_le_bytes(*split) as usize)?)?;
+        }
         let mut reader = PageReader::new(&raw)?;
         let mut buf = Vec::new();
         let mut batches = Vec::new();
@@ -281,7 +297,7 @@ mod tests {
             expected.extend(commands.iter().cloned().map(|cmd| (client, cmd)));
             batches.push(wire::encode_batch(&Batch {
                 client,
-                id,
+                id: 1 + id / 37,
                 commands,
             }));
         }
@@ -299,6 +315,17 @@ mod tests {
             assert!(meter.first() >= first && meter.first() < end);
         }
         assert!(meter.first() > 0);
+        assert!(page(&encoded).unwrap().2);
+        let mut cursor = encoded.as_slice();
+        let mut remaining = batches.len();
+        while !cursor.is_empty() {
+            let start = batches.len() - remaining;
+            let decoded = Archive::read_page(&mut cursor, &mut remaining).unwrap();
+            for (original, batch) in batches[start..].iter().zip(decoded) {
+                assert_eq!(original, &wire::encode_batch(&batch));
+            }
+        }
+        assert_eq!(remaining, 0);
         assert!(!page(&encoded).unwrap().1.is_empty());
         assert!(Archive::parse(batches.len(), &encoded[..encoded.len() - 1]).is_none());
         let archive = Archive::parse(batches.len(), &encoded).unwrap();
