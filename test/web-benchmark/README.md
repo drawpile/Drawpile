@@ -112,7 +112,13 @@ node load.mjs 128
 - `tab` では同じコンテキストの別タブに開きます。キャッシュは共有されますが、sessionStorage はタブごとに独立します。
 - `separate` では独立した Chrome プロセスを計時前に起動し、参加時に初めてページを開きます。
 
-`DRAWPILE_LOAD_GRAPHICS` は既定で `auto` です。描画キャンバスが実際に取得したコンテキストを記録します。`webgl2` では試験用の Chrome の WebGPU を無効にし、WebGL2 が選ばれなければ失敗とします。
+`DRAWPILE_LOAD_GRAPHICS` で試験全体の描画方式を指定します。実際にキャンバスが取得したコンテキストを記録し、WebGL2 を指定した試験では WebGL2 が選ばれなければ失敗とします。
+
+- `auto`（既定）ではアプリの Automatic を使います。
+- `select-webgl2` では起動画面の Renderer で WebGL2 を選択します。再読み込み時に URL の指定が維持されることも確認します。
+- `webgl2` では試験用のページで navigator.gpu を未定義にし、Automatic のフォールバックを検証します。
+
+途中参加ページの設定だけを変えるには `DRAWPILE_LOAD_JOIN_GRAPHICS` に同じ3種類のいずれかを指定します。たとえば既存の画面を Automatic にしたまま、後から開くページのみ WebGL2 を選ぶときは `$env:DRAWPILE_LOAD_JOIN_GRAPHICS="select-webgl2"` を設定して上の途中参加試験を実行します。
 
 途中参加中の `incumbent.timeline` は既存ページの観測開始を 0 ms とし、追加ページのナビゲーション、開始ボタン押下、初回同期の時刻を記録します。既存ページの可視状態と、フレームコールバック、20 ms タイマー、WebSocket バイナリ受信それぞれの最大間隔・開始・終了が同じ時間軸に並びます。区間中に次のコールバックが来なかった場合も観測終了までを含みます。タイマーは途中参加の計測中だけ動きます。受信間隔は送信頻度にも左右され、通信遅延そのものではありません。単体試験は `node --test join-probe.test.mjs` です。
 

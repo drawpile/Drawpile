@@ -33,7 +33,11 @@ const joinProcess = process.env.DRAWPILE_LOAD_JOIN_PROCESS ?? "shared";
 assert(["shared", "separate", "tab"].includes(joinProcess)
   && (joinSeconds || joinProcess === "shared"), "Choose shared, separate or tab for a live join");
 const graphics = process.env.DRAWPILE_LOAD_GRAPHICS ?? "auto";
-assert(["auto", "webgl2"].includes(graphics), "Choose auto or webgl2");
+const joinGraphics = process.env.DRAWPILE_LOAD_JOIN_GRAPHICS ?? graphics;
+for (const mode of [graphics, joinGraphics]) {
+  assert(["auto", "webgl2", "select-webgl2"].includes(mode), "Choose auto, webgl2 or select-webgl2");
+}
+assert(joinSeconds || graphics === joinGraphics, "Join graphics override requires a live join");
 const joinTick = Math.ceil(joinSeconds * 1000 / interval);
 assert(Number.isSafeInteger(joinSeconds) && joinSeconds >= 0
   && (!joinSeconds || joinTick + windowTicks <= ticks),
@@ -74,7 +78,7 @@ const metadata = {
   started: new Date().toISOString(), node: process.version, platform: process.platform,
   serverSha256: fingerprint(binary), wasmSha256: fingerprint("dist/drawpile_bg.wasm"),
   indexSha256: fingerprint("dist/index.html"), workerSha256: fingerprint("dist/export-worker.js"),
-  sizes, pattern, cycles, interval, stressUndo, activePen, joinSeconds, joinProcess, graphics, replaySource, projectSource,
+  sizes, pattern, cycles, interval, stressUndo, activePen, joinSeconds, joinProcess, graphics, joinGraphics, replaySource, projectSource,
 };
 writeFileSync(resolve(out, "run.json"), JSON.stringify(metadata, null, 2));
 const server = spawn(executable, [], {
@@ -210,7 +214,7 @@ async function connect(url, name, sent, latency) {
   return peer;
 }
 
-async function prepareGraphics(page) {
+async function prepareGraphics(page, preference = graphics) {
   await page.addInitScript(mode => {
     if (mode === "webgl2") Object.defineProperty(navigator, "gpu", { value: undefined });
     // Record which GPUI backend actually opened the drawing surface. Do not
@@ -221,12 +225,13 @@ async function prepareGraphics(page) {
       if (result && (kind === "webgpu" || kind === "webgl2")) window.benchmarkRenderer = kind;
       return result;
     };
-  }, graphics);
+  }, preference);
 }
 
 async function observe(browser, url, name, traceStartup = false, context = null) {
   const page = context ? await context.newPage() : await browser.newPage({ viewport: { width: 1280, height: 800 } });
-  await prepareGraphics(page);
+  const preference = traceStartup ? joinGraphics : graphics;
+  await prepareGraphics(page, preference);
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   await page.addInitScript(() => {
@@ -319,13 +324,24 @@ async function observe(browser, url, name, traceStartup = false, context = null)
       if (event.target.closest("#startup button")) window.stats.clickedMs = performance.now();
     }, true);
   });
-  const result = await join(page, url + "/?room=" + name);
+  const result = await join(page, url + "/?room=" + name, preference);
   return { page, errors, ...result };
 }
 
-async function join(page, address) {
+async function chooseGraphics(page, preference = graphics) {
+  if (preference !== "select-webgl2") return;
+  const selector = page.locator("#renderer");
+  if (new URL(page.url()).searchParams.get("renderer") === "webgl2") {
+    assert.equal(await selector.inputValue(), "webgl2", "reload should keep the selected renderer");
+  } else {
+    await selector.selectOption("webgl2");
+  }
+}
+
+async function join(page, address, preference = graphics) {
   const start = performance.now();
   await page.goto(address);
+  await chooseGraphics(page, preference);
   await page.locator("#startup button").click();
   await page.waitForFunction(() => window.stats.ready && document.body.hasAttribute("data-ready"), null, { timeout: 90000 });
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
@@ -336,7 +352,8 @@ async function join(page, address) {
     return { bytes, checkpoint, firstReady, offset, replay, renderer: window.benchmarkRenderer, wasmBytes: window.benchmarkMemory.buffer.byteLength,
       ...(window.stats.clickedMs != null && { navigationEpochMs: performance.timeOrigin, clickedMs: window.stats.clickedMs }) };
   });
-  if (graphics === "webgl2") assert.equal(metrics.renderer, "webgl2", "Chrome did not exercise GPUI WebGL2");
+  if (preference !== "auto") assert.equal(metrics.renderer, "webgl2", "Chrome did not exercise GPUI WebGL2");
+  if (preference === "select-webgl2") assert.equal(new URL(page.url()).searchParams.get("renderer"), "webgl2");
   return { joinMs, ...metrics };
 }
 
@@ -407,10 +424,11 @@ async function openProject(browser, url, path, png, mode) {
   local.on("pageerror", error => issues.push(error.message));
   local.on("dialog", dialog => { issues.push(dialog.message()); void dialog.dismiss(); });
   await local.goto(url);
+  await chooseGraphics(local);
   await local.locator("#startup button").first().click();
   await local.waitForSelector("body[data-ready]");
   const renderer = await local.evaluate(() => window.benchmarkRenderer);
-  if (graphics === "webgl2") assert.equal(renderer, "webgl2");
+  if (graphics !== "auto") assert.equal(renderer, "webgl2");
   const warmup = await local.evaluate(() => new Promise(resolve => {
     const start = performance.now();
     window.openGaps = [];
@@ -773,7 +791,7 @@ try {
   // and loading the Rust UI are still part of the timed join.
   if (joinProcess === "separate") joinBrowser = await chromium.launch(launch);
   const report = { browser: browser.version(), cpu: cpus()[0].model, cores: availableParallelism(),
-    interval, ticks, stressUndo, activePen, joinSeconds, joinProcess, graphics, runs: [] };
+    interval, ticks, stressUndo, activePen, joinSeconds, joinProcess, graphics, joinGraphics, runs: [] };
   console.log(out);
   if (projectSource) {
     const source = resolve("results", projectSource);
