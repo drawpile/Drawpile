@@ -2,7 +2,9 @@
 use crate::drawing::{Brush, Drawing, SIDE, Sample, TILE, TILE_BYTES, Tile, TileId};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, sync::Arc};
+mod bucket;
 mod gradient;
+pub use bucket::{Bucket, FillArea};
 pub use gradient::{Gradient, Spread};
 
 // Apply the axis swap first, then reflect the destination axes. The same
@@ -237,6 +239,8 @@ pub enum Raster {
         rect: Rect,
         gradient: Gradient,
     },
+    // Keep new variants at the end for previously saved binary command pages.
+    Bucket(Bucket),
 }
 
 impl Raster {
@@ -252,6 +256,7 @@ impl Raster {
                     && (1.0..=128.0).contains(&brush.diameter)
             }
             Self::Fill { x, y, .. } => x < SIDE && y < SIDE,
+            Self::Bucket(bucket) => bucket.valid(),
             Self::Gradient { rect, gradient } => rect.valid() && gradient.valid(),
             Self::Delete(rect) | Self::Flip { rect, .. } => rect.valid(),
             Self::Transform {
@@ -275,9 +280,8 @@ impl Raster {
                 }
                 drawing.end_stroke(client);
             }
-            Self::Fill { x, y, color } => {
-                drawing.fill(x, y, [color[0], color[1], color[2], 255], dirty)
-            }
+            Self::Fill { x, y, color } => Bucket::exact(x, y, color).apply(drawing, dirty),
+            Self::Bucket(bucket) => bucket.apply(drawing, dirty),
             Self::Delete(rect) => drawing.clear(rect, dirty),
             Self::Gradient { rect, gradient } => gradient.apply(rect, drawing, dirty),
             Self::Flip { rect, vertical } => {
@@ -515,6 +519,7 @@ impl Drawing {
         })
     }
 
+    #[cfg(test)]
     fn paint_run(
         &mut self,
         mut x: u32,
@@ -532,22 +537,6 @@ impl Drawing {
             }
             dirty.insert(id);
             x = next;
-        }
-    }
-
-    fn scan_row(&self, y: u32, row: &mut [[u8; 4]; SIDE as usize]) {
-        for (col, output) in row.chunks_exact_mut(TILE as usize).enumerate() {
-            if let Some(tile) = self.tiles.get(&(col as u32, y / TILE)) {
-                let start = ((y % TILE) * TILE * 4) as usize;
-                for (pixel, bytes) in output
-                    .iter_mut()
-                    .zip(tile.pixels()[start..].chunks_exact(4))
-                {
-                    pixel.copy_from_slice(bytes);
-                }
-            } else {
-                output.fill([0; 4]);
-            }
         }
     }
 
@@ -580,63 +569,6 @@ impl Drawing {
                     }
                 }
                 x = end;
-            }
-        }
-    }
-
-    fn fill(&mut self, x: u32, y: u32, color: [u8; 4], dirty: &mut BTreeSet<TileId>) {
-        let target = self.pixel(x, y);
-        if target == color {
-            return;
-        }
-        if self.tiles.is_empty() {
-            let tile = Arc::new(Tile::Pixels(color.repeat((TILE * TILE) as usize)));
-            for row in 0..SIDE / TILE {
-                for col in 0..SIDE / TILE {
-                    if self
-                        .clip
-                        .as_ref()
-                        .is_some_and(|tiles| !tiles.contains(&(col, row)))
-                    {
-                        continue;
-                    }
-                    self.tiles.insert((col, row), tile.clone());
-                    dirty.insert((col, row));
-                }
-            }
-            return;
-        }
-        self.unpack_tiles();
-        // Scan consecutive runs instead of retaining one queue entry per pixel.
-        let mut pixels = [[0; 4]; SIDE as usize];
-        let mut stack = vec![(x, y)];
-        while let Some((x, y)) = stack.pop() {
-            if self.pixel(x, y) != target {
-                continue;
-            }
-            self.scan_row(y, &mut pixels);
-            let mut left = x;
-            while left > 0 && pixels[(left - 1) as usize] == target {
-                left -= 1;
-            }
-            let mut right = x;
-            while right + 1 < SIDE && pixels[(right + 1) as usize] == target {
-                right += 1;
-            }
-            self.paint_run(left, right + 1, y, color, dirty);
-            for row in [y.checked_sub(1), (y + 1 < SIDE).then_some(y + 1)]
-                .into_iter()
-                .flatten()
-            {
-                self.scan_row(row, &mut pixels);
-                let mut inside = false;
-                for col in left..=right {
-                    let matches = pixels[col as usize] == target;
-                    if matches && !inside {
-                        stack.push((col, row));
-                    }
-                    inside = matches;
-                }
             }
         }
     }
@@ -723,7 +655,7 @@ mod tests {
             let mut reference = Drawing::default();
             let mut dirty = BTreeSet::new();
             for target in [&mut fast, &mut reference] {
-                target.fill(0, 0, [20, 90, 150, 255], &mut dirty);
+                Bucket::exact(0, 0, [20, 90, 150]).apply(target, &mut dirty);
             }
             // A one-pixel shift forces the generic, unaligned blitter.
             reference.blit(

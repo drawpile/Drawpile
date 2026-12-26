@@ -276,6 +276,7 @@ mod server {
 
     #[test]
     fn permissions_are_checked_for_every_command_in_commit_order() {
+        use drawpile_web::raster::{Bucket, Raster};
         let mut layout = Document::default();
         let batch = |client, commands| Batch {
             client,
@@ -299,6 +300,7 @@ mod server {
         for command in [
             Command::Clear,
             Command::Rename(0, "Foreign".into()),
+            Command::Raster(10, Raster::Bucket(Bucket::exact(0, 0, [125, 0, 255]))),
             Command::ChangeLayer(10, LayerChange::Remove),
             Command::ChangeLayer(10, LayerChange::Duplicate(30)),
             Command::ChangeLayer(20, LayerChange::MergeDown(10)),

@@ -227,6 +227,12 @@ impl Layer {
                         // Flood connectivity can change far from the edited tile.
                         affected.extend(canvas().tiles());
                     }
+                    MarkKind::Raster(Raster::Bucket(bucket))
+                        if bucket.area != crate::raster::FillArea::Selection
+                            && bucket.rect.tiles().any(|id| affected.contains(&id)) =>
+                    {
+                        affected.extend(bucket.rect.tiles());
+                    }
                     _ => {}
                 }
             }
@@ -257,6 +263,12 @@ impl Layer {
                     if !base.tiles.is_empty() || first_stroke != Some(mark.stroke) =>
                 {
                     needed.extend(canvas().tiles());
+                }
+                MarkKind::Raster(Raster::Bucket(bucket))
+                    if bucket.area != crate::raster::FillArea::Selection
+                        && (!base.tiles.is_empty() || first_stroke != Some(mark.stroke)) =>
+                {
+                    needed.extend(bucket.rect.tiles());
                 }
                 _ => {}
             }
@@ -898,6 +910,7 @@ impl Mark {
             MarkKind::Point(_, _, segment) => segment.bounds(),
             MarkKind::End => None,
             MarkKind::Raster(Raster::Fill { .. }) => Some(canvas()),
+            MarkKind::Raster(Raster::Bucket(bucket)) => Some(bucket.rect),
             MarkKind::Raster(
                 Raster::Delete(rect) | Raster::Flip { rect, .. } | Raster::Gradient { rect, .. },
             )
