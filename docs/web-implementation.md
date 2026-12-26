@@ -22,3 +22,10 @@
 - `src/web` の `desktop` 機能で GPUI の Windows バックエンドと D3D11 を使う。Web と同じ Board、描画、タイル更新、ツール、レイヤー制限、Undo、プロジェクト形式、通信形式を使用。Windows の入力、ダイアログ、ファイル選択、WebSocket はプラットフォーム別に実装した。接続待ちの新規描画を抑え、再接続時は同じ参加者キーと履歴位置を使用する。
 - Windows SDK 探索用の C++ ビルドを避けるため、GPUI の Windows バックエンドを直接初期化し、DPI マニフェストを MSVC リンカーに直接渡す。OS のウィンドウ、フォント、D3D11、SDK とシェーダーへの依存は残る。
 - Windows で `--smoke-test` を実行し、実ウィンドウ内の擬似マウス入力、画像タイル生成、Undo と Redo、終了を確認。Rust のループバック試験で WebSocket の Ping / Pong、レイヤー追加と ACK を検証。Web 版は `rooms.mjs` でレイヤー権限、保存、再接続、図形と色操作を検証した。
+
+### 依存関係と残る移植範囲
+
+`node src/web/build.mjs` の後に `node src/web/check-rust-build.mjs` を実行する。両ターゲットの Cargo 依存を事前に取得しておく。Windows x64 は desktop 有効で284種類、WASM は273種類のパッケージ名を確認した。通常依存とビルド依存のうち、C/C++ のビルドツールや未確認の sys クレートを検出したら停止する。配布先の WASM 一覧、インポート、エントリーポイント、gzip の内容も照合する。この検査だけでは任意の build.rs 内の処理や静的リンクされたコードの言語を証明できない。
+
+- Rust 版は独立した `src/web/Cargo.toml` から wasm-pack で `dist/drawpile_bg.wasm` を作る。サーバーの配信先もこのファイル。Git 管理下に既成 WASM はない。旧 `src/desktop/CMakeLists.txt` の Emscripten 経路は別に `drawpile.wasm` を生成できる。
+- 調査時点で `src` に残る .c / .cc / .cpp / .cxx / .mm は desktop 259、libclient 165、drawdance 159、thinsrv 40、libshared 27、libserver 24、win-shell-ext 4、tools 3、drawpile-bouncer 1。既存 CMake ビルドとルートの FFI 経路は維持している。新クライアントは Qt 版の全機能を移植し終えていない。筆圧、IME、ファイル形式、アニメーション、チャットや管理機能、他 OS 対応が残る。
