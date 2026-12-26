@@ -46,11 +46,11 @@ pub async fn load(room: &str) -> Option<Incoming> {
         }
         let part = blob.slice_with_f64_and_f64(start, end).ok()?;
         let data = JsFuture::from(part.array_buffer()).await.ok()?;
-        let bytes = Uint8Array::new(&data).to_vec();
+        let bytes = Uint8Array::new(&data);
         if let Some(incoming) = &mut incoming {
-            incoming.push(&bytes)?;
+            incoming.push_array(&bytes)?;
         } else {
-            incoming = Some(Incoming::start(&bytes)?);
+            incoming = Some(Incoming::start_array(&bytes)?);
         }
         start = end;
     }

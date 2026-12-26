@@ -233,8 +233,14 @@ async function observe(browser, url, name) {
           if (data.getUint8(12) === 16) {
             stats.checkpoint ??= { offset, bytes: 0, decodeMs: 0, parts: 0 };
             handler.call(this, event);
+            const elapsed = performance.now() - start;
+            if (data.getUint8(13) === 0) {
+              stats.checkpoint.archiveBytes = data.getUint32(15, true);
+              stats.checkpoint.firstPartMs = elapsed;
+              stats.checkpoint.firstPartBytes = data.byteLength;
+            }
             stats.checkpoint.bytes += data.byteLength;
-            stats.checkpoint.decodeMs += performance.now() - start;
+            stats.checkpoint.decodeMs += elapsed;
             stats.checkpoint.parts++;
             return;
           }

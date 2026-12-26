@@ -9,7 +9,9 @@ use crate::{
 use bincode::Options;
 use serde::{Deserialize, Serialize};
 use std::{
+    borrow::Cow,
     collections::{BTreeMap, BTreeSet, HashMap},
+    ops::Range,
     sync::Arc,
 };
 
@@ -119,24 +121,54 @@ pub struct Incoming {
 
 impl Incoming {
     pub fn start(bytes: &[u8]) -> Option<Self> {
-        let (epoch, offset, part, count) = header(bytes)?;
-        if part != 0
-            || epoch == 0
-            || offset == 0
-            || offset > wire::MAX_BATCHES
-            || bytes.len() > MAX_BYTES
-        {
+        Self::start_split(bytes, bytes.len(), |range| Cow::Borrowed(&bytes[range]))
+    }
+
+    // Keep the full packet in the browser. Only copy the metadata while
+    // decoding it, then move the archive directly into its permanent Vec.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn start_array(bytes: &js_sys::Uint8Array) -> Option<Self> {
+        let prefix = bytes.subarray(0, (HEADER + 4) as u32).to_vec();
+        Self::start_split(&prefix, bytes.length() as usize, |range| {
+            Cow::Owned(
+                bytes
+                    .subarray(range.start as u32, range.end as u32)
+                    .to_vec(),
+            )
+        })
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn push_array(&mut self, bytes: &js_sys::Uint8Array) -> Option<()> {
+        if bytes.length() as usize > MAX_BYTES - self.bytes {
             return None;
         }
-        let length = u32::from_le_bytes(bytes.get(HEADER..HEADER + 4)?.try_into().ok()?) as usize;
-        let (compressed, body) = bytes[HEADER + 4..].split_at_checked(length)?;
+        self.push(&bytes.to_vec())
+    }
+
+    fn start_split<'a>(
+        prefix: &[u8],
+        len: usize,
+        mut read: impl FnMut(Range<usize>) -> Cow<'a, [u8]>,
+    ) -> Option<Self> {
+        let (epoch, offset, part, count) = header(prefix)?;
+        if part != 0 || epoch == 0 || offset == 0 || offset > wire::MAX_BATCHES || len > MAX_BYTES {
+            return None;
+        }
+        let length = u32::from_le_bytes(prefix.get(HEADER..HEADER + 4)?.try_into().ok()?) as usize;
+        let split = (HEADER + 4).checked_add(length)?;
+        if length == 0 || split >= len {
+            return None;
+        }
+        let document = codec().deserialize(&read(split..len)).ok()?;
+        let compressed = read(HEADER + 4..split).into_owned();
         Some(Self {
             epoch,
             offset,
             count,
-            bytes: bytes.len(),
-            document: codec().deserialize(body).ok()?,
-            archive: Archive::parse(offset, compressed)?,
+            bytes: len,
+            document,
+            archive: Archive::from_owned(offset, compressed)?,
         })
     }
 
@@ -267,6 +299,34 @@ mod tests {
                 commands,
             }],
         }
+    }
+
+    #[test]
+    fn split_packet_moves_archive_without_copying_or_reading_past_end() {
+        let mut doc = Document::default();
+        let batch = wire::encode_batch(&sync(0, vec![Command::End]).batches[0]);
+        let batches = std::iter::repeat_n(batch.as_slice(), 1024);
+        let size = ArchiveMeter::default().measure(batches.clone()).unwrap();
+        let capacity = prepare(&mut doc, size).unwrap()[0];
+        let packet = encode_part(73, &doc, batches, 1024, 0, capacity).unwrap();
+        let start = HEADER + 4;
+        let mut prefix = packet[..start].to_vec();
+        let mut ranges = Vec::new();
+        let mut source = None;
+        let incoming = Incoming::start_split(&prefix, packet.len(), |range| {
+            ranges.push(range.clone());
+            let owned = packet[range].to_vec();
+            source = Some(owned.as_ptr());
+            Cow::Owned(owned)
+        })
+        .unwrap();
+        assert_eq!(ranges, [start + size..packet.len(), start..start + size]);
+        assert_eq!(source, Some(incoming.archive.parts().1.as_ptr()));
+        assert_eq!(incoming.bytes, capacity);
+        let reject = |_| panic!("read invalid packet");
+        assert!(Incoming::start_split(&prefix, MAX_BYTES + 1, reject).is_none());
+        prefix[HEADER..].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert!(Incoming::start_split(&prefix, packet.len(), reject).is_none());
     }
 
     #[test]

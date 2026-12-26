@@ -154,12 +154,14 @@ impl Board {
                     }
                     return;
                 }
-                let bytes = js_sys::Uint8Array::new(&data).to_vec();
-                if incoming.is_some() || bytes.get(12) == Some(&crate::checkpoint::TAG) {
+                let packet = js_sys::Uint8Array::new(&data);
+                if incoming.is_some()
+                    || (board.session.offset == 0 && packet.get_index(12) == crate::checkpoint::TAG)
+                {
                     let valid = if let Some(state) = &mut incoming {
-                        state.push(&bytes).is_some()
+                        state.push_array(&packet).is_some()
                     } else {
-                        incoming = Incoming::start(&bytes);
+                        incoming = Incoming::start_array(&packet);
                         incoming.is_some()
                     };
                     if !valid {
@@ -188,7 +190,7 @@ impl Board {
                     }
                     return;
                 }
-                let Some(sync) = wire::decode_sync(&bytes) else {
+                let Some(sync) = wire::decode_sync(&packet.to_vec()) else {
                     let _ = connection.socket.as_ref().unwrap().ws.close();
                     return;
                 };

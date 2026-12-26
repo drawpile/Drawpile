@@ -231,6 +231,7 @@ pub(crate) struct Archive {
 }
 
 impl Archive {
+    #[cfg(test)]
     pub(crate) fn parse(count: usize, bytes: &[u8]) -> Option<Self> {
         Self::from_owned(count, bytes.to_vec())
     }
@@ -286,7 +287,7 @@ impl Archive {
         Ok(())
     }
 
-    // The enclosing Archive::parse checks every decompressed size in advance.
+    // Archive::from_owned checks every decompressed size in advance.
     pub(crate) fn read_page(
         input: &mut &[u8],
         remaining: &mut usize,
