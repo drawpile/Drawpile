@@ -110,18 +110,37 @@ impl std::io::Write for Parts {
     }
 }
 
+async fn layer_pixels(image: &ora::LayerImage<'_>) -> Result<Uint8Array, JsValue> {
+    let clock = web_sys::window().unwrap().performance().unwrap();
+    let mut deadline = clock.now() + 5.;
+    let pixels = Uint8Array::new_with_length(image.len() as u32);
+    let mut strip = vec![0; image.strip_len()];
+    for index in 0..image.len() / strip.len() {
+        image.write_strip(index, &mut strip);
+        let offset = (index * strip.len()) as u32;
+        pixels
+            .subarray(offset, offset + strip.len() as u32)
+            .copy_from(&strip);
+        if clock.now() >= deadline {
+            JsFuture::from(yield_to_browser()).await?;
+            deadline = clock.now() + 5.;
+        }
+    }
+    Ok(pixels)
+}
+
 async fn save_ora(snapshot: &Document) -> Result<(), JsValue> {
     let format = ExportFormat::Ora;
     let mut archive = ora::Archive::new(Parts(js_sys::Array::new())).map_err(JsError::from)?;
     let clock = web_sys::window().unwrap().performance().unwrap();
     let mut deadline = clock.now() + 5.;
     for layer in snapshot.layers.iter().rev() {
-        let image = layer.ora_pixels();
+        let image = layer.ora_image();
         // Do not pay worker startup for the small personal brush layers.
-        let encoded = if image.rgba.len() > 256 * 1024 {
+        let encoded = if image.len() > 256 * 1024 {
             encode(
                 wasm_bindgen::module(),
-                Uint8Array::from(&image.rgba[..]),
+                layer_pixels(&image).await?,
                 "image/png",
                 0,
                 image.width,
@@ -135,9 +154,8 @@ async fn save_ora(snapshot: &Document) -> Result<(), JsValue> {
         };
         let png = match encoded {
             Some(png) => png,
-            None => {
-                Document::rgba_png(image.width, image.height, &image.rgba).map_err(JsError::from)?
-            }
+            None => Document::rgba_png(image.width, image.height, &image.pixels())
+                .map_err(JsError::from)?,
         };
         archive
             .layer(layer, image.x, image.y, &png)

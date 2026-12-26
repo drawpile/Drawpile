@@ -135,16 +135,16 @@ fn white_background() -> io::Result<Vec<u8>> {
     Ok(data)
 }
 
-pub(crate) struct LayerPixels {
+pub(crate) struct LayerImage<'a> {
+    layer: &'a Layer,
     pub x: u32,
     pub y: u32,
     pub width: u32,
     pub height: u32,
-    pub rgba: Vec<u8>,
 }
 
 impl Layer {
-    pub(crate) fn ora_pixels(&self) -> LayerPixels {
+    pub(crate) fn ora_image(&self) -> LayerImage<'_> {
         let mut x = SIDE;
         let mut y = SIDE;
         let mut right = 0;
@@ -156,21 +156,48 @@ impl Layer {
             bottom = bottom.max((ty + 1) * TILE);
         }
         if right == 0 {
-            return LayerPixels {
+            return LayerImage {
+                layer: self,
                 x: 0,
                 y: 0,
                 width: 1,
                 height: 1,
-                rgba: vec![0; 4],
             };
         }
-        let (width, height) = (right - x, bottom - y);
-        let mut rgba = vec![0; (width * height * 4) as usize];
-        for (&(tx, ty), tile) in &self.drawing.tiles {
-            let base = (ty * TILE - y) * width + tx * TILE - x;
+        LayerImage {
+            layer: self,
+            x,
+            y,
+            width: right - x,
+            height: bottom - y,
+        }
+    }
+}
+
+impl LayerImage<'_> {
+    pub fn len(&self) -> usize {
+        (self.width * self.height * 4) as usize
+    }
+
+    pub fn strip_len(&self) -> usize {
+        (self.width * self.height.min(TILE) * 4) as usize
+    }
+
+    // A strip holds one tile row, or one transparent pixel for an empty layer.
+    // The browser reuses the strip when transferring a large image to JS.
+    pub fn write_strip(&self, index: usize, rgba: &mut [u8]) {
+        debug_assert_eq!(rgba.len(), self.strip_len());
+        rgba.fill(0);
+        let ty = self.y / TILE + index as u32;
+        for col in 0..self.width / TILE {
+            let tx = self.x / TILE + col;
+            let Some(tile) = self.layer.drawing.tiles.get(&(tx, ty)) else {
+                continue;
+            };
+            let base = col * TILE;
             let pixels = tile.pixels();
             for (r, row) in pixels.chunks_exact(TILE as usize * 4).enumerate() {
-                let start = (base as usize + r * width as usize) * 4;
+                let start = (base as usize + r * self.width as usize) * 4;
                 for (pixel, src) in rgba[start..start + row.len()]
                     .chunks_exact_mut(4)
                     .zip(row.chunks_exact(4))
@@ -186,13 +213,14 @@ impl Layer {
                 }
             }
         }
-        LayerPixels {
-            x,
-            y,
-            width,
-            height,
-            rgba,
+    }
+
+    pub fn pixels(&self) -> Vec<u8> {
+        let mut rgba = vec![0; self.len()];
+        for (index, strip) in rgba.chunks_exact_mut(self.strip_len()).enumerate() {
+            self.write_strip(index, strip);
         }
+        rgba
     }
 }
 
@@ -223,8 +251,8 @@ impl Document {
     pub fn write_ora(&self, output: impl Write) -> io::Result<()> {
         let mut archive = Archive::new(output)?;
         for layer in self.layers.iter().rev() {
-            let image = layer.ora_pixels();
-            let png = Self::rgba_png(image.width, image.height, &image.rgba)?;
+            let image = layer.ora_image();
+            let png = Self::rgba_png(image.width, image.height, &image.pixels())?;
             archive.layer(layer, image.x, image.y, &png)?;
         }
         let pixels = self.flattened::<4>();
@@ -278,20 +306,42 @@ mod tests {
     #[test]
     fn cropped_rgba_preserves_translucent_and_blank_layers() {
         let doc = fixture(2);
-        let image = doc.layer(2).unwrap().ora_pixels();
+        let image = doc.layer(2).unwrap().ora_image();
         assert_eq!(
             (image.x, image.y, image.width, image.height),
             (256, 0, TILE, TILE)
         );
         let start = ((20 * TILE + 30) * 4) as usize;
-        let pixel = &image.rgba[start..start + 4];
+        let pixel = &image.pixels()[start..start + 4];
         assert_eq!(pixel[0], 255);
         assert!(pixel[1].abs_diff(32) <= 1);
         assert_eq!(pixel[2], 0);
         assert!((1..255).contains(&pixel[3]));
-        let blank = doc.layer(0).unwrap().ora_pixels();
+        let blank = doc.layer(0).unwrap().ora_image();
         assert_eq!((blank.x, blank.y, blank.width, blank.height), (0, 0, 1, 1));
-        assert_eq!(blank.rgba, [0; 4]);
+        assert_eq!(blank.pixels(), [0; 4]);
+    }
+
+    #[test]
+    fn sparse_strips_clear_previous_pixels_and_respect_crop() {
+        let mut layer = fixture(2).layer(2).unwrap().clone();
+        let tile = layer.drawing.tiles[&(4, 0)].clone();
+        layer.drawing.tiles.clear();
+        layer.drawing.tiles.insert((4, 3), tile.clone());
+        layer.drawing.tiles.insert((6, 5), tile);
+        let image = layer.ora_image();
+        assert_eq!((image.x, image.y), (4 * TILE, 3 * TILE));
+        assert_eq!((image.width, image.height), (3 * TILE, 3 * TILE));
+        let mut strip = vec![255; image.strip_len()];
+        image.write_strip(0, &mut strip);
+        let at = ((20 * image.width + 30) * 4) as usize;
+        let alpha = strip[at + 3];
+        assert!(alpha > 0);
+        image.write_strip(1, &mut strip);
+        assert!(strip.iter().all(|v| *v == 0));
+        image.write_strip(2, &mut strip);
+        assert_eq!(strip[at + 3], 0);
+        assert_eq!(strip[at + 8 * TILE as usize + 3], alpha);
     }
 
     #[test]
