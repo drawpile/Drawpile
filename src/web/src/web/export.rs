@@ -9,6 +9,8 @@ pub(super) enum ExportFormat {
     Png,
     Jpeg(u8),
     Webp,
+    #[cfg(windows)]
+    Ora,
 }
 
 impl ExportFormat {
@@ -18,6 +20,8 @@ impl ExportFormat {
             Self::Png => "drawpile.png",
             Self::Jpeg(_) => "drawpile.jpg",
             Self::Webp => "drawpile.webp",
+            #[cfg(windows)]
+            Self::Ora => "drawpile.ora",
         }
     }
 
@@ -37,6 +41,8 @@ impl ExportFormat {
             Self::Png => drawing.png().ok(),
             Self::Jpeg(quality) => drawing.jpeg(quality).ok(),
             Self::Webp => drawing.webp().ok(),
+            #[cfg(windows)]
+            Self::Ora => None, // streamed directly to a temporary file
         }
     }
 }
@@ -90,6 +96,11 @@ impl Board {
             "arrowright" | "right" if matches!(self.export.format, ExportFormat::Jpeg(_)) => {
                 self.change_quality(1, cx)
             }
+            #[cfg(windows)]
+            "4" => {
+                self.export.format = ExportFormat::Ora;
+                cx.notify();
+            }
             "1" | "2" | "3" => {
                 self.export.format = match key {
                     "1" => ExportFormat::Png,
@@ -109,6 +120,8 @@ impl Board {
             ("PNG", ExportFormat::Png),
             ("JPEG", ExportFormat::Jpeg(self.export.quality)),
             ("WebP", ExportFormat::Webp),
+            #[cfg(windows)]
+            ("ORA", ExportFormat::Ora),
         ] {
             formats = formats.child(
                 button(label, self.export.format == format)
@@ -120,6 +133,16 @@ impl Board {
                     })),
             );
         }
+        let layered = match self.export.format {
+            #[cfg(windows)]
+            ExportFormat::Ora => true,
+            _ => false,
+        };
+        let scope = if layered {
+            "All layers, including hidden"
+        } else {
+            "Visible layers on white"
+        };
         let options = div().flex().h(px(32.)).items_center().justify_between();
         let options = if let ExportFormat::Jpeg(quality) = self.export.format {
             options.child("Quality").child(
@@ -137,6 +160,10 @@ impl Board {
                             .on_click(cx.listener(|b, _, _, cx| b.change_quality(5, cx))),
                     ),
             )
+        } else if layered {
+            options
+                .text_color(rgb(0xadbcd1))
+                .child("OpenRaster · No undo history")
         } else {
             options
                 .text_color(rgb(0xadbcd1))
@@ -170,7 +197,7 @@ impl Board {
                         div()
                             .text_xs()
                             .text_color(rgb(0xbac7da))
-                            .child(format!("{SIDE} × {SIDE} px  ·  Visible layers on white")),
+                            .child(format!("{SIDE} × {SIDE} px  ·  {scope}")),
                     )
                     .child(formats)
                     .child(options)

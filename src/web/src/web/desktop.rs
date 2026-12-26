@@ -410,6 +410,9 @@ impl Board {
                     use std::io::Write;
                     let bytes = match content {
                         Content::Project(project) => project?,
+                        Content::Image(drawing) if format == ExportFormat::Ora => {
+                            return files::save(&path, |file| drawing.write_ora(file)).ok();
+                        }
                         Content::Image(drawing) => format.encode(&drawing)?,
                     };
                     files::save(&path, |file| file.write_all(&bytes)).ok()

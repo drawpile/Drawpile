@@ -11,6 +11,7 @@ pub const MAX_LAYERS: usize = 255;
 mod blend;
 pub use blend::Blend;
 use blend::blend_tile;
+pub(crate) mod ora;
 mod pen_page;
 #[cfg(any(target_arch = "wasm32", all(windows, feature = "desktop")))]
 mod pictures;
@@ -1036,8 +1037,16 @@ impl Document {
     }
 
     pub(crate) fn png_pixels(pixels: &[u8]) -> Result<Vec<u8>, png::EncodingError> {
+        Self::rgba_png(SIDE, SIDE, pixels)
+    }
+
+    pub(crate) fn rgba_png(
+        width: u32,
+        height: u32,
+        pixels: &[u8],
+    ) -> Result<Vec<u8>, png::EncodingError> {
         let mut data = Vec::new();
-        let mut encoder = png::Encoder::new(&mut data, SIDE, SIDE);
+        let mut encoder = png::Encoder::new(&mut data, width, height);
         encoder.set_color(png::ColorType::Rgba);
         encoder.set_depth(png::BitDepth::Eight);
         encoder.set_compression(png::Compression::Fast);

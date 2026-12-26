@@ -525,6 +525,12 @@ e4e4c3cfd の配布物で、128人が個人レイヤーに毎秒60点、別接�
 
 再現時は `DRAWPILE_LOAD_GRAPHICS` を既存ページ、`DRAWPILE_LOAD_JOIN_GRAPHICS` を途中参加ページに指定する。どちらも `auto` または `select-webgl2`。後者はブラウザの機能を制限せずに起動画面の選択欄を操作する。
 
+## 128レイヤーの OpenRaster 書き出し
+
+Windows x64、Rust 1.100.1 release。初期レイヤー1枚と、各1点ずつ描いた127枚を使用し、非表示1枚を含めて計128枚。合成画像、縮小画像、別の白背景も含む173,635バイトの ORA を作成した。初回を除く5回の中央値は8.72 ms（8.32〜10.43 ms）。メモリへのエンコードに限った測定で、ディスク書き込み、密な画像とブラウザの所要時間は別。再現用に `src/web` で `cargo +1.100.1 test --release --offline --locked --lib ora_128_layers -- --ignored --nocapture` を実行する。
+
+87Qd5b は WebGL2 で128人の描画を続け、開始5分では WASM 77.9 MB、サーバー常駐134.0 MB、直近1分の最大フレーム間隔17.06 ms、長いタスク0件。07:26〜07:30 JST に同じ PC で Rust の1ジョブビルド、単体試験、上記の ORA 測定を行った。測定中の Web とサーバーには ORA の変更を含めていない。
+
 ## 数値の読み方
 
 - MB は10進表記。WASM は観測ページの線形メモリの確保容量で、使用中のオブジェクトの合計や Chrome 全体の RSS とは異なる。サーバーは Windows の PeakWorkingSet64。
