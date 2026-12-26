@@ -3,10 +3,51 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
 
 const cwd = fileURLToPath(new URL(".", import.meta.url));
+const inspected = new Set();
+const reviewedTools = new Map([
+  ["qoi v0.4.1", /^ext\/qoi\/(?:qoi\.h|qoi(?:bench|conv|fuzz)\.c)$/],
+  ["ttf-parser v0.25.1", /^testing-tools\/font-view\/(?:main\.cpp|(?:freetypefont|glyph|glyphsview|harfbuzzfont|mainwindow|ttfparserfont)\.(?:h|cpp))$/],
+]);
+
+function inspectSources(target, features, tree) {
+  // Metadata alone includes packages that are not built for this target.
+  const active = new Set(tree.trim().split(/\r?\n/).map(line => line.split(" ").slice(0, 2).join(" ")));
+  const metadata = JSON.parse(execFileSync("cargo", [
+    "+1.100.1", "metadata", "--format-version", "1", "--offline", "--locked",
+    "--filter-platform", target, ...features,
+  ], { cwd, encoding: "utf8", maxBuffer: 32 * 1024 * 1024 }));
+  let scripts = 0;
+  let tools = 0;
+  for (const pkg of metadata.packages) {
+    const key = pkg.name + " v" + pkg.version;
+    if (!active.has(key) || inspected.has(pkg.id)) continue;
+    inspected.add(pkg.id);
+    const build = pkg.targets.some(t => t.kind.includes("custom-build"));
+    if (build) scripts++;
+    const root = dirname(pkg.manifest_path);
+    const local = root === dirname(fileURLToPath(new URL("Cargo.toml", import.meta.url)));
+    assert(local || pkg.source?.startsWith("registry+"), "Review new source " + pkg.id);
+    const paths = local
+      ? [...readdirSync(root), ...readdirSync(join(root, "src"), { recursive: true })]
+      : readdirSync(root, { recursive: true });
+    for (const path of paths) {
+      if (!/\.(?:c|cc|cpp|cxx|m|mm|h|hh|hpp|hxx|a|obj|o|lib|dll|so|dylib|wasm)$/i.test(path)) continue;
+      const name = path.replaceAll("\\", "/");
+      assert(!build && !pkg.links && reviewedTools.get(key)?.test(name),
+        "Review native or prebuilt file " + key + "/" + name);
+      tools++;
+    }
+  }
+  for (const pkg of metadata.packages) active.delete(pkg.name + " v" + pkg.version);
+  assert.deepEqual([...active], [], "Cargo metadata missed active packages");
+  console.log(target + ": cumulative packages " + inspected.size +
+    ", new build scripts " + scripts + ", reviewed tool files " + tools);
+}
 const graphs = [
   ["wasm32-unknown-unknown", [], ["js-sys", "web-sys"]],
   ["x86_64-pc-windows-msvc", ["--features", "desktop"], ["windows-sys"]],
@@ -24,6 +65,7 @@ for (const [target, features, bindings] of graphs) {
     /^(cc|cmake|cxx|cxx-build|bindgen|autotools|pkg-config|vcpkg|.*[-_](sys|src))$/.test(name)
   );
   assert.deepEqual(review, [], `Review native dependencies for ${target}: ${review.join(", ")}`);
+  if (process.argv.includes("--sources")) inspectSources(target, features, tree);
   console.log(`${target}: ${names.size} distinct package names checked`);
 }
 

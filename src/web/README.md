@@ -15,6 +15,10 @@ cargo +1.100.1 run --locked --target-dir target/native --bin server
 
 Renderer は通常 Automatic のまま使えます。同じ Chrome で複数の画面を開くときに既存の画面が止まる場合は、両方の起動画面で WebGL2 を選んでから開始してみてください。WebGL2 は [直接指定した URL](http://127.0.0.1:8080/?renderer=webgl2) でも使えます。選択はそのタブの URL に残り、Share が作る招待リンクには含まれません。描画面が開けなかった場合は Choose another renderer で同じルームの起動画面に戻れます。
 
+## 配布ファイルと依存関係の確認
+
+Web 版をビルドし、Windows と WASM の両方の Cargo 依存を取得済みなら、ルートで `node src/web/check-rust-build.mjs --sources` を実行できます。通常依存とビルド依存、そのソースに同梱された C/C++ ファイルやバイナリ、配布先の WASM と gzip を確認します。Cargo キャッシュ内のテストツールと、実際にリンクされるコードは区別しています。Windows SDK、GPU ドライバー、ブラウザ内部は対象外です。
+
 ## Windows で同じ編集画面を開く
 
 Windows x64、Rust MSVC、Windows SDK（リンカーとシェーダーコンパイラ）を使います。`src/web` で実行してください。単独描画にはサーバーも Web 版ビルドも不要です。
