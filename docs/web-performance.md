@@ -1,6 +1,14 @@
 # Web 版の連続描画性能
 
-2026-12-27、ローカルの Rust release サーバーと Chrome を使用。128 本の WebSocket がそれぞれ専用レイヤーで毎秒60点を送る。別の1接続が塗りつぶし、回転複製、レイヤー操作などを繰り返す。観測用 Chrome は1ページで、描画終了後に別ページを開き、両者の表示と書き出した PNG を比較する。128台の実ブラウザやインターネット経由の測定は含まない。
+2026-12-27、ローカルの Rust release サーバーと Chrome を使用。128本の WebSocket がそれぞれ専用レイヤーで毎秒60点、30分試験では毎秒20点を送る。別の1接続が塗りつぶし、回転複製、レイヤー操作などを繰り返す。Chrome では受信側のフレーム間隔を測り、描画終了後に別ページを開いて表示と書き出した PNG を比較する。長時間試験では Chrome からもペン入力を送る。128台の実ブラウザやインターネット経由の測定は含まない。
+
+30分間の測定では、先に参加している画面と、後から参加した画面を区別する。画面を開くタイミングと描画方式は次の通り。各試験の詳しい数値は結果 ID で本文を検索できる。
+
+| 結果 ID | 版 | 既存画面 | 描画途中の追加画面 | 描画終了後 |
+|---|---|---|---|---|
+| 1nqSMG | v15 | 自動 | なし | 初回参加・再参加 |
+| LOG7Nm | v16 | 自動 | なし | 初回参加・再参加 |
+| 87Qd5b | v16、Undo ページ索引あり | WebGL2 | 20分時点に WebGL2 で参加 | 初回参加・再参加 |
 
 ## 再現
 
@@ -18,7 +26,25 @@ $env:DRAWPILE_LOAD_CYCLES = "30"
 node load.mjs 128
 ```
 
-1サイクルは約6秒。sketch は各人が128×256pxに曲線を重ねる。sweep は各人が幅1885pxを横切り、約0.5秒ごとに場所を変える。負荷が異なるので同じ種類・同じ長さで比較する。
+既定の100 ms間隔では1サイクルは約6秒。sketch は各人が128×256pxに曲線を重ねる。sweep は各人が幅1885pxを横切り、約0.5秒ごとに場所を変える。負荷が異なるので同じ種類・同じ長さで比較する。
+
+87Qd5b と同じ30分間の負荷にする場合は、上のサーバーと Web のビルドを済ませ、`test/web-benchmark` で次の設定を使う。1サイクルは18秒になる。実行時の配布物は ee73bc9cc 時点。後から追加した ORA 出力、100%表示やフレーム間隔の件数取得は含まない。
+
+```powershell
+$env:DRAWPILE_SERVER = "target/soak/release/server.exe"
+$env:DRAWPILE_LOAD_PATTERN = "sketch"
+$env:DRAWPILE_LOAD_UNDO = "1"
+$env:DRAWPILE_LOAD_PEN = "1"
+$env:DRAWPILE_LOAD_INTERVAL_MS = "300"
+$env:DRAWPILE_LOAD_CYCLES = "100"
+$env:DRAWPILE_LOAD_GRAPHICS = "select-webgl2"
+$env:DRAWPILE_LOAD_JOIN_GRAPHICS = "select-webgl2"
+$env:DRAWPILE_LOAD_JOIN_PROCESS = "shared"
+$env:DRAWPILE_LOAD_JOIN_SECONDS = "1200"
+node load.mjs 128
+```
+
+各回の `results/load-*/run.json` に記録された環境・実行ファイル・配布物の情報を比較に使う。PowerShell の環境変数はセッションに残るので、別条件の試験は新しいターミナルで始める。
 
 ## 画面を横切る試験（sweep）
 
