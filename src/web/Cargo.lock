@@ -1054,6 +1054,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "bincode",
+ "crc32fast",
  "futures-util",
  "getrandom 0.4.4",
  "gpui",

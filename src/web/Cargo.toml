@@ -25,6 +25,7 @@ serde_bytes = "0.11"
 serde_json = { version = "1", features = ["float_roundtrip"] }
 libm = "0.2"
 png = "0.18"
+crc32fast = "1"
 bincode = "1.3.3"
 lz4_flex = { version = "0.11", default-features = false, features = ["std", "safe-encode", "safe-decode", "checked-decode"] }
 

@@ -267,25 +267,76 @@ async function join(page, address) {
   return { joinMs, checkpoint, bytes, offset, wasmBytes, replay };
 }
 
-async function exportPng({page}) {
+async function exportPng({page, localMode = false}) {
   const download = page.waitForEvent("download");
-  await page.mouse.click(80, 22);
+  await page.mouse.click(localMode ? 140 : 80, 22);
   const chunks = [];
   for await (const data of await (await download).createReadStream()) chunks.push(data);
   return Buffer.concat(chunks);
+}
+
+async function projectRoundTrip(browser, url, page, png, mode) {
+  const start = performance.now();
+  const download = page.waitForEvent("download");
+  await page.mouse.click(28, 22);
+  const path = resolve(out, mode + ".dpr");
+  await (await download).saveAs(path);
+  const saveMs = performance.now() - start;
+  const saveWasm = await page.evaluate(() => window.benchmarkMemory.buffer.byteLength);
+  const data = readFileSync(path);
+  assert.equal(data.subarray(0, 4).toString(), "DPR3");
+  const local = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const issues = [];
+  local.on("pageerror", error => issues.push(error.message));
+  local.on("dialog", dialog => { issues.push(dialog.message()); void dialog.dismiss(); });
+  await local.goto(url);
+  await local.locator("#startup button").first().click();
+  await local.waitForSelector("body[data-ready]");
+  await local.evaluate(() => {
+    window.biggestGap = 0;
+    let last = performance.now();
+    requestAnimationFrame(function frame(now) {
+      window.biggestGap = Math.max(window.biggestGap, now - last);
+      last = now;
+      requestAnimationFrame(frame);
+    });
+    const read = File.prototype.arrayBuffer;
+    File.prototype.arrayBuffer = function () {
+      return read.call(this).then(buffer => {
+        window.projectRead = true;
+        return buffer;
+      });
+    };
+  });
+  const begin = performance.now();
+  await local.locator("#project-file").setInputFiles(path);
+  await local.waitForFunction(() => window.projectRead && !document.body.hasAttribute("data-loading"));
+  await local.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await local.waitForFunction(() => !document.body.hasAttribute("data-painting"));
+  const openMs = performance.now() - begin;
+  const open = await local.evaluate(() => ({
+    openWasm: window.benchmarkMemory.buffer.byteLength, maxGapMs: window.biggestGap,
+  }));
+  assert.deepEqual(issues, []);
+  const actual = createHash("sha256").update(await exportPng({page: local, localMode: true})).digest("hex");
+  assert.equal(actual, png, "project must restore every room pixel");
+  await local.close();
+  return { bytes: data.length, saveMs, saveWasm, openMs, ...open };
 }
 
 // Reuse one immutable workload, including the validation edits after the live run.
 // First render without snapshots to get an independent pixel reference.
 async function replayRoom(browser, url, { room, minimum }) {
   const runs = [];
-  for (const mode of ["log", "packed-log", "checkpoint"]) {
+  const projects = process.env.DRAWPILE_REPLAY_PROJECT === "1";
+  for (const mode of projects ? ["packed-log", "checkpoint"] : ["log", "packed-log", "checkpoint"]) {
     const { page, errors, ...metrics } = await observe(browser, url,
       room + (mode === "checkpoint" ? "" : "&checkpoint=false") + (mode === "log" ? "&packed=false" : ""));
     assert(metrics.offset >= minimum, "Saved log is incomplete or belongs to a different room");
     if (mode !== "checkpoint") assert(!metrics.checkpoint);
     if (mode === "log") assert.equal(metrics.replay.packedFrames, 0);
     const png = createHash("sha256").update(await exportPng({page})).digest("hex");
+    if (projects) metrics.project = await projectRoundTrip(browser, url, page, png, mode);
     if (runs.length) {
       assert.equal(metrics.offset, runs[0].offset);
       assert.equal(png, runs[0].png, "checkpoint replay must match full history");

@@ -296,7 +296,7 @@ impl Board {
             .project()
             .map_err(|err| JsValue::from_str(&err.to_string()))
             .and_then(|data| {
-                let mime = if data.starts_with(b"DPR2") {
+                let mime = if data.starts_with(b"DPR") {
                     "application/octet-stream"
                 } else {
                     "application/json"

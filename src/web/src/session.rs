@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, VecDeque};
 
 pub const MAX_COMMANDS: usize = 64;
+mod project;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum Command {
@@ -138,17 +139,9 @@ impl ProjectLog {
     fn write<S: serde::ser::SerializeSeq>(&self, seq: &mut S) -> Result<(), S::Error> {
         use serde::ser::Error;
         for page in &self.pages {
-            let commands: Vec<(u64, Command)> = match page {
-                ProjectPage::Columns(bytes) => {
-                    crate::columns::unpack::<_, { Self::PAGE }>(bytes)
-                        .ok_or_else(|| S::Error::custom("invalid project page"))?
-                }
-                ProjectPage::Rows(bytes) => {
-                    let raw = lz4_flex::block::decompress_size_prepended(bytes)
-                        .map_err(S::Error::custom)?;
-                    bincode::deserialize(&raw).map_err(S::Error::custom)?
-                }
-            };
+            let commands = page
+                .decode()
+                .ok_or_else(|| S::Error::custom("invalid project page"))?;
             for command in commands {
                 seq.serialize_element(&command)?;
             }
@@ -246,6 +239,11 @@ impl Replica {
     }
 
     pub fn project(&self) -> serde_json::Result<Vec<u8>> {
+        if self.use_paged_project() {
+            return self
+                .paged_project()
+                .ok_or_else(|| serde::ser::Error::custom("DPR3 size limit exceeded"));
+        }
         let mut bytes = Vec::new();
         if let Some(png) = &self.local_png {
             bytes.extend(b"DPR2");
@@ -278,6 +276,9 @@ impl Replica {
     }
 
     pub fn from_project(bytes: &[u8]) -> Option<Self> {
+        if bytes.starts_with(b"DPR3") {
+            return Self::from_paged_project(bytes);
+        }
         let (mut drawing, local_png, bytes) = if let Some(rest) = bytes.strip_prefix(b"DPR2") {
             let (len, payload) = rest.split_first_chunk::<4>()?;
             let (png, json) = payload.split_at_checked(u32::from_le_bytes(*len) as usize)?;

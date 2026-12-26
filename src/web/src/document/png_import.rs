@@ -151,6 +151,15 @@ mod tests {
         assert_eq!(loaded.drawing.color(mid - 1, row), [127, 127, 255]);
         loaded.enqueue(Command::Redo, &mut dirty);
         assert_eq!(loaded.drawing.color(mid - 1, row), painted);
+        for _ in 0..16384 {
+            loaded.enqueue(Command::End, &mut dirty);
+        }
+        let paged = loaded.project().unwrap();
+        assert!(paged.starts_with(b"DPR3"));
+        let mut local = Replica::from_file(&paged).unwrap();
+        assert_eq!(local.drawing.color(mid - 1, row), painted);
+        local.enqueue(Command::Undo, &mut dirty);
+        assert_eq!(local.drawing.color(mid - 1, row), [127, 127, 255]);
     }
 
     #[test]

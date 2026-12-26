@@ -85,7 +85,7 @@ pub(crate) struct Archive {
 }
 
 impl Archive {
-    pub(super) fn parse(count: usize, bytes: &[u8]) -> Option<Self> {
+    pub(crate) fn parse(count: usize, bytes: &[u8]) -> Option<Self> {
         let mut remaining = bytes;
         let mut size = 0usize;
         while !remaining.is_empty() {
@@ -109,38 +109,49 @@ impl Archive {
         })
     }
 
+    pub(crate) fn parts(&self) -> (usize, &[u8]) {
+        (self.count, &self.compressed)
+    }
+
     pub(crate) fn write<S: serde::ser::SerializeSeq>(&self, seq: &mut S) -> Result<(), S::Error> {
-        use serde::ser::Error;
+        self.visit(|batch| {
+            for command in batch.commands {
+                seq.serialize_element(&(batch.client, command))?;
+            }
+            Ok(())
+        })
+    }
+
+    pub(crate) fn visit<E: serde::ser::Error>(
+        &self,
+        mut accept: impl FnMut(crate::session::Batch) -> Result<(), E>,
+    ) -> Result<(), E> {
         let mut remaining = self.compressed.as_slice();
         let mut count = self.count;
         let mut batch = Vec::new();
         while !remaining.is_empty() {
-            let (block, next) =
-                page(remaining).ok_or_else(|| S::Error::custom("missing archive page"))?;
-            let raw =
-                lz4_flex::block::decompress_size_prepended(block).map_err(S::Error::custom)?;
+            let (block, next) = page(remaining).ok_or_else(|| E::custom("missing archive page"))?;
+            let raw = lz4_flex::block::decompress_size_prepended(block).map_err(E::custom)?;
             let mut reader =
-                PageReader::new(&raw).ok_or_else(|| S::Error::custom("invalid archive page"))?;
+                PageReader::new(&raw).ok_or_else(|| E::custom("invalid archive page"))?;
             while !reader.headers.is_empty() {
                 count = count
                     .checked_sub(1)
-                    .ok_or_else(|| S::Error::custom("extra archived batch"))?;
+                    .ok_or_else(|| E::custom("extra archived batch"))?;
                 reader
                     .read(&mut batch)
-                    .ok_or_else(|| S::Error::custom("truncated archived batch"))?;
+                    .ok_or_else(|| E::custom("truncated archived batch"))?;
                 let entry = wire::decode_batch(&batch)
-                    .ok_or_else(|| S::Error::custom("invalid archived batch"))?;
-                for command in entry.commands {
-                    seq.serialize_element(&(entry.client, command))?;
-                }
+                    .ok_or_else(|| E::custom("invalid archived batch"))?;
+                accept(entry)?;
             }
             if reader.index != reader.width {
-                return Err(S::Error::custom("unexpected archived samples"));
+                return Err(E::custom("unexpected archived samples"));
             }
             remaining = next;
         }
         if count != 0 {
-            return Err(S::Error::custom("incomplete archive"));
+            return Err(E::custom("incomplete archive"));
         }
         Ok(())
     }
