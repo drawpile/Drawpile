@@ -10,6 +10,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 import { PNG } from "pngjs";
+import { monitorMemory } from "./server-memory.mjs";
 
 const sizes = process.argv.slice(2).map(Number);
 if (!sizes.length) sizes.push(8, 32, 64, 128);
@@ -43,7 +44,23 @@ if (replaySource) {
   fixture = { room, minimum: run.batches };
   copyFileSync(resolve(source, "rooms.redb"), resolve(out, "rooms.redb"));
 }
-const server = spawn(process.env.DRAWPILE_SERVER || "target/release/server", [], {
+const executable = process.env.DRAWPILE_SERVER || "target/release/server";
+const binary = process.platform === "win32" && !/\.exe$/i.test(executable) ? executable + ".exe" : executable;
+function fingerprint(path) {
+  try {
+    return createHash("sha256").update(readFileSync(resolve(dir, path))).digest("hex");
+  } catch {
+    return null;
+  }
+}
+const metadata = {
+  started: new Date().toISOString(), node: process.version, platform: process.platform,
+  serverSha256: fingerprint(binary), wasmSha256: fingerprint("dist/drawpile_bg.wasm"),
+  indexSha256: fingerprint("dist/index.html"), workerSha256: fingerprint("dist/export-worker.js"),
+  sizes, pattern, cycles, stressUndo, activePen, replaySource, projectSource,
+};
+writeFileSync(resolve(out, "run.json"), JSON.stringify(metadata, null, 2));
+const server = spawn(executable, [], {
   cwd: dir, env: { ...process.env, DRAWPILE_ADDR: "127.0.0.1:0", DRAWPILE_DB: resolve(out, "rooms.redb") },
   stdio: ["ignore", "pipe", "inherit"],
 });
@@ -412,6 +429,7 @@ async function run(browser, url, count) {
     });
     const { gaps, ...metrics } = snapshot;
     const record = { writers: count, pattern, elapsedMs: Math.round(performance.now() - start),
+      serverMemory: memory.read(),
       target: target + metrics.sent, ...metrics, frames: gaps.length, frameGapMs: gaps.length ? summary(gaps) : null };
     windows.push(record);
     appendFileSync(resolve(out, "windows.jsonl"), JSON.stringify(record) + "\n");
@@ -618,10 +636,11 @@ async function run(browser, url, count) {
   return result;
 }
 
-let browser;
+let browser, memory;
 try {
   const [data] = await once(server.stdout, "data", { signal: AbortSignal.timeout(10000) });
   const url = data.toString().trim();
+  if (!projectSource && !fixture) memory = monitorMemory(server.pid);
   browser = await chromium.launch({ channel: "chrome" });
   const report = { browser: browser.version(), cpu: cpus()[0].model, cores: availableParallelism(),
     interval, ticks, stressUndo, activePen, runs: [] };
@@ -646,6 +665,7 @@ try {
     writeFileSync(resolve(out, "report.json"), JSON.stringify(report, null, 2));
   }
 } finally {
+  memory?.close();
   await browser?.close();
   server.kill();
 }
