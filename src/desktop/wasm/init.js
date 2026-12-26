@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { gunzipSync } from "fflate";
 import InAppSpy from "inapp-spy";
 import { UAParser } from "ua-parser-js";
 
@@ -129,19 +130,22 @@ import { UAParser } from "ua-parser-js";
     return url;
   }
 
-  function parseAssets(buffer, size) {
+  function parseAssets(bytes) {
     const assets = [];
-    const view = new DataView(buffer);
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     const decoder = new TextDecoder();
     let offset = 0;
-    while (offset < size) {
+    while (offset < bytes.byteLength) {
       const nameLength = view.getUint32(offset, true);
       offset += 4;
-      const name = decoder.decode(new Uint8Array(buffer, offset, nameLength));
+      const name = decoder.decode(bytes.subarray(offset, offset + nameLength));
       offset += nameLength;
       const contentLength = view.getUint32(offset, true);
       offset += 4;
-      const content = new Uint8Array(buffer, offset, contentLength);
+      if (contentLength > bytes.byteLength - offset) {
+        throw Error(`Incomplete asset: ${name}`);
+      }
+      const content = bytes.subarray(offset, offset + contentLength);
       offset += contentLength;
       assets.push([name, content]);
     }
@@ -358,64 +362,68 @@ import { UAParser } from "ua-parser-js";
     document.body.addEventListener("mouseleave", () => handleMouseLeave());
   }
 
-  // SPDX-SnippetBegin
-  // SPDX-License-Identifier: GPL-2.0-or-later
-  // SDPX—SnippetName: WASM loading progress from wordpress-playground
-  function patchInstantiateStreaming(assetSize, wasmSize) {
-    const totalSize = assetSize + wasmSize;
-    function onProgress(done) {
-      try {
-        if (done < wasmSize) {
-          showProgressBar("Loading application", assetSize + done, totalSize);
-        } else {
-          showFinishedProgressBar("Starting up…", totalSize);
-          showBusyStatus("Starting, this should only take a moment…");
-        }
-      } catch (e) {
-        console.error("Error showing WASM streaming progress", e);
-      }
+  async function fetchWithProgress(file, signal, onProgress) {
+    const response = await fetch(locateFile(file), { signal });
+    if (!response.ok || !response.body) {
+      throw Error(`Could not load ${file}: HTTP ${response.status}`);
     }
-
-    const originalInstantiateStreaming = WebAssembly.instantiateStreaming;
-    WebAssembly.instantiateStreaming = (response, ...args) => {
-      if (typeof response.then === "function") {
-        return response.then((res) =>
-          WebAssembly.instantiateStreaming(res, ...args),
-        );
-      } else {
-        const reportingResponse = new Response(
-          new ReadableStream(
-            {
-              async start(controller) {
-                const reader = response.clone().body.getReader();
-                let loaded = 0;
-                for (;;) {
-                  const { done, value } = await reader.read();
-                  if (done) {
-                    onProgress(wasmSize);
-                    break;
-                  }
-                  loaded += value.byteLength;
-                  onProgress(Math.min(loaded, wasmSize - 1));
-                  controller.enqueue(value);
-                }
-                controller.close();
-              },
-            },
-            {
-              status: response.status,
-              statusText: response.statusText,
-            },
-          ),
-        );
-        for (const pair of response.headers.entries()) {
-          reportingResponse.headers.set(pair[0], pair[1]);
+    const reader = response.body.getReader();
+    let loaded = 0;
+    const body = new ReadableStream({
+      async pull(controller) {
+        const { done, value } = await reader.read();
+        if (done) {
+          controller.close();
+          return;
         }
-        return originalInstantiateStreaming(reportingResponse, ...args);
-      }
-    };
+        loaded += value.byteLength;
+        onProgress(loaded);
+        controller.enqueue(value);
+      },
+      cancel(reason) {
+        return reader.cancel(reason);
+      },
+    });
+    return { body, contentType: response.headers.get("Content-Type") };
   }
-  // SPDX-SnippetEnd
+
+  async function loadAssets(signal, onProgress) {
+    const { body } = await fetchWithProgress("assets.bundle", signal, onProgress);
+    // The legacy version still serves the original uncompressed bundle.
+    const gzip =
+      !pathMappingPrefix &&
+      document.documentElement.dataset.assetencoding === "gzip";
+    const canDecompress = gzip && typeof DecompressionStream === "function";
+    const stream = canDecompress
+      ? body.pipeThrough(new DecompressionStream("gzip"))
+      : body;
+    const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
+    return parseAssets(gzip && !canDecompress ? gunzipSync(bytes) : bytes);
+  }
+
+  async function compileWasm(signal, onProgress) {
+    const { body, contentType } = await fetchWithProgress(
+      "drawpile.wasm",
+      signal,
+      onProgress,
+    );
+    if (WebAssembly.compileStreaming && contentType === "application/wasm") {
+      return WebAssembly.compileStreaming(
+        new Response(body, { headers: { "Content-Type": contentType } }),
+      );
+    }
+    return WebAssembly.compile(await new Response(body).arrayBuffer());
+  }
+
+  function loadScript() {
+    return new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = locateFile("drawpile.js");
+      script.onload = resolve;
+      script.onerror = () => reject(Error("Could not load drawpile.js"));
+      document.body.appendChild(script);
+    });
+  }
 
   function getUa() {
     if (!uaParserInstance) {
@@ -459,7 +467,7 @@ import { UAParser } from "ua-parser-js";
     return 0;
   }
 
-  async function load(assetSize, wasmSize) {
+  function makeConfig(assets, wasmModule) {
     screen = document.createElement("div");
     screen.id = "screen";
     screen.style.display = "none";
@@ -479,6 +487,7 @@ import { UAParser } from "ua-parser-js";
           alert(message);
         },
         entryFunction: window.drawpile_entry,
+        module: Promise.resolve(wasmModule),
         containerElements: [screen],
       },
     };
@@ -561,44 +570,16 @@ import { UAParser } from "ua-parser-js";
       initialConsoleMessages = undefined;
     }
 
-    const response = await fetch(locateFile("assets.bundle"));
-    const reader = response.body.getReader();
-    let accumulator = new Uint8Array(assetSize);
-    let done = 0;
-    while (true) {
-      showProgressBar(
-        "Loading assets",
-        Math.min(done, assetSize),
-        assetSize + wasmSize,
-      );
-      const readResult = await reader.read();
-      if (readResult.done) {
-        break;
-      } else {
-        const value = readResult.value;
-        const requiredLength = done + value.byteLength;
-        if (requiredLength > accumulator.byteLength) {
-          let nextAccumulator = new Uint8Array(requiredLength);
-          nextAccumulator.set(accumulator, 0);
-          accumulator = nextAccumulator;
-        }
-        accumulator.set(value, done);
-        done += value.byteLength;
-      }
-    }
-    showProgressBar("Loading assets", assetSize, assetSize + wasmSize);
-
-    const assets = parseAssets(accumulator.buffer, done);
     config.preRun = [
       (instance) => {
-        while (assets.length !== 0) {
-          const [name, content] = assets.shift();
+        for (const [name, content] of assets) {
           const dir = instance.PATH.dirname(name);
           if (dir && dir !== "" && dir !== "/") {
             instance.FS.mkdirTree(dir);
           }
           instance.FS.writeFile(name, content);
         }
+        assets.length = 0;
       },
     ];
 
@@ -617,39 +598,49 @@ import { UAParser } from "ua-parser-js";
     await window.qtLoad(config);
   }
 
-  async function startLoading() {
+  async function start() {
+    const controller = new AbortController();
+    const assetSize = getSizeFromDocument("assetsize");
+    const wasmSize = getSizeFromDocument("wasmsize");
+    const totalSize = assetSize + wasmSize;
+    let assetBytes = 0;
+    let wasmBytes = 0;
+    let lastUpdate = performance.now();
+    const showLoadProgress = () => {
+      const now = performance.now();
+      if (!controller.signal.aborted && now - lastUpdate >= 100) {
+        lastUpdate = now;
+        showProgressBar(
+          "Loading application",
+          assetBytes + wasmBytes,
+          totalSize,
+        );
+      }
+    };
+
     try {
-      const assetSize = getSizeFromDocument("assetsize");
-      const wasmSize = getSizeFromDocument("wasmsize");
-      patchInstantiateStreaming(assetSize, wasmSize);
       showBusyStatus("Loading, this may take a while…");
-      showProgressBar("Preparing", 0, assetSize + wasmSize);
-      const config = await load(assetSize, wasmSize);
+      showProgressBar("Preparing", 0, totalSize);
+      const [assets, wasmModule] = await Promise.all([
+        loadAssets(controller.signal, (loaded) => {
+          assetBytes = Math.min(loaded, assetSize);
+          showLoadProgress();
+        }),
+        compileWasm(controller.signal, (loaded) => {
+          wasmBytes = Math.min(loaded, wasmSize);
+          showLoadProgress();
+        }),
+        loadScript(),
+      ]);
+      showFinishedProgressBar("Starting up…", totalSize);
       showBusyStatus("Initializing, this may take a while…");
-      await initialize(config);
+      await initialize(makeConfig(assets, wasmModule));
     } catch (e) {
+      controller.abort();
       console.error(e);
       showErrorStatus(`Failed to start Drawpile: ${e}`);
       throw e;
     }
-  }
-
-  function start() {
-    showBusyStatus("Setting up…");
-
-    let loadStarted = false;
-    const onReady = () => {
-      if (!loadStarted) {
-        loadStarted = true;
-        startLoading();
-      }
-    };
-
-    const script = document.createElement("script");
-    script.src = locateFile("drawpile.js");
-    script.onreadystatechange = onReady;
-    script.onload = onReady;
-    document.body.appendChild(script);
   }
 
   function formatLastUpdateDate() {

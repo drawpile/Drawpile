@@ -1130,6 +1130,7 @@ elseif(EMSCRIPTEN)
 		DEPENDS
 			drawpile
 			"${CMAKE_CURRENT_SOURCE_DIR}/wasm/init.js"
+			"${CMAKE_CURRENT_SOURCE_DIR}/wasm/package-lock.json"
 		COMMAND_EXPAND_LISTS
 		COMMENT "Bundling init.js"
 		VERBATIM
@@ -1150,6 +1151,7 @@ elseif(EMSCRIPTEN)
 			"${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/assets.bundle"
 		DEPENDS
 			drawpile
+			"${CMAKE_CURRENT_SOURCE_DIR}/wasm/generate-assets-bundle.py"
 		COMMAND_EXPAND_LISTS
 		COMMENT "Generating assets.bundle"
 		VERBATIM

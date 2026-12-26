@@ -1,9 +1,10 @@
 #!/usr/bin/env python
 # SPDX-License-Identifier: MIT
-# Packs all of Drawpile's assets into a single bundle file so that downloading
-# them in the browser version doesn't open a new connection for each tiny file.
+# Packs Drawpile's web assets into a single gzip-compressed bundle.
 # Code formatted with Black.
+import gzip
 import os
+import shutil
 import struct
 import sys
 
@@ -12,18 +13,16 @@ output_path = os.path.abspath(sys.argv[2])
 rel_dir = os.path.dirname(assets_dir)
 
 
-def slurp_bytes(path):
-    with open(path, "rb") as fh:
-        return fh.read()
-
-
-with open(output_path, "wb") as fh:
+with open(output_path, "wb") as output, gzip.GzipFile(
+    filename="", mode="wb", compresslevel=6, fileobj=output, mtime=0
+) as bundle:
     for root, dirs, files in os.walk(assets_dir, followlinks=True):
-        for file in files:
+        dirs.sort()
+        for file in sorted(files):
             path = os.path.join(root, file)
             name_bytes = ("/" + os.path.relpath(path, rel_dir)).encode("UTF-8")
-            fh.write(struct.pack("<I", len(name_bytes)))
-            fh.write(name_bytes)
-            content_bytes = slurp_bytes(path)
-            fh.write(struct.pack("<I", len(content_bytes)))
-            fh.write(content_bytes)
+            bundle.write(struct.pack("<I", len(name_bytes)))
+            bundle.write(name_bytes)
+            with open(path, "rb") as asset:
+                bundle.write(struct.pack("<I", os.fstat(asset.fileno()).st_size))
+                shutil.copyfileobj(asset, bundle)
