@@ -362,6 +362,65 @@ mod server {
         offset: usize,
         #[serde(default)]
         checkpoint: bool,
+        #[serde(default)]
+        packed: bool,
+    }
+
+    async fn outgoing(state: &Mutex<Room>, offset: usize, catchup_to: usize) -> (usize, Bytes) {
+        let mut room = state.lock().await;
+        let end = (offset + wire::REPLAY_LIMIT)
+            .min(catchup_to.saturating_sub(1))
+            .min(room.history.len().saturating_sub(1));
+        // Always finish with a normal frame. Never coalesce live updates,
+        // even if a connected client falls behind during a complex edit.
+        if end <= offset + wire::SYNC_LIMIT {
+            return room.frame(offset);
+        }
+        let epoch = room.epoch;
+        let candidates = &room.history[offset..end];
+        let count = wire::replay_prefix(candidates);
+        if count <= wire::SYNC_LIMIT {
+            return room.frame(offset);
+        }
+        let page = candidates[..count].to_vec();
+        drop(room);
+        if let Some(bytes) = wire::encode_replay(epoch, offset, &page) {
+            (offset + count, Bytes::from(bytes))
+        } else {
+            state.lock().await.frame(offset)
+        }
+    }
+
+    #[tokio::test]
+    async fn packed_catchup_respects_the_negotiated_cursor_and_live_edge() {
+        let mut room = Room::new();
+        let n = wire::REPLAY_LIMIT * 2 + 1;
+        for i in 1..=n {
+            assert!(room.append(Batch {
+                client: 1,
+                id: i as u64,
+                commands: vec![Command::End]
+            }));
+        }
+        let state = Mutex::new(room);
+        assert_eq!(outgoing(&state, 0, 0).await.0, wire::SYNC_LIMIT);
+        assert_eq!(
+            outgoing(&state, 0, wire::SYNC_LIMIT + 1).await.0,
+            wire::SYNC_LIMIT
+        );
+        assert_eq!(
+            outgoing(&state, 0, wire::REPLAY_LIMIT).await.0,
+            wire::REPLAY_LIMIT - 1
+        );
+        let (end, bytes) = outgoing(&state, 0, n).await;
+        assert_eq!(end, wire::REPLAY_LIMIT);
+        let sync = wire::decode_sync(&bytes).unwrap();
+        assert!(!sync.ready);
+        assert_eq!(sync.batches.len(), end);
+        assert_eq!(outgoing(&state, end, end).await.0, end + wire::SYNC_LIMIT);
+        let (end, bytes) = outgoing(&state, n - 1, n).await;
+        assert_eq!(end, n);
+        assert!(wire::decode_sync(&bytes).unwrap().ready);
     }
 
     async fn upgrade(
@@ -467,6 +526,7 @@ mod server {
             }
         }
         let mut initial = true;
+        let catchup_to = if cursor.packed { *updates.borrow() } else { 0 };
         let mut ping = tokio::time::interval(Duration::from_secs(20));
         ping.tick().await;
         let mut last_seen = tokio::time::Instant::now();
@@ -476,7 +536,7 @@ mod server {
                 break;
             }
             if initial || latest > offset {
-                let (end, frame) = room.state.lock().await.frame(offset);
+                let (end, frame) = outgoing(&room.state, offset, catchup_to).await;
                 let message = Message::Binary(frame);
                 offset = end;
                 initial = false;

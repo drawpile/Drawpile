@@ -13,6 +13,7 @@ pub struct Connection {
     status: &'static str,
     flushing: bool,
     checkpoint: bool,
+    packed: bool,
     key: String,
     pub base_owner: u64,
 }
@@ -80,6 +81,7 @@ impl Board {
             status: "Connecting",
             flushing: false,
             checkpoint: params.get("checkpoint").as_deref() != Some("false"),
+            packed: params.get("packed").as_deref() != Some("false"),
             key: room_key(&room),
             base_owner: 0,
         });
@@ -112,11 +114,12 @@ impl Board {
     fn connect(&mut self, cx: &mut Context<Self>) {
         let connection = self.connection.as_mut().unwrap();
         let url = format!(
-            "{}?epoch={}&offset={}&checkpoint={}",
+            "{}?epoch={}&offset={}&checkpoint={}&packed={}",
             connection.url,
             self.session.epoch,
             self.session.offset,
-            connection.checkpoint && self.session.pending_count() == 0
+            connection.checkpoint && self.session.pending_count() == 0,
+            connection.packed
         );
         let Ok(ws) = WebSocket::new(&url) else {
             self.retry(cx);

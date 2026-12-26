@@ -113,7 +113,50 @@ pub fn decode_batch(mut data: &[u8]) -> Option<Batch> {
 }
 
 pub const SYNC_LIMIT: usize = 32;
+pub const REPLAY_LIMIT: usize = 192;
+pub(crate) const REPLAY_BYTES: usize = 32 * 1024;
+const PACKED: u8 = 2;
 pub const MAX_BATCHES: usize = 1 << 20;
+
+// Stop immediately before an edit, instead of discarding a whole page of
+// eligible pen input just because it is followed by an undo or transform.
+pub fn replay_prefix(batches: &[std::sync::Arc<[u8]>]) -> usize {
+    let mut bytes = 0;
+    batches
+        .iter()
+        .take(REPLAY_LIMIT)
+        .take_while(|b| {
+            bytes += b.len() + 2;
+            bytes <= REPLAY_BYTES && b.get(16).is_some_and(|tag| *tag != JSON)
+        })
+        .count()
+}
+
+// Leave expensive raster and layer commands in ordinary small frames.
+// Only the initial backlog uses this negotiated representation.
+pub fn encode_replay(
+    epoch: u64,
+    offset: usize,
+    batches: &[std::sync::Arc<[u8]>],
+) -> Option<Vec<u8>> {
+    if batches.is_empty()
+        || batches.len() > REPLAY_LIMIT
+        || offset.checked_add(batches.len())? > MAX_BATCHES
+    {
+        return None;
+    }
+    if replay_prefix(batches) != batches.len() {
+        return None;
+    }
+    let raw = batches.iter().map(|batch| batch.len() + 2).sum::<usize>();
+    let mut data = Vec::with_capacity(raw + 15);
+    data.extend(epoch.to_le_bytes());
+    data.extend((offset as u32).to_le_bytes());
+    data.push(PACKED);
+    data.extend((batches.len() as u16).to_le_bytes());
+    crate::checkpoint::archive::encode(batches, &mut data)?;
+    (data.len() < raw + 13).then_some(data)
+}
 
 pub fn encode_sync(
     epoch: u64,
@@ -139,6 +182,18 @@ pub fn decode_sync(mut data: &[u8]) -> Option<Sync> {
     let ready = match take(&mut data)? {
         [0] => false,
         [1] => true,
+        [PACKED] => {
+            let count = u16::from_le_bytes(take(&mut data)?) as usize;
+            if data.len() > REPLAY_BYTES || offset.checked_add(count)? > MAX_BATCHES {
+                return None;
+            }
+            return Some(Sync {
+                epoch,
+                offset,
+                ready: false,
+                batches: crate::checkpoint::archive::replay(data, count)?,
+            });
+        }
         _ => return None,
     };
     let mut batches = Vec::new();
@@ -162,6 +217,56 @@ pub fn decode_sync(mut data: &[u8]) -> Option<Sync> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn packed_replay_keeps_order_and_rejects_invalid_lengths() {
+        let batches: Vec<std::sync::Arc<[u8]>> = (1..=REPLAY_LIMIT)
+            .map(|i| {
+                let sample = Sample {
+                    x: i as f32 + 0.25,
+                    y: 25.,
+                    pressure: 0.815,
+                };
+                let mut commands = vec![Command::LayerPoint(5, Brush::default(), sample); 6];
+                if i % 4 == 0 {
+                    commands.push(Command::End);
+                }
+                encode_batch(&Batch {
+                    client: 7,
+                    id: i as u64,
+                    commands,
+                })
+                .into()
+            })
+            .collect();
+        let frame = encode_replay(4, 987, &batches).unwrap();
+        let sync = decode_sync(&frame).unwrap();
+        assert_eq!((sync.epoch, sync.offset, sync.ready), (4, 987, false));
+        assert_eq!(sync.batches.len(), batches.len());
+        for (expected, actual) in batches.iter().zip(&sync.batches) {
+            assert_eq!(expected.as_ref(), encode_batch(actual));
+        }
+        assert!(decode_sync(&frame[..frame.len() - 1]).is_none());
+        for count in [0, 1, REPLAY_LIMIT + 1] {
+            let mut broken = frame.clone();
+            broken[13..15].copy_from_slice(&(count as u16).to_le_bytes());
+            assert!(decode_sync(&broken).is_none());
+        }
+        let mut broken = frame;
+        broken[19..23].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert!(decode_sync(&broken).is_none());
+        let mixed = encode_batch(&Batch {
+            client: 1,
+            id: 1,
+            commands: vec![Command::Undo],
+        });
+        let mut prefix = batches[..110].to_vec();
+        prefix.push(mixed.into());
+        assert_eq!(replay_prefix(&prefix), 110);
+        assert!(encode_replay(1, 0, &prefix).is_none());
+        assert_eq!(replay_prefix(&[vec![1; REPLAY_BYTES].into()]), 0);
+    }
+
     #[test]
     fn exact_strokes_and_mixed_edits_round_trip() {
         let point = Command::LayerPoint(

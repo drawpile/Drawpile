@@ -96,7 +96,7 @@ impl Board {
     fn connect(&mut self, cx: &mut Context<Self>) {
         let conn = self.connection.as_mut().unwrap();
         let url = format!(
-            "ws://{}?epoch={}&offset={}&checkpoint={}",
+            "ws://{}?epoch={}&offset={}&checkpoint={}&packed=true",
             conn.endpoint,
             self.session.epoch,
             self.session.offset,

@@ -8,9 +8,14 @@ use wire::SAMPLE_BYTES;
 
 const PAGE: usize = 128 * 1024;
 
-pub(super) fn encode(mut batches: &[Arc<[u8]>], out: &mut Vec<u8>) -> Option<()> {
-    let mut raw = Vec::with_capacity(PAGE + 4);
-    let mut samples = Vec::with_capacity(PAGE);
+pub(crate) fn encode(mut batches: &[Arc<[u8]>], out: &mut Vec<u8>) -> Option<()> {
+    let capacity = if batches.len() <= wire::REPLAY_LIMIT {
+        batches.iter().map(|b| b.len() + 2).sum::<usize>().min(PAGE)
+    } else {
+        PAGE
+    };
+    let mut raw = Vec::with_capacity(capacity + 4);
+    let mut samples = Vec::with_capacity(capacity);
     while !batches.is_empty() {
         raw.clear();
         samples.clear();
@@ -48,6 +53,30 @@ pub(super) fn encode(mut batches: &[Arc<[u8]>], out: &mut Vec<u8>) -> Option<()>
 fn page(bytes: &[u8]) -> Option<(&[u8], &[u8])> {
     let (len, data) = bytes.split_first_chunk::<4>()?;
     data.split_at_checked(u32::from_le_bytes(*len) as usize)
+}
+
+// A network catch-up frame contains exactly one bounded archive page.
+pub(crate) fn replay(bytes: &[u8], count: usize) -> Option<Vec<crate::session::Batch>> {
+    let (block, rest) = page(bytes)?;
+    if !rest.is_empty() || count == 0 || count > wire::REPLAY_LIMIT {
+        return None;
+    }
+    let (len, _) = lz4_flex::block::uncompressed_size(block).ok()?;
+    if !(count * 19 + 4..=wire::REPLAY_BYTES + 4).contains(&len) {
+        return None;
+    }
+    let raw = lz4_flex::block::decompress_size_prepended(block).ok()?;
+    let mut reader = PageReader::new(&raw)?;
+    let mut batches = Vec::with_capacity(count);
+    let mut buf = Vec::new();
+    for _ in 0..count {
+        reader.read(&mut buf)?;
+        if *buf.get(16)? == 0 {
+            return None;
+        }
+        batches.push(wire::decode_batch(&buf)?);
+    }
+    (reader.index == reader.width && reader.headers.is_empty()).then_some(batches)
 }
 
 pub(crate) struct Archive {

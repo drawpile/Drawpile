@@ -179,7 +179,7 @@ async function observe(browser, url, name) {
   page.on("pageerror", error => errors.push(error.message));
   await page.addInitScript(() => {
     const stats = window.stats = { offset: 0, ready: false, calls: [], gaps: [], longTasks: [], bytes: 0,
-      replay: { frames: 0, ms: 0, maxMs: 0 } };
+      replay: { frames: 0, packedFrames: 0, ms: 0, maxMs: 0 } };
     const decoder = new TextDecoder();
     stats.edits = {};
     stats.sent = 0;
@@ -214,7 +214,12 @@ async function observe(browser, url, name) {
             return;
           }
           const edits = new Set();
-          for (let i = 13; i < data.byteLength; i += 2 + data.getUint16(i, true)) {
+          const packed = data.getUint8(12) === 2;
+          if (packed) {
+            stats.replay.packedFrames++;
+            offset += data.getUint16(13, true);
+          }
+          for (let i = 13; !packed && i < data.byteLength; i += 2 + data.getUint16(i, true)) {
             offset++;
             if (!stats.recording || data.getUint8(i + 18) !== 0) continue;
             const commands = JSON.parse(decoder.decode(new Uint8Array(event.data, i + 19, data.getUint16(i, true) - 17)));
@@ -234,7 +239,7 @@ async function observe(browser, url, name) {
             stats.replay.maxMs = Math.max(ms, stats.replay.maxMs);
           }
           stats.offset = offset;
-          stats.ready = !!data.getUint8(12);
+          stats.ready = data.getUint8(12) === 1;
           if (stats.recording) {
             const elapsed = performance.now() - apply;
             stats.calls.push(elapsed);
@@ -274,11 +279,12 @@ async function exportPng({page}) {
 // First render without snapshots to get an independent pixel reference.
 async function replayRoom(browser, url, { room, minimum }) {
   const runs = [];
-  for (const mode of ["log", "checkpoint"]) {
+  for (const mode of ["log", "packed-log", "checkpoint"]) {
     const { page, errors, ...metrics } = await observe(browser, url,
-      room + (mode === "log" ? "&checkpoint=false" : ""));
+      room + (mode === "checkpoint" ? "" : "&checkpoint=false") + (mode === "log" ? "&packed=false" : ""));
     assert(metrics.offset >= minimum, "Saved log is incomplete or belongs to a different room");
-    if (mode === "log") assert(!metrics.checkpoint);
+    if (mode !== "checkpoint") assert(!metrics.checkpoint);
+    if (mode === "log") assert.equal(metrics.replay.packedFrames, 0);
     const png = createHash("sha256").update(await exportPng({page})).digest("hex");
     if (runs.length) {
       assert.equal(metrics.offset, runs[0].offset);
