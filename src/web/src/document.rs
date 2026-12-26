@@ -155,6 +155,10 @@ impl MarkLog {
 }
 
 impl Layer {
+    pub fn owned_by(&self, client: u64, base_owner: u64) -> bool {
+        client != 0 && client == if self.id == 0 { base_owner } else { self.owner }
+    }
+
     fn replay(&mut self, stroke: u64, hidden: &BTreeSet<u64>, dirty: &mut BTreeSet<TileId>) {
         if self.boundary.as_ref().is_some_and(|b| stroke < b.stroke) {
             self.boundary = None;
@@ -438,9 +442,8 @@ impl Document {
     }
 
     pub fn owned_by(&self, id: u64, client: u64, base_owner: u64) -> bool {
-        self.layer(id).is_some_and(|layer| {
-            client != 0 && client == if id == 0 { base_owner } else { layer.owner }
-        })
+        self.layer(id)
+            .is_some_and(|layer| layer.owned_by(client, base_owner))
     }
 
     pub fn tile_ids(&self) -> impl Iterator<Item = TileId> + '_ {

@@ -248,6 +248,16 @@ async function exerciseRooms(url, room, first, second) {
   assert.equal(resumed.LayerPoint[0], secondInk.LayerPoint[0]);
   assert.equal(second.sent[sent].client, second.sent[0].client);
   await sameCanvas(first, second, "same-tab edits");
+  const layerRows = () => first.page.screenshot({ clip: { x: 1058, y: 228, width: 215, height: 119 } });
+  const allRows = await layerRows();
+  const outgoing = first.sent.length;
+  await first.page.mouse.click(1174, 67);
+  await waitFor(async () => !matches(allRows, await layerRows()), "show only owned layers");
+  await first.page.screenshot({ path: "results/my-layers.png" });
+  await sameCanvas(first, second, "filter must leave the canvas unchanged");
+  await first.page.mouse.click(1174, 67);
+  await waitFor(async () => matches(allRows, await layerRows()), "restore layer list");
+  assert.equal(first.sent.length, outgoing, "filter must stay local");
   console.log("Separate drawing layers passed");
 
   const previous = first.received.at(-1);

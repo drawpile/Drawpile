@@ -48,6 +48,7 @@ fn pixel(x: u32, y: u32, tile: Option<&Arc<Tile>>) -> Rgba<u8> {
 impl Board {
     pub fn update_thumbnails(&mut self, window: &mut Window) {
         let drawing = &self.session.drawing;
+        let mine = self.filter_layers();
         self.thumbnails.retain(|id, thumb| {
             let keep = drawing.layer(*id).is_some();
             if !keep && let Some(image) = thumb.image.take() {
@@ -56,6 +57,9 @@ impl Board {
             keep
         });
         for layer in &drawing.layers {
+            if mine && !self.owns_layer(layer) {
+                continue;
+            }
             let tiles = &layer.drawing.tiles;
             let thumb = self
                 .thumbnails

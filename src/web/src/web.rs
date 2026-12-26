@@ -40,6 +40,7 @@ struct Board {
     last_block: Option<TileId>,
     filter: crate::resample::TileFilter,
     active: u64,
+    mine_only: Option<bool>,
     keyboard: Option<Closure<dyn FnMut(web_sys::KeyboardEvent)>>,
     picker: Option<(web_sys::HtmlInputElement, Closure<dyn FnMut()>)>,
     hsv: crate::hsv::Hsv,
@@ -309,7 +310,7 @@ impl Render for Board {
                 .layers
                 .iter()
                 .rev()
-                .find(|layer| self.owns(layer.id))
+                .find(|layer| self.owns_layer(layer))
             {
                 self.active = layer.id;
             }

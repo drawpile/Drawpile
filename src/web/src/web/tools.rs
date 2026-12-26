@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use super::Board;
 use crate::{
-    document::{Blend, LayerChange, MAX_LAYERS},
+    document::{Blend, Layer, LayerChange, MAX_LAYERS},
     drawing::SIDE,
     raster::{Raster, Rect},
     session::Command,
@@ -29,18 +29,30 @@ pub fn button(id: &'static str, active: bool) -> Stateful<Div> {
         .rounded_md()
         .cursor_pointer()
         .bg(rgb(if active { 0x315c9e } else { 0x2b2f37 }))
-        .hover(|style| style.bg(rgb(0x3a414b)))
+        .hover(move |style| style.bg(rgb(if active { 0x3769b6 } else { 0x3a414b })))
         .text_color(rgb(0xffffff))
         .child(id)
 }
 
 impl Board {
     pub fn owns(&self, id: u64) -> bool {
-        let drawing = &self.session.drawing;
-        match &self.connection {
-            Some(conn) => drawing.owned_by(id, self.session.client(), conn.base_owner),
-            None => drawing.layer(id).is_some(),
-        }
+        self.session
+            .drawing
+            .layer(id)
+            .is_some_and(|layer| self.owns_layer(layer))
+    }
+
+    pub fn owns_layer(&self, layer: &Layer) -> bool {
+        self.connection
+            .as_ref()
+            .is_none_or(|conn| layer.owned_by(self.session.client(), conn.base_owner))
+    }
+
+    pub fn filter_layers(&self) -> bool {
+        self.connection.is_some()
+            && self
+                .mine_only
+                .unwrap_or_else(|| self.session.drawing.layers.len() > 32 && self.owns(self.active))
     }
 
     pub fn ensure_edit_layer(&mut self, cx: &mut Context<Self>) -> bool {
@@ -399,6 +411,21 @@ impl Board {
         let layers = &self.session.drawing.layers;
         let active = self.active;
         let compact = window.viewport_size().width < px(680.);
+        let width = super::panel_widths(window).1;
+        let mine = self.filter_layers();
+        let visible_count = if mine {
+            layers.iter().filter(|layer| self.owns_layer(layer)).count()
+        } else {
+            layers.len()
+        };
+        let title = if width < px(182.) {
+            "Layers".to_string()
+        } else if mine {
+            format!("Layers {visible_count}/{}", layers.len())
+        } else {
+            format!("Layers {}", layers.len())
+        };
+        let pin = window.viewport_size().height > if compact { px(710.) } else { px(375.) };
         let mut panel = div()
             .id("layers")
             .absolute()
@@ -413,21 +440,31 @@ impl Board {
             .border_l_1()
             .border_color(rgb(0x383e48))
             .when(compact, |panel| panel.border_t_1())
-            .w(super::panel_widths(window).1)
+            .w(width)
             .flex()
             .flex_col()
             .gap_1()
             .px_2()
             .py_2()
-            .overflow_y_scroll()
+            .when(!pin, |el| el.overflow_y_scroll())
             .text_sm()
             .text_color(rgb(0xdde3ea))
             .child(
                 div()
                     .flex()
+                    .flex_none()
+                    .flex_wrap()
                     .items_center()
                     .justify_between()
-                    .child("Layers")
+                    .child(div().text_sm().child(title))
+                    .when(self.connection.is_some(), |header| {
+                        header.child(button("Mine", mine).text_xs().px_1().on_click(cx.listener(
+                            move |board, _, _, cx| {
+                                board.mine_only = Some(!mine);
+                                cx.notify();
+                            },
+                        )))
+                    })
                     .child(
                         button("Add", false)
                             .opacity(if layers.len() < MAX_LAYERS { 1. } else { 0.4 })
@@ -440,11 +477,28 @@ impl Board {
                             })),
                     ),
             );
-        let mut rows = div().flex().flex_col().gap_1().pt_1();
+        let mut rows = div()
+            .id(if mine { "my-layers" } else { "all-layers" })
+            .flex()
+            .flex_col()
+            .gap_1()
+            .pt_1()
+            .when(pin, |el| el.flex_1().min_h_0().overflow_y_scroll());
+        if visible_count == 0 {
+            rows = rows.child(
+                div()
+                    .text_xs()
+                    .text_color(rgb(0xb7c4d7))
+                    .child("Draw to create your first layer."),
+            );
+        }
         for (index, layer) in layers.iter().enumerate().rev() {
             let id = layer.id;
             let visible = layer.visible;
-            let own = self.owns(id);
+            let own = self.owns_layer(layer);
+            if mine && !own {
+                continue;
+            }
             let selected = own && active == id;
             let mode = match layer.blend {
                 Blend::Normal => "Normal",
@@ -552,7 +606,7 @@ impl Board {
                 let below = index.checked_sub(1).map(|i| layers[i].id);
                 let can_merge = index > 0
                     && layers[index - 1..=index].iter().all(|layer| {
-                        self.owns(layer.id)
+                        self.owns_layer(layer)
                             && layer.visible
                             && !layer.locked
                             && layer.blend == Blend::Normal
