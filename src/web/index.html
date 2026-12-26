@@ -14,9 +14,12 @@
     #load-progress { display: none; position: fixed; z-index: 2; bottom: 20px; left: 50%; transform: translateX(-50%); padding: 8px 14px; background: #24272e; border: 1px solid #465568; border-radius: 8px; font: 14px system-ui; align-items: center; gap: 12px; }
     body[data-loading] #load-progress { display: flex; }
     #load-progress button { color: white; background: #394455; padding: 5px 10px; }
+    #export-status { display: none; position: fixed; z-index: 2; top: 56px; left: 50%; transform: translateX(-50%); padding: 8px 14px; background: #24272e; border: 1px solid #465568; border-radius: 8px; font: 14px system-ui; pointer-events: none; }
+    body[data-exporting] #export-status { display: block; }
   </style>
 </head>
 <body>
+  <div id="export-status" role="status">Exporting image…</div>
   <div id="load-progress" role="status"><span id="load-status">Opening…</span><button id="cancel-load">Cancel</button></div>
   <div id="startup"><button>Start</button><button id="new-room">New room</button></div>
   <script type="module">
@@ -29,6 +32,24 @@
       pending.push(resolve);
       tasks.port2.postMessage(null);
     });
+    window.drawpileEncode = async (module, pixels, mime, quality) => {
+      const worker = new Worker("./export-worker.js", {type: "module"});
+      let timer;
+      try {
+        return await new Promise((resolve, reject) => {
+          timer = setTimeout(() => reject(new Error("Image export timed out")), 30000);
+          worker.onmessage = event => resolve(event.data);
+          worker.onerror = worker.onmessageerror = event => {
+            event.preventDefault();
+            reject(new Error(event.message || "Image worker failed"));
+          };
+          worker.postMessage({module, pixels, mime, quality}, [pixels.buffer]);
+        });
+      } finally {
+        clearTimeout(timer);
+        worker.terminate();
+      }
+    };
     document.querySelector("#cancel-load").onclick = () => { document.body.dataset.loading = "cancel"; };
     const startup = document.querySelector("#startup");
     const startButton = startup.querySelector("button");

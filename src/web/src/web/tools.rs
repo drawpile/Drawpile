@@ -158,14 +158,8 @@ impl Board {
     pub(super) fn export_file(&self, format: ExportFormat, _cx: &mut Context<Self>) {
         if matches!(format, ExportFormat::Project) {
             self.save_project();
-        } else if format
-            .encode(&self.session.drawing)
-            .and_then(|bytes| download(&bytes, format.mime(), format.filename()).ok())
-            .is_none()
-        {
-            let _ = web_sys::window()
-                .unwrap()
-                .alert_with_message("Image export failed");
+        } else {
+            super::image_worker::save(&self.session.drawing, format);
         }
     }
 
@@ -343,17 +337,19 @@ impl std::io::Read for BrowserFile {
 }
 
 #[cfg(target_arch = "wasm32")]
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(js_namespace = window, js_name = drawpileYield)]
+    pub(super) fn yield_to_browser() -> js_sys::Promise;
+}
+
+#[cfg(target_arch = "wasm32")]
 async fn read_project(
     file: web_sys::File,
     status: &web_sys::Element,
     cancelled: &impl Fn() -> bool,
 ) -> Option<crate::session::Replica> {
     use wasm_bindgen_futures::JsFuture;
-    #[wasm_bindgen]
-    extern "C" {
-        #[wasm_bindgen(js_namespace = window, js_name = drawpileYield)]
-        fn yield_to_browser() -> js_sys::Promise;
-    }
     if file.size() > 64. * 1024. * 1024. {
         return None;
     }
@@ -419,7 +415,11 @@ fn download(data: &[u8], mime: &str, name: &str) -> Result<(), JsValue> {
 }
 
 #[cfg(target_arch = "wasm32")]
-fn download_array(data: &js_sys::Uint8Array, mime: &str, name: &str) -> Result<(), JsValue> {
+pub(super) fn download_array(
+    data: &js_sys::Uint8Array,
+    mime: &str,
+    name: &str,
+) -> Result<(), JsValue> {
     let window = web_sys::window().unwrap();
     let parts = js_sys::Array::new();
     parts.push(data);

@@ -811,14 +811,21 @@ impl Document {
         output
     }
 
-    fn flattened<const CHANNELS: usize>(&self) -> Vec<u8> {
-        let mut pixels = vec![255; (SIDE * SIDE) as usize * CHANNELS];
-        for (x, y) in self.tile_ids().collect::<BTreeSet<_>>() {
+    // The Web client can hand off one tile row at a time without growing
+    // the main WASM heap to fit a full-resolution export.
+    pub(crate) fn flatten_tiles<const CHANNELS: usize>(
+        &self,
+        y: u32,
+        columns: std::ops::Range<u32>,
+        pixels: &mut [u8],
+    ) {
+        debug_assert_eq!(pixels.len(), (SIDE * TILE) as usize * CHANNELS);
+        for x in columns {
             let Some(tile) = self.composite((x, y)) else {
                 continue;
             };
             for (row, bytes) in tile.chunks_exact((TILE * 4) as usize).enumerate() {
-                let index = ((y * TILE + row as u32) * SIDE + x * TILE) as usize * CHANNELS;
+                let index = (row * SIDE as usize + (x * TILE) as usize) * CHANNELS;
                 let target = &mut pixels[index..index + TILE as usize * CHANNELS];
                 if CHANNELS == 4 {
                     target.copy_from_slice(bytes);
@@ -830,17 +837,30 @@ impl Document {
                 }
             }
         }
+    }
+
+    fn flattened<const CHANNELS: usize>(&self) -> Vec<u8> {
+        let mut pixels = vec![255; (SIDE * SIDE) as usize * CHANNELS];
+        for (y, strip) in pixels
+            .chunks_exact_mut((SIDE * TILE) as usize * CHANNELS)
+            .enumerate()
+        {
+            self.flatten_tiles::<CHANNELS>(y as u32, 0..SIDE / TILE, strip);
+        }
         pixels
     }
 
     pub fn png(&self) -> Result<Vec<u8>, png::EncodingError> {
-        let pixels = self.flattened::<4>();
+        Self::png_pixels(&self.flattened::<4>())
+    }
+
+    pub(crate) fn png_pixels(pixels: &[u8]) -> Result<Vec<u8>, png::EncodingError> {
         let mut data = Vec::new();
         let mut encoder = png::Encoder::new(&mut data, SIDE, SIDE);
         encoder.set_color(png::ColorType::Rgba);
         encoder.set_depth(png::BitDepth::Eight);
         encoder.set_compression(png::Compression::Fast);
-        encoder.write_header()?.write_image_data(&pixels)?;
+        encoder.write_header()?.write_image_data(pixels)?;
         Ok(data)
     }
 }
@@ -1239,6 +1259,43 @@ mod tests {
         assert_eq!(doc.color(64, 0), [255; 3]);
         doc.undo(1, true, &mut dirty);
         assert_eq!(doc.color(64, 0), [255, 0, 0]);
+    }
+
+    #[test]
+    fn export_strips_match_composite_across_row_and_column_boundaries() {
+        let mut doc = Document::default();
+        let mut dirty = BTreeSet::new();
+        for &(x, y) in &[(255.9, 63.9), (512., 1019.), (2047.5, 2047.5)] {
+            doc.point(
+                1,
+                0,
+                Brush {
+                    color: [112, 62, 7],
+                    ..Brush::default()
+                },
+                Sample { x, y, pressure: 1. },
+                &mut dirty,
+            );
+            doc.end(1);
+        }
+        let mut strip = vec![0; (SIDE * TILE * 3) as usize];
+        for y in 0..SIDE / TILE {
+            strip.fill(255);
+            for x in (0..SIDE / TILE).step_by(4) {
+                doc.flatten_tiles::<3>(y, x..x + 4, &mut strip);
+            }
+            for x in 0..SIDE / TILE {
+                let Some(tile) = doc.composite((x, y)) else {
+                    continue;
+                };
+                for (r, row) in tile.chunks_exact((TILE * 4) as usize).enumerate() {
+                    let i = (r * SIDE as usize + (x * TILE) as usize) * 3;
+                    for (p, pixel) in row.chunks_exact(4).enumerate() {
+                        assert_eq!(&strip[i + p * 3..i + p * 3 + 3], &pixel[..3]);
+                    }
+                }
+            }
+        }
     }
 
     #[test]

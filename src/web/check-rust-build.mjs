@@ -34,5 +34,10 @@ const wasm = readFileSync(new URL("drawpile_bg.wasm", dist));
 assert(wasm.equals(gunzipSync(readFileSync(new URL("drawpile_bg.wasm.gz", dist)))));
 const mod = new WebAssembly.Module(wasm);
 assert.deepEqual([...new Set(WebAssembly.Module.imports(mod).map(entry => entry.module))], ["./drawpile_bg.js"]);
-assert(WebAssembly.Module.exports(mod).some(entry => entry.name === "start" && entry.kind === "function"));
-console.log("Verified wasm-bindgen imports, start export and gzip payload");
+for (const name of ["start", "encode_image"]) {
+  assert(WebAssembly.Module.exports(mod).some(entry => entry.name === name && entry.kind === "function"), name);
+}
+const worker = readFileSync(new URL("export-worker.js", dist));
+assert(worker.equals(readFileSync(new URL("./export-worker.js", import.meta.url))));
+assert(worker.equals(gunzipSync(readFileSync(new URL("export-worker.js.gz", dist)))));
+console.log("Verified wasm-bindgen imports, UI and image exports, worker and gzip payloads");

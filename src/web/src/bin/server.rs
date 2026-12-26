@@ -630,6 +630,10 @@ mod server {
             .route("/", asset("index.html", "text/html; charset=utf-8")?)
             .route("/drawpile.js", asset("drawpile.js", "text/javascript")?)
             .route(
+                "/export-worker.js",
+                asset("export-worker.js", "text/javascript")?,
+            )
+            .route(
                 "/drawpile_bg.wasm",
                 asset("drawpile_bg.wasm", "application/wasm")?,
             )

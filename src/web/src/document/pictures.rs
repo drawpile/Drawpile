@@ -10,21 +10,24 @@ use std::io::Cursor;
 
 impl Document {
     pub(crate) fn jpeg(&self, quality: u8) -> image::ImageResult<Vec<u8>> {
+        Self::jpeg_pixels(&self.flattened::<3>(), quality)
+    }
+
+    pub(crate) fn jpeg_pixels(pixels: &[u8], quality: u8) -> image::ImageResult<Vec<u8>> {
         let mut out = Vec::new();
         image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality.clamp(1, 100))
-            .encode(
-                &self.flattened::<3>(),
-                SIDE,
-                SIDE,
-                image::ExtendedColorType::Rgb8,
-            )?;
+            .encode(pixels, SIDE, SIDE, image::ExtendedColorType::Rgb8)?;
         Ok(out)
     }
 
     pub(crate) fn webp(&self) -> image::ImageResult<Vec<u8>> {
+        Self::webp_pixels(&self.flattened::<3>())
+    }
+
+    pub(crate) fn webp_pixels(pixels: &[u8]) -> image::ImageResult<Vec<u8>> {
         let mut out = Vec::new();
         image::codecs::webp::WebPEncoder::new_lossless(&mut out).encode(
-            &self.flattened::<3>(),
+            pixels,
             SIDE,
             SIDE,
             image::ExtendedColorType::Rgb8,

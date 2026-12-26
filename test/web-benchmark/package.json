@@ -5,6 +5,7 @@
   "scripts": {
     "benchmark": "node benchmark.mjs",
     "rooms": "node rooms.mjs",
+    "image-export": "node image-export.mjs",
     "realtime": "node rooms.mjs --realtime",
     "load": "node load.mjs"
   },

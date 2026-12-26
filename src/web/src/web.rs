@@ -7,6 +7,8 @@ mod desktop;
 pub use desktop::start_desktop;
 mod editor;
 mod export;
+#[cfg(target_arch = "wasm32")]
+mod image_worker;
 use export::{ExportFormat, ExportOptions};
 mod icons;
 #[cfg(target_arch = "wasm32")]

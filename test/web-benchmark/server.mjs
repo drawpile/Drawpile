@@ -21,7 +21,7 @@ export async function serve(root) {
   const html = await readFile(join(root, "index.html"), "utf8");
   const client = html.includes('data-client="rust"') ? "rust" : "qt";
   const assets = client === "rust"
-    ? ["drawpile.js", "drawpile_bg.wasm"]
+    ? ["drawpile.js", "drawpile_bg.wasm", "export-worker.js"]
     : ["init.js", "qtloader.js", "drawpile.js", "drawpile.wasm", "assets.bundle",
        "drawpile.worker.js", "drawpile.css", "drawpile.svg", "favicon.ico"];
   for (const name of ["index.html", ...assets]) {
@@ -29,7 +29,7 @@ export async function serve(root) {
     try {
       body = await readFile(join(root, name));
     } catch (error) {
-      if (error.code === "ENOENT" && ["drawpile.worker.js", "favicon.ico"].includes(name)) continue;
+      if (error.code === "ENOENT" && ["drawpile.worker.js", "favicon.ico", "export-worker.js"].includes(name)) continue;
       throw error;
     }
     hashes[name] = createHash("sha256").update(body).digest("hex");

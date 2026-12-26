@@ -9,8 +9,10 @@ execFileSync("wasm-pack", [
   "build", "--release", "--target", "web", "--out-dir", "dist", "--out-name", "drawpile",
   "--no-opt", "--no-pack", "--no-typescript", ".", "--locked",
 ], { cwd, stdio: "inherit", env: { ...process.env, RUSTUP_TOOLCHAIN: "1.100.1" } });
-copyFileSync(new URL("index.html", import.meta.url), new URL("dist/index.html", import.meta.url));
-for (const name of ["drawpile.js", "drawpile_bg.wasm"]) {
+for (const name of ["index.html", "export-worker.js"]) {
+  copyFileSync(new URL(name, import.meta.url), new URL("dist/" + name, import.meta.url));
+}
+for (const name of ["drawpile.js", "drawpile_bg.wasm", "export-worker.js"]) {
   const file = new URL("dist/" + name, import.meta.url);
   writeFileSync(new URL("dist/" + name + ".gz", import.meta.url), gzipSync(readFileSync(file)));
 }
