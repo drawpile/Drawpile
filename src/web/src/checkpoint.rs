@@ -13,10 +13,11 @@ use std::{
     sync::Arc,
 };
 
-const MAX_BYTES: usize = 64 * 1024 * 1024;
+pub const MAX_BYTES: usize = 64 * 1024 * 1024;
 pub const TAG: u8 = 13;
 pub(crate) mod archive;
 pub(crate) use archive::Archive;
+pub use archive::ArchiveMeter;
 const HEADER: usize = 15;
 
 fn codec() -> impl Options {
@@ -25,10 +26,13 @@ fn codec() -> impl Options {
         .reject_trailing_bytes()
 }
 
-pub fn prepare(document: &mut Document, history_bytes: usize) -> Option<Vec<usize>> {
+pub fn prepare(document: &mut Document, archive_bytes: usize) -> Option<Vec<usize>> {
+    if archive_bytes > MAX_BYTES {
+        return None;
+    }
     document.pack_tiles();
     let mut sizes = Vec::with_capacity(document.layers.len() + 1);
-    sizes.push(codec().serialized_size(document).ok()? as usize + history_bytes + HEADER + 4);
+    sizes.push(codec().serialized_size(document).ok()? as usize + archive_bytes + HEADER + 4);
     for layer in &document.layers {
         sizes.push(HEADER + codec().serialized_size(layer).ok()? as usize);
     }
@@ -63,8 +67,7 @@ pub fn encode_part(
         let layer = document.layers.get(part - 1)?;
         codec.serialize_into(&mut bytes, layer).ok()?;
     }
-    // A poorly compressible first page may exceed the original estimate.
-    // Decline the snapshot before sending any parts so the server can replay.
+    // Decline a mismatched archive before sending any parts so the server can replay.
     (bytes.len() <= capacity).then_some(bytes)
 }
 
@@ -278,7 +281,7 @@ mod tests {
             batches.push(wire::encode_batch(&setup.batches[0]).into());
             live.receive(setup, &mut dirty).unwrap();
         }
-        let history_bytes = batches.iter().map(|batch| batch.len() + 2).sum();
+        let history_bytes = ArchiveMeter::default().measure(&batches).unwrap();
         let sizes = prepare(&mut live.drawing, history_bytes).unwrap();
         let packets: Vec<_> = sizes
             .iter()
@@ -295,7 +298,7 @@ mod tests {
                 .unwrap()
             })
             .collect();
-        assert!(packets.iter().map(Vec::len).sum::<usize>() <= sizes.iter().sum());
+        assert_eq!(packets.iter().map(Vec::len).collect::<Vec<_>>(), sizes);
         assert!(sizes.iter().sum::<usize>() < 32 * 1024);
         let mut joined = Replica::new(2);
         let mut incoming = Incoming::start(&packets[0]).unwrap();

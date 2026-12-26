@@ -83,6 +83,7 @@ pub async fn build(state: Arc<Mutex<Room>>, budget: Budget) {
     let mut updates = state.lock().await.updated.subscribe();
     let mut offset = 0;
     let mut prefix_bytes = 0;
+    let mut meter = checkpoint::ArchiveMeter::default();
     let mut document = None;
     loop {
         if updates
@@ -106,7 +107,7 @@ pub async fn build(state: Arc<Mutex<Room>>, budget: Budget) {
         let Ok(worker) = budget.workers.clone().acquire_owned().await else {
             return;
         };
-        let (previous, batches, history_bytes, next_offset) = {
+        let (previous, batches, skip, history_bytes, next_offset) = {
             let room = state.lock().await;
             let previous = room
                 .snapshot
@@ -114,6 +115,9 @@ pub async fn build(state: Arc<Mutex<Room>>, budget: Budget) {
                 .map(|s| s.document.clone())
                 .or_else(|| document.take());
             let first = if previous.is_none() { 0 } else { offset };
+            if first == 0 {
+                meter = checkpoint::ArchiveMeter::default();
+            }
             // Bound rebuilds after a restart as well as during live bursts.
             // A room that no longer fits can still use an earlier prefix.
             let end = (first + REFRESH).min(room.history.len());
@@ -124,27 +128,39 @@ pub async fn build(state: Arc<Mutex<Room>>, budget: Budget) {
                 (if first == 0 { 0 } else { prefix_bytes })
                     + batches.iter().map(|b| b.len() + 2).sum::<usize>()
             };
-            (previous, batches.to_vec(), bytes, end)
+            // Keep the decoder's uncompressed-size bound independent of the
+            // actual transfer budget. Fall back to the last usable snapshot.
+            if bytes > checkpoint::MAX_BYTES {
+                return;
+            }
+            (
+                previous,
+                room.history[meter.first()..end].to_vec(),
+                first - meter.first(),
+                bytes,
+                end,
+            )
         };
         let result = tokio::task::spawn_blocking(move || {
             let _worker = worker;
             let mut doc = previous.map(Arc::unwrap_or_clone).unwrap_or_default();
             let mut dirty = BTreeSet::new();
-            for bytes in batches {
-                let batch = wire::decode_batch(&bytes)?;
+            for bytes in &batches[skip..] {
+                let batch = wire::decode_batch(bytes)?;
                 for command in batch.commands {
                     command.apply(&mut doc, batch.client, &mut dirty);
                 }
             }
-            let capacity = checkpoint::prepare(&mut doc, history_bytes);
-            Some((Arc::new(doc), capacity))
+            let capacity = checkpoint::prepare(&mut doc, meter.measure(&batches)?);
+            Some((Arc::new(doc), capacity, meter))
         })
         .await;
-        let Ok(Some((next, capacity))) = result else {
+        let Ok(Some((next, capacity, updated_meter))) = result else {
             return;
         };
         offset = next_offset;
         prefix_bytes = history_bytes;
+        meter = updated_meter;
         // Never discard the last complete prefix just because the next
         // one exceeds the per-checkpoint budget. Subsequent operations
         // already stream from the log, including edits to older strokes.

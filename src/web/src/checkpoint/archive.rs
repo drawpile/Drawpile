@@ -8,7 +8,45 @@ use wire::SAMPLE_BYTES;
 
 const PAGE: usize = 128 * 1024;
 
-pub(crate) fn encode(mut batches: &[Arc<[u8]>], out: &mut Vec<u8>) -> Option<()> {
+pub(crate) fn encode(batches: &[Arc<[u8]>], out: &mut Vec<u8>) -> Option<()> {
+    encode_pages(batches, |block, _, _| {
+        out.extend((block.len() as u32).to_le_bytes());
+        out.extend_from_slice(block);
+        (out.len() <= MAX_BYTES).then_some(())
+    })
+}
+
+// Page boundaries depend only on the immutable prefix. Count sealed pages
+// once and remeasure just the last page together with the new batches.
+#[derive(Default, Clone, Copy)]
+pub struct ArchiveMeter {
+    first: usize,
+    bytes: usize,
+}
+
+impl ArchiveMeter {
+    pub fn first(&self) -> usize {
+        self.first
+    }
+
+    pub fn measure(&mut self, batches: &[Arc<[u8]>]) -> Option<usize> {
+        let mut total = self.bytes;
+        encode_pages(batches, |block, count, last| {
+            total = total.checked_add(4 + block.len())?;
+            if !last {
+                self.first += count;
+                self.bytes = total;
+            }
+            (total <= MAX_BYTES).then_some(())
+        })?;
+        Some(total)
+    }
+}
+
+fn encode_pages(
+    mut batches: &[Arc<[u8]>],
+    mut emit: impl FnMut(&[u8], usize, bool) -> Option<()>,
+) -> Option<()> {
     let capacity = if batches.len() <= wire::REPLAY_LIMIT {
         batches.iter().map(|b| b.len() + 2).sum::<usize>().min(PAGE)
     } else {
@@ -17,6 +55,7 @@ pub(crate) fn encode(mut batches: &[Arc<[u8]>], out: &mut Vec<u8>) -> Option<()>
     let mut raw = Vec::with_capacity(capacity + 4);
     let mut samples = Vec::with_capacity(capacity);
     while !batches.is_empty() {
+        let start = batches.len();
         raw.clear();
         samples.clear();
         while let Some((batch, rest)) = batches.split_first() {
@@ -41,11 +80,7 @@ pub(crate) fn encode(mut batches: &[Arc<[u8]>], out: &mut Vec<u8>) -> Option<()>
         }
         raw.extend(split.to_le_bytes());
         let block = lz4_flex::block::compress_prepend_size(&raw);
-        out.extend((block.len() as u32).to_le_bytes());
-        out.extend_from_slice(&block);
-        if out.len() > MAX_BYTES {
-            return None;
-        }
+        emit(&block, start - batches.len(), batches.is_empty())?;
     }
     Some(())
 }
@@ -242,6 +277,15 @@ mod tests {
         }
         let mut encoded = Vec::new();
         encode(&batches, &mut encoded).unwrap();
+        let mut meter = ArchiveMeter::default();
+        for end in [1, 37, 1024, 1900, 3401, batches.len()] {
+            let mut full = Vec::new();
+            encode(&batches[..end], &mut full).unwrap();
+            let first = meter.first();
+            assert_eq!(meter.measure(&batches[first..end]), Some(full.len()));
+            assert!(meter.first() >= first && meter.first() < end);
+        }
+        assert!(meter.first() > 0);
         assert!(!page(&encoded).unwrap().1.is_empty());
         assert!(Archive::parse(batches.len(), &encoded[..encoded.len() - 1]).is_none());
         let archive = Archive::parse(batches.len(), &encoded).unwrap();
