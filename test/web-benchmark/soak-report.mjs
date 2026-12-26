@@ -8,6 +8,11 @@ import { pauseSummary } from "./frame-pauses.mjs";
 const dirs = process.argv.slice(2);
 assert(dirs.length, "Usage: node soak-report.mjs results/load-… [results/load-…]");
 const mb = bytes => (bytes / 1e6).toFixed(1);
+function printCounts(label, counts) {
+  if (!counts) return;
+  console.log(`${label}のフレーム間隔${counts.total}件中、`
+    + `25 ms以上${counts.over25}件、50 ms以上${counts.over50}件、100 ms以上${counts.over100}件。\n`);
+}
 for (const dir of dirs) {
   // The last line may still be in the process of being appended.
   const lines = readFileSync(join(dir, "windows.jsonl"), "utf8").split("\n").slice(0, -1);
@@ -48,10 +53,15 @@ for (const dir of dirs) {
       console.log(`区間最大は開始${(worst.elapsedMs / 1000).toFixed(1)}秒までの${worst.frameGapMs.max} ms。`
         + `同じ区間の ACK p95 は${ack}、長いタスクは${worst.tasks}件。\n`);
     }
-    if (counts) {
-      console.log(`${fullRun ? "終了処理まで" : "観測区間内"}のフレーム間隔${counts.total}件中、`
-        + `25 ms以上${counts.over25}件、50 ms以上${counts.over50}件、100 ms以上${counts.over100}件。\n`);
+    // The sender stops sampling before the browser has settled. A pause
+    // during the final catch-up can be absent from every periodic sample.
+    const all = complete?.browser?.frameGapMs;
+    if (all) {
+      const outside = worst && all.max > worst.frameGapMs.max
+        ? "定期観測だけではこの最大値を捉えられません。" : "";
+      console.log(`最終同期を含む全体のフレーム間隔は p95 ${all.p95} ms、最大${all.max} ms。${outside}\n`);
     }
+    printCounts(fullRun ? "終了処理まで" : "観測区間内", counts);
     // Compare samples 100 six-second windows apart. Use the observed time
     // difference for the rate, not the nominal sender schedule.
     if (group.length > 100) {
@@ -84,6 +94,7 @@ for (const dir of dirs) {
         + `初回同期までの受信量${mb(firstReady.bytes)} MB、表示時の WASM ${mb(wasmBytes)} MB。\n`);
       console.log(`参加中の既存画面は最大フレーム間隔${incumbent.frameGapMs?.max ?? "欠測"} ms、`
         + `長いタスク${incumbent.longTasks}件、ACK p95 ${incumbent.ackMs.p95} ms。終了時の PNG 一致。\n`);
+      printCounts("追加参加中の既存画面", incumbent.frameCounts);
       const t = incumbent.timeline;
       if (t) {
         const gap = g => `${g.ms.toFixed(1)} ms（${g.fromMs.toFixed(1)}〜${g.toMs.toFixed(1)}）`;
