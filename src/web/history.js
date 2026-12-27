@@ -2,9 +2,47 @@
 // Cache Storage may be memory backed. Compress the checkpoint as it drains
 // and keep accepting uncompressed entries from older clients.
 const codecHeader = "x-drawpile-codec";
+// Timer callbacks can run late in hidden tabs. Serialize the conditional
+// delete with replacement writes, and always recheck the current entry.
+const checkpointLock = "drawpile-checkpoint-v18";
+let expiry;
+window.drawpileExpireCheckpoint = (cache, key, saved, ttl) => {
+  if (!navigator.locks) return;
+  const delay = saved + ttl - Date.now();
+  if (!Number.isFinite(delay) || delay > ttl) return;
+  clearTimeout(expiry);
+  expiry = setTimeout(() => {
+    navigator.locks.request(checkpointLock, async () => {
+      const current = await cache.match(key);
+      if (!current) return;
+      const time = Number(current.headers.get("x-drawpile-time"));
+      if (Date.now() - time >= ttl) await cache.delete(key);
+      else window.drawpileExpireCheckpoint(cache, key, time, ttl);
+    }).catch(() => {});
+  }, Math.max(0, delay));
+};
+
+window.drawpilePutCheckpoint = async (cache, key, response) => {
+  const save = () => cache.put(key, response);
+  if (navigator.locks) await navigator.locks.request(checkpointLock, save);
+  else await save();
+};
+
 window.drawpileCheckpointResponse = stream => {
   if (!window.CompressionStream || !window.DecompressionStream) return new Response(stream);
-  return new Response(stream.pipeThrough(new CompressionStream("deflate")), {
+  // A stream can drain a whole snapshot in a chain of microtasks. Let
+  // queued WebSocket input and presentation run between compression bursts.
+  let deadline = 0;
+  const paced = stream.pipeThrough(new TransformStream({
+    async transform(chunk, controller) {
+      if (performance.now() >= deadline) {
+        await window.drawpileYield();
+        deadline = performance.now() + 3;
+      }
+      controller.enqueue(chunk);
+    },
+  }));
+  return new Response(paced.pipeThrough(new CompressionStream("deflate")), {
     headers: {[codecHeader]: "deflate"},
   });
 };
@@ -16,7 +54,7 @@ window.drawpileReadCheckpoint = async (response, lengths, accept) => {
   if (codec !== null && codec !== "deflate") throw Error("Unknown checkpoint encoding");
   const stream = codec ? response.body.pipeThrough(new DecompressionStream(codec)) : response.body;
   const reader = stream.getReader();
-  let index = 0, packet, offset = 0;
+  let index = 0, packet, offset = 0, deadline = performance.now() + 4;
   try {
     for (;;) {
       const {value, done} = await reader.read();
@@ -33,6 +71,10 @@ window.drawpileReadCheckpoint = async (response, lengths, accept) => {
           index++;
           packet = undefined;
           offset = 0;
+          if (index < lengths.length && performance.now() >= deadline) {
+            await window.drawpileYield();
+            deadline = performance.now() + 4;
+          }
         }
       }
     }

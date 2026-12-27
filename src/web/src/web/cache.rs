@@ -8,6 +8,10 @@ use web_sys::{Cache, ReadableStream, ReadableStreamDefaultController, Response, 
 
 #[wasm_bindgen::prelude::wasm_bindgen]
 extern "C" {
+    #[wasm_bindgen(js_namespace = window, js_name = drawpileExpireCheckpoint)]
+    fn expire_checkpoint(cache: &Cache, key: &str, saved: f64, ttl: f64);
+    #[wasm_bindgen(js_namespace = window, js_name = drawpilePutCheckpoint)]
+    fn put_checkpoint(cache: &Cache, key: &str, response: Response) -> js_sys::Promise;
     #[wasm_bindgen(catch, js_namespace = window, js_name = drawpileCheckpointResponse)]
     fn checkpoint_response(stream: ReadableStream) -> Result<Response, JsValue>;
     #[wasm_bindgen(js_namespace = window, js_name = drawpileReadCheckpoint)]
@@ -36,8 +40,8 @@ pub async fn load(room: &str) -> Option<Incoming> {
         .ok()?;
     let headers = response.headers();
     let time: f64 = headers.get("x-drawpile-time").ok()??.parse().ok()?;
+    expire_checkpoint(&cache, ENTRY, time, MAX_AGE_MS);
     if !(0.0..MAX_AGE_MS).contains(&(Date::now() - time)) {
-        let _ = JsFuture::from(cache.delete_with_str(ENTRY)).await;
         return None;
     }
     if headers.get("x-drawpile-room").ok()?? != room {
@@ -90,7 +94,8 @@ pub async fn save(room: String, parts: Array) -> Result<(), JsValue> {
     let source = UnderlyingSource::new();
     let start = Closure::once(
         move |sink: ReadableStreamDefaultController| -> Result<(), JsValue> {
-            const CHUNK: u32 = 256 * 1024;
+            // Limit the work of a single synchronous deflate step.
+            const CHUNK: u32 = 64 * 1024;
             for part in parts.iter() {
                 let bytes = Uint8Array::new(&part);
                 for offset in (0..bytes.length()).step_by(CHUNK as usize) {
@@ -107,8 +112,10 @@ pub async fn save(room: String, parts: Array) -> Result<(), JsValue> {
     let headers = response.headers();
     headers.set("x-drawpile-parts", &lengths)?;
     headers.set("x-drawpile-room", &room)?;
-    headers.set("x-drawpile-time", &Date::now().to_string())?;
-    JsFuture::from(cache.put_with_str(ENTRY, &response)).await?;
+    let saved = Date::now();
+    headers.set("x-drawpile-time", &saved.to_string())?;
+    JsFuture::from(put_checkpoint(&cache, ENTRY, response)).await?;
+    expire_checkpoint(&cache, ENTRY, saved, MAX_AGE_MS);
     // A successful v18 save supersedes prior formats on this origin.
     if let Ok(caches) = web_sys::window().unwrap().caches() {
         for stale in ["drawpile-checkpoint-v16", "drawpile-checkpoint-v17"] {
