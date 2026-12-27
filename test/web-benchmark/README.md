@@ -147,6 +147,8 @@ node load.mjs 128
 
 ### IndexedDB と復元の確認
 
+`node history-memory.mjs` は Web ビルドの `history.js` だけを使って IndexedDB の影響を調べます。Playwright の一時コンテキストと一時ディレクトリを使う通常プロファイルの各々で Chrome を起動し、4 KiB と16 KiBの疑似乱数データを合計32 MiB書き込みます。1250 ms待った前後の Chrome プロセス群、保存時間、ストレージ使用量を `results/history-*/` に記録します。復元と同じレコード内にある他のページを削除した後の読み戻しも確認します。描画や WebSocket 接続は行いません。
+
 `--resident` をグラフ生成コマンドの末尾に付けると、3段目は履歴の論理サイズから、既存画面が JS 配列として保持する容量（`historyAllocatedBytes`）に変わります。`historyOffloadedBytes` は退避して配列を手放した容量、`historyRestoredBlocks` は読み戻したブロックの累計です。いずれも IndexedDB 自体のディスク使用量や Chrome が内部で消費するメモリの指標とは異なります。
 
 128人・30分設定に `DRAWPILE_TEST_SPILL=1` を加えると、終盤の Undo で読み戻しがあったことと、退避した履歴を含む DPR の保存、ローカルでの再読み込み、PNG と再保存バイト列の一致を検証します。通常の30分計測が終わった後に保存試験を行います。
