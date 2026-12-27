@@ -14,6 +14,7 @@ const SAMPLE: usize = 12;
 const END: u16 = 1 << 15;
 const LITERAL: u16 = 1 << 14;
 const ADAPTIVE: u16 = 1 << 15;
+const COMPACT: u16 = 1 << 14;
 const MAX_EDITS: usize = 32;
 type Style = [u8; HEADER - 2];
 
@@ -161,7 +162,11 @@ pub(super) fn pack(commands: &[(u64, Command)], writers: &mut Writers) -> Option
     planes(&mut raw, &tags);
     planes(&mut raw, &literals);
     raw.extend_from_slice(&edits);
+    let offset = raw.len();
     planes(&mut raw, &samples);
+    if crate::columns::pack_coordinates(&mut raw[offset..offset + samples.len() * 8]) {
+        raw[1] |= (COMPACT >> 8) as u8;
+    }
     Some(block::compress_prepend_size(&raw))
 }
 
@@ -170,17 +175,20 @@ pub(super) fn unpack_predicted(data: &[u8], writers: &mut Writers) -> Option<Vec
     if len > 4 + PAGE / 2 * (HEADER + 1) + MAX_EDITS * 255 + PAGE * SAMPLE {
         return None;
     }
-    let raw = block::decompress_size_prepended(data).ok()?;
-    let (prefix, data) = raw.split_first_chunk::<4>()?;
-    let flags = u16::from_le_bytes([prefix[0], prefix[1]]);
-    let adaptive = flags & ADAPTIVE != 0;
-    let n = (flags & !ADAPTIVE) as usize;
-    let styles = u16::from_le_bytes([prefix[2], prefix[3]]) as usize;
-    if n == 0 || n > PAGE / 2 || styles > n || raw.len() != len {
+    let mut raw = block::decompress_size_prepended(data).ok()?;
+    if raw.len() != len {
         return None;
     }
-    let (tags, data) = data.split_at_checked(n * 3)?;
-    let (literals, data) = data.split_at_checked(styles * (HEADER - 2))?;
+    let (prefix, data) = raw.split_first_chunk_mut::<4>()?;
+    let flags = u16::from_le_bytes([prefix[0], prefix[1]]);
+    let adaptive = flags & ADAPTIVE != 0;
+    let n = (flags & !(ADAPTIVE | COMPACT)) as usize;
+    let styles = u16::from_le_bytes([prefix[2], prefix[3]]) as usize;
+    if n == 0 || n > PAGE / 2 || styles > n {
+        return None;
+    }
+    let (tags, data) = data.split_at_mut_checked(n * 3)?;
+    let (literals, data) = data.split_at_mut_checked(styles * (HEADER - 2))?;
     let mut edit_count = 0;
     let mut edit_bytes = 0;
     for i in 0..n {
@@ -192,7 +200,15 @@ pub(super) fn unpack_predicted(data: &[u8], writers: &mut Writers) -> Option<Vec
             edit_bytes += size as usize;
         }
     }
-    let (mut edits, points) = data.split_at_checked(edit_bytes)?;
+    let (edits, points) = data.split_at_mut_checked(edit_bytes)?;
+    let mut edits = &*edits;
+    if flags & COMPACT != 0 {
+        if !adaptive || !points.len().is_multiple_of(SAMPLE) || points.len() > PAGE * SAMPLE {
+            return None;
+        }
+        let width = points.len() / SAMPLE;
+        crate::columns::unpack_coordinates(&mut points[..width * 8])?;
+    }
     let mut next = 0;
     let mut decoded = Decoder::new(points)?;
     for i in 0..n {

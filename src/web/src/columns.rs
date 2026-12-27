@@ -65,6 +65,97 @@ pub(crate) fn row<const N: usize>(data: &[u8], index: usize) -> [u8; N] {
     std::array::from_fn(|i| data[i * width + index])
 }
 
+// Eight transposed byte planes hold the two zigzag residuals of each
+// point. On smooth strokes most fit in five bits. Store four widths per
+// control byte and leave the unused suffix zero for LZ4. This keeps every
+// existing page bound intact, even for hostile lengths on decode.
+const WIDTHS: [usize; 4] = [5, 8, 16, 32];
+
+pub(crate) fn pack_coordinates(planes: &mut [u8]) -> bool {
+    let count = planes.len() / 8;
+    if count < 32 || !planes.len().is_multiple_of(8) {
+        return false;
+    }
+    // Large, noisy residuals are better left in the ordinary byte planes.
+    let small = (0..count)
+        .flat_map(|i| [i, i + 4 * count])
+        .filter(|&i| {
+            planes[i] < 32 && planes[i + count] | planes[i + 2 * count] | planes[i + 3 * count] == 0
+        })
+        .count();
+    if small < count {
+        return false;
+    }
+    let mut packed = vec![0; planes.len()];
+    let (codes, payload) = packed.split_at_mut(count.div_ceil(2));
+    let mut pos = 0;
+    let mut bits = 0u64;
+    let mut filled = 0;
+    for i in 0..count {
+        for axis in 0..2 {
+            let value =
+                u32::from_le_bytes(std::array::from_fn(|j| planes[(axis * 4 + j) * count + i]));
+            let code = match value {
+                0..=31 => 0,
+                32..=255 => 1,
+                256..=65535 => 2,
+                _ => 3,
+            };
+            codes[i / 2] |= (code as u8) << (4 * (i % 2) + 2 * axis);
+            bits |= (value as u64) << filled;
+            filled += WIDTHS[code];
+            while filled >= 8 {
+                payload[pos] = bits as u8;
+                bits >>= 8;
+                filled -= 8;
+                pos += 1;
+            }
+        }
+    }
+    if filled > 0 {
+        payload[pos] = bits as u8;
+    }
+    planes.copy_from_slice(&packed);
+    true
+}
+
+pub(crate) fn unpack_coordinates(planes: &mut [u8]) -> Option<()> {
+    let count = planes.len() / 8;
+    if count < 32 || !planes.len().is_multiple_of(8) {
+        return None;
+    }
+    let (codes, payload) = planes.split_at(count.div_ceil(2));
+    if count % 2 != 0 && codes.last()? & 0xf0 != 0 {
+        return None;
+    }
+    let mut output = vec![0; planes.len()];
+    let mut pos = 0;
+    let mut bits = 0u64;
+    let mut filled = 0;
+    for i in 0..count {
+        for axis in 0..2 {
+            let code = (codes[i / 2] >> (4 * (i % 2) + 2 * axis)) & 3;
+            let width = WIDTHS[code as usize];
+            while filled < width {
+                bits |= (*payload.get(pos)? as u64) << filled;
+                pos += 1;
+                filled += 8;
+            }
+            let value = (bits & ((1u64 << width) - 1)) as u32;
+            for (j, b) in value.to_le_bytes().into_iter().enumerate() {
+                output[(axis * 4 + j) * count + i] = b;
+            }
+            bits >>= width;
+            filled -= width;
+        }
+    }
+    if bits != 0 || payload[pos..].iter().any(|&b| b != 0) {
+        return None;
+    }
+    planes.copy_from_slice(&output);
+    Some(())
+}
+
 pub fn pack<T: Serialize, const N: usize>(entries: &[T]) -> Option<Vec<u8>> {
     if entries.len() != N {
         return None;
@@ -121,6 +212,31 @@ pub fn unpack<T: DeserializeOwned, const N: usize>(data: &[u8]) -> Option<Vec<T>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn packed_coordinates_keep_every_bit_and_reject_truncation_and_padding() {
+        for count in [32, 33, 256, 1024] {
+            let mut xy = vec![0; count * 8];
+            for i in 0..count {
+                xy[i] = (i % 32) as u8;
+                let value = [0u32, 31, 32, 255, 256, 65535, 65536, u32::MAX][i % 8];
+                for (j, b) in value.to_le_bytes().into_iter().enumerate() {
+                    xy[(4 + j) * count + i] = b;
+                }
+            }
+            let original = xy.clone();
+            assert!(pack_coordinates(&mut xy));
+            let mut corrupt = xy.clone();
+            *corrupt.last_mut().unwrap() = 1;
+            assert!(unpack_coordinates(&mut corrupt).is_none());
+            unpack_coordinates(&mut xy).unwrap();
+            assert_eq!(xy, original);
+        }
+        let mut noisy = vec![255; 256 * 8];
+        assert!(!pack_coordinates(&mut noisy));
+        assert!(unpack_coordinates(&mut noisy).is_none());
+        assert!(unpack_coordinates(&mut noisy[1..]).is_none());
+    }
 
     #[test]
     fn legacy_steps_and_adaptive_curves_share_exact_writer_state() {

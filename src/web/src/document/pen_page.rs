@@ -173,7 +173,14 @@ pub(super) fn pack(mut marks: &[Mark]) -> Option<Vec<u8>> {
     let mut raw = Vec::with_capacity(1 + headers.len() * HEADER + points.len() * POINT);
     raw.push(headers.len() as u8 | ADAPTIVE);
     planes(&mut raw, &headers);
+    let offset = raw.len();
     planes(&mut raw, &points);
+    // Values 65..127 indicate 1..63 runs with packed XY planes.
+    if headers.len() < RUNS
+        && crate::columns::pack_coordinates(&mut raw[offset..offset + points.len() * 8])
+    {
+        raw[0] += RUNS as u8;
+    }
     let mut encoded = TAG.to_vec();
     encoded.extend(block::compress_prepend_size(&raw));
     Some(encoded)
@@ -193,18 +200,27 @@ pub(super) fn visit(bytes: &[u8], mut emit: impl FnMut(Mark) -> Option<()>) -> O
     if size > 1 + RUNS * HEADER + PAGE * POINT {
         return None;
     }
-    let raw = block::decompress_size_prepended(bytes).ok()?;
-    let (&n, data) = raw.split_first()?;
-    let adaptive = n & ADAPTIVE != 0;
-    let n = (n & !ADAPTIVE) as usize;
-    if n == 0 || n > RUNS || size != raw.len() {
+    let mut raw = block::decompress_size_prepended(bytes).ok()?;
+    if size != raw.len() {
         return None;
     }
-    let (headers, points) = data.split_at_checked(n * HEADER)?;
+    let (flags, data) = raw.split_first_mut()?;
+    let n = *flags;
+    let adaptive = n & ADAPTIVE != 0;
+    let n = (n & !ADAPTIVE) as usize;
+    let compact = n > RUNS;
+    let n = if compact { n - RUNS } else { n };
+    if n == 0 || (compact && !adaptive) {
+        return None;
+    }
+    let (headers, points) = data.split_at_mut_checked(n * HEADER)?;
     if !points.len().is_multiple_of(POINT) {
         return None;
     }
     let width = points.len() / POINT;
+    if compact {
+        crate::columns::unpack_coordinates(&mut points[..width * 8])?;
+    }
     let mut entries = 0;
     let mut predictor = Predictor::default();
     let mut pos = 0;

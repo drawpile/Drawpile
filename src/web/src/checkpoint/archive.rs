@@ -14,6 +14,7 @@ const REFERENCES: u32 = 1 << 31;
 const COORDINATES: u32 = 1 << 30;
 const LINEAR: u32 = REFERENCES | COORDINATES;
 const PREDICTED: u32 = LINEAR | (1 << 29);
+const COMPACT: u32 = PREDICTED | (1 << 28);
 mod headers;
 
 // Predictor state belongs to a single archive block. Only the author's
@@ -87,8 +88,7 @@ pub(crate) fn encode<'a>(
     batches: impl ExactSizeIterator<Item = &'a [u8]> + Clone,
     out: &mut Vec<u8>,
 ) -> Option<()> {
-    encode_pages(batches, |block, _, _, references| {
-        let flag = if references { PREDICTED } else { 0 };
+    encode_pages(batches, |block, _, _, flag| {
         out.extend((block.len() as u32 | flag).to_le_bytes());
         out.extend_from_slice(block);
         (out.len() <= MAX_BYTES).then_some(())
@@ -127,7 +127,7 @@ impl ArchiveMeter {
 
 fn encode_pages<'a>(
     batches: impl ExactSizeIterator<Item = &'a [u8]> + Clone,
-    mut emit: impl FnMut(&[u8], usize, bool, bool) -> Option<()>,
+    mut emit: impl FnMut(&[u8], usize, bool, u32) -> Option<()>,
 ) -> Option<()> {
     let capacity = if batches.len() <= wire::REPLAY_LIMIT {
         batches
@@ -186,8 +186,20 @@ fn encode_pages<'a>(
             raw.extend(samples.chunks_exact(SAMPLE_BYTES).map(|p| p[byte]));
         }
         raw.extend(split.to_le_bytes());
-        let block = lz4_flex::block::compress_prepend_size(&raw);
-        emit(&block, count, batches.len() == 0, references)?;
+        let mut block = lz4_flex::block::compress_prepend_size(&raw);
+        let mut flag = if references { PREDICTED } else { 0 };
+        // Repeated straight strokes can be smaller in ordinary LZ4 planes.
+        // Compare once at seal time, not for every joining client.
+        let start = split as usize;
+        let width = samples.len() / SAMPLE_BYTES;
+        if references && crate::columns::pack_coordinates(&mut raw[start..start + width * 8]) {
+            let packed = lz4_flex::block::compress_prepend_size(&raw);
+            if packed.len() < block.len() {
+                flag = COMPACT;
+                block = packed;
+            }
+        }
+        emit(&block, count, batches.len() == 0, flag)?;
     }
     Some(())
 }
@@ -195,11 +207,11 @@ fn encode_pages<'a>(
 fn page_header(bytes: &[u8]) -> Option<(usize, u32)> {
     let (len, _) = bytes.split_first_chunk::<4>()?;
     let len = u32::from_le_bytes(*len);
-    let flags = len & PREDICTED;
-    if !matches!(flags, 0 | REFERENCES | LINEAR | PREDICTED) {
+    let flags = len & COMPACT;
+    if !matches!(flags, 0 | REFERENCES | LINEAR | PREDICTED | COMPACT) {
         return None;
     }
-    Some(((len & !PREDICTED) as usize, flags))
+    Some(((len & !COMPACT) as usize, flags))
 }
 
 fn page(bytes: &[u8]) -> Option<(&[u8], &[u8], u32)> {
@@ -364,7 +376,12 @@ fn read_wire_page(
     let mut raw = lz4_flex::block::decompress_size_prepended(block).ok()?;
     if flags & REFERENCES != 0 {
         let (data, split) = raw.split_last_chunk_mut::<4>()?;
-        headers::restore(data.get_mut(..u32::from_le_bytes(*split) as usize)?)?;
+        let (headers, samples) = data.split_at_mut_checked(u32::from_le_bytes(*split) as usize)?;
+        headers::restore(headers)?;
+        if flags == COMPACT {
+            let width = samples.len() / SAMPLE_BYTES;
+            crate::columns::unpack_coordinates(&mut samples[..width * 8])?;
+        }
     }
     let mut reader = PageReader::new(&raw)?;
     let mut buf = Vec::new();
@@ -377,7 +394,7 @@ fn read_wire_page(
             if n != 0 {
                 let start = buf.len().checked_sub(n)?;
                 let author = u64::from_le_bytes(*buf.first_chunk()?);
-                coordinates.transform::<true>(author, &mut buf[start..], flags == PREDICTED);
+                coordinates.transform::<true>(author, &mut buf[start..], flags != LINEAR);
             }
         }
         consume(&buf)?;
@@ -444,10 +461,10 @@ mod tests {
 
     #[test]
     fn reject_unknown_prediction_flags_and_oversized_compressed_pages() {
-        for flags in [0, REFERENCES, LINEAR, PREDICTED] {
+        for flags in [0, REFERENCES, LINEAR, PREDICTED, COMPACT] {
             assert_eq!(page_header(&(flags | 42).to_le_bytes()), Some((42, flags)));
         }
-        for flags in [COORDINATES, 1 << 29, REFERENCES | (1 << 29)] {
+        for flags in [COORDINATES, 1 << 29, REFERENCES | (1 << 29), 1 << 28] {
             assert!(page_header(&flags.to_le_bytes()).is_none());
         }
         let mut bytes = vec![0; PAGE * 2 + 4];
@@ -542,7 +559,7 @@ mod tests {
             assert!(meter.first() >= first && meter.first() < end);
         }
         assert!(meter.first() > 0);
-        assert_eq!(page(&encoded).unwrap().2, PREDICTED);
+        assert!(matches!(page(&encoded).unwrap().2, PREDICTED | COMPACT));
         let mut cursor = encoded.as_slice();
         let mut remaining = batches.len();
         while !cursor.is_empty() {
