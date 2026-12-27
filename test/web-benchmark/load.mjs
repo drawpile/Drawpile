@@ -224,7 +224,10 @@ async function prepareGraphics(page, preference = graphics) {
     const getContext = HTMLCanvasElement.prototype.getContext;
     HTMLCanvasElement.prototype.getContext = function (kind, ...args) {
       const result = getContext.call(this, kind, ...args);
-      if (result && (kind === "webgpu" || kind === "webgl2")) window.benchmarkRenderer = kind;
+      if (result && (kind === "webgpu" || kind === "webgl2")) {
+        window.benchmarkRenderer = kind;
+        window.firstContextMs ??= performance.now();
+      }
       return result;
     };
   }, preference);
@@ -256,7 +259,10 @@ async function observe(browser, url, name, traceStartup = false, context = null)
     function frame(now) {
       stats.probe?.raf();
       if (last && stats.recording) stats.gaps.push(now - last);
-      if (last && !stats.joined) stats.startupMaxGapMs = Math.max(stats.startupMaxGapMs ?? 0, now - last);
+      if (last && !stats.joined && now - last > (stats.startupMaxGapMs ?? 0)) {
+        stats.startupMaxGapMs = now - last;
+        stats.longestStartupGap = [last, now];
+      }
       if (last && stats.bytes && !stats.joined) {
         stats.syncMaxGapMs = Math.max(stats.syncMaxGapMs ?? 0, now - last);
       }
@@ -274,6 +280,7 @@ async function observe(browser, url, name, traceStartup = false, context = null)
           if (typeof event.data === "string") return handler.call(this, event);
           stats.probe?.socket();
           const start = performance.now();
+          stats.firstBinaryMs ??= start;
           const data = new DataView(event.data);
           stats.bytes += data.byteLength;
           let offset = data.getUint32(8, true);
@@ -377,8 +384,15 @@ async function join(page, address, preference = graphics) {
       .map(({transferSize, encodedBodySize}) => ({transferSize, encodedBodySize}));
     return { bytes, checkpoint, firstReady, offset, replay, startupMaxGapMs: window.stats.startupMaxGapMs,
       wasmRequests, syncMaxGapMs: window.stats.syncMaxGapMs,
+      startup: {
+        runtimeMs: performance.getEntriesByName("drawpile-runtime-ready")[0]?.startTime,
+        contextMs: window.firstContextMs,
+        firstBinaryMs: window.stats.firstBinaryMs,
+        longestGap: window.stats.longestStartupGap,
+      },
       renderer: window.benchmarkRenderer, wasmBytes: window.benchmarkMemory.buffer.byteLength,
       historyBufferBytes: window.benchmarkHistoryBytes?.(),
+      historyAllocatedBytes: window.benchmarkHistoryAllocated?.(),
       ...(window.stats.clickedMs != null && { navigationEpochMs: performance.timeOrigin, clickedMs: window.stats.clickedMs }) };
   });
   if (preference !== "auto") assert.equal(metrics.renderer, "webgl2", "Chrome did not exercise GPUI WebGL2");
@@ -484,7 +498,11 @@ async function openProject(browser, url, path, png, mode) {
   await local.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await local.waitForFunction(() => !document.body.hasAttribute("data-painting"));
   const openMs = performance.now() - begin;
-  const retained = await local.evaluate(() => window.benchmarkHistoryBytes?.());
+  const historyUsage = () => local.evaluate(() => ({
+    payload: window.benchmarkHistoryBytes?.(), allocated: window.benchmarkHistoryAllocated?.(),
+  }));
+  const retained = await historyUsage();
+  if (retained.allocated != null) assert(retained.allocated >= retained.payload);
   const {openWasm, gaps} = await local.evaluate(() => ({
     openWasm: window.benchmarkMemory.buffer.byteLength, gaps: window.openGaps,
   }));
@@ -504,7 +522,7 @@ async function openProject(browser, url, path, png, mode) {
     await local.locator("#load-status").filter({ hasText: "%" }).waitFor({ state: "visible" });
     await local.locator("#cancel-load").click();
     await local.waitForFunction(() => !document.body.hasAttribute("data-loading"));
-    assert.equal(await local.evaluate(() => window.benchmarkHistoryBytes?.()), retained,
+    assert.deepEqual(await historyUsage(), retained,
       "cancelled import must release its temporary history");
     const kept = createHash("sha256").update(await exportPng({page: local, localMode: true})).digest("hex");
     assert.equal(kept, png, "cancel must leave the current project untouched");
@@ -579,6 +597,7 @@ async function run(browser, url, count) {
       s.lastTask = s.longTasks.length;
       return { offset: s.offset, sent: s.sent, gaps, tasks, wasmBytes: window.benchmarkMemory.buffer.byteLength,
         historyBufferBytes: window.benchmarkHistoryBytes?.(),
+        historyAllocatedBytes: window.benchmarkHistoryAllocated?.(),
         painting: document.body.hasAttribute("data-painting") };
     });
     const { gaps, ...metrics } = snapshot;
@@ -679,7 +698,8 @@ async function run(browser, url, count) {
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     window.stats.recording = false;
     return { ...window.stats, penCosts: window.penCosts, wasmBytes: window.benchmarkMemory.buffer.byteLength,
-      historyBufferBytes: window.benchmarkHistoryBytes?.() };
+      historyBufferBytes: window.benchmarkHistoryBytes?.(),
+      historyAllocatedBytes: window.benchmarkHistoryAllocated?.() };
   }, expected);
   assert.equal(liveStats.offset, expected);
   const settledMs = performance.now() - start;
@@ -822,7 +842,9 @@ async function run(browser, url, count) {
       longTasks: liveStats.longTasks.length, longestTaskMs: Math.max(0, ...liveStats.longTasks),
       wasmBytes: liveStats.wasmBytes, historyBufferBytes: liveStats.historyBufferBytes, lateJoinWasmBytes: late.wasmBytes,
       lateJoinHistoryBufferBytes: late.historyBufferBytes, lateJoinWasmRequests: late.wasmRequests,
+      historyAllocatedBytes: liveStats.historyAllocatedBytes, lateJoinHistoryAllocatedBytes: late.historyAllocatedBytes,
       lateJoinMaxGapMs: late.startupMaxGapMs, lateJoinSyncMaxGapMs: late.syncMaxGapMs,
+      lateJoinStartup: late.startup,
       lateJoinMs: late.joinMs, lateJoinBytes: late.bytes,
       checkpoint: late.checkpoint, replay: late.replay, warm, restoredEditMs, zoom16Ms: zoom },
   };

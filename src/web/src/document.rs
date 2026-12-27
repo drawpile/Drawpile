@@ -47,6 +47,8 @@ struct Boundary {
 #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 struct MarkLog {
     pages: Vec<Arc<MarkPage>>,
+    #[serde(skip)]
+    store: crate::sealed::PageStore,
 }
 
 // Sealed pages are shared by snapshots, optimistic edits and the live
@@ -121,6 +123,14 @@ mod sealed_marks {
     use super::{Mark, MarkKind, MarkLog, PackedMarks, PenIndex, pen_page};
     use serde::{Deserializer, Serializer, de::Error};
 
+    // Checkpoint layers are deserialized synchronously in separate calls.
+    // Give each layer a fresh weak cursor, even if the previous one failed.
+    #[cfg(target_arch = "wasm32")]
+    thread_local! {
+        pub(super) static INCOMING: std::cell::RefCell<crate::sealed::PageStore> =
+            Default::default();
+    }
+
     pub(super) fn encode(marks: &[Mark]) -> Option<Vec<u8>> {
         if marks.iter().any(|m| matches!(m.kind, MarkKind::Paste(..))) {
             return None;
@@ -161,10 +171,11 @@ mod sealed_marks {
                 decode(bytes).ok_or_else(|| D::Error::custom("invalid sealed mark page"))?;
             PenIndex::build(&marks)
         };
-        Ok(PackedMarks {
-            bytes: bytes.to_vec().into(),
-            pen,
-        })
+        #[cfg(target_arch = "wasm32")]
+        let bytes = INCOMING.with_borrow_mut(|store| store.copy(bytes));
+        #[cfg(not(target_arch = "wasm32"))]
+        let bytes = bytes.to_vec().into();
+        Ok(PackedMarks { bytes, pen })
     }
 }
 
@@ -214,7 +225,7 @@ impl MarkLog {
             && let Some(bytes) = sealed_marks::encode(marks)
         {
             *page = MarkPage::Packed(PackedMarks {
-                bytes: bytes.into(),
+                bytes: self.store.seal(bytes),
                 pen: PenIndex::build(marks),
             });
         }
@@ -249,6 +260,14 @@ impl MarkLog {
 }
 
 impl Layer {
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn decode_checkpoint(read: impl FnOnce() -> Option<Self>) -> Option<Self> {
+        sealed_marks::INCOMING.take();
+        let mut layer = read()?;
+        layer.history.store = sealed_marks::INCOMING.take();
+        Some(layer)
+    }
+
     pub fn owned_by(&self, client: u64, base_owner: u64) -> bool {
         client != 0 && client == if self.id == 0 { base_owner } else { self.owner }
     }

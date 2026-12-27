@@ -97,6 +97,8 @@ node load.mjs 128
 
 同じ `DRAWPILE_SERVER` を指定して `node assets.mjs` を実行すると、空の DB で起動したサーバーの常駐量、WASM の gzip 配信、再検証の 304、非圧縮配信のバイト一致を確認できます。ETag 導入前のサーバーに限り `--baseline` を指定します。ブラウザの参加試験では `wasmRequests` で Resource Timing の転送量、`startupMaxGapMs` で追加画面の初期化中の最大フレーム間隔を確認できます。
 
+`historyAllocatedBytes` はアプリが参照している履歴の ArrayBuffer 容量です。16 KiB 単位でまとめたページの空きや、先頭の受信パケットの履歴以外の領域も含みます。論理サイズや V8 の計測に足し合わせないでください。`startup.longestGap` の開始・終了、`startup.runtimeMs`、`startup.contextMs`、`startup.firstBinaryMs` は追加画面のナビゲーション開始からの時刻です。
+
 `DRAWPILE_LOAD_GRAPHICS` で試験全体の描画方式を指定します。実際にキャンバスが取得したコンテキストを記録し、WebGL2 を指定した試験では WebGL2 が選ばれなければ失敗とします。
 
 - `default`（既定）は起動画面の初期設定に従います。現在の共同描画は WebGL2 です。

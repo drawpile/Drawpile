@@ -72,9 +72,20 @@
     const renderer = document.querySelector("#renderer");
     const requested = url.searchParams.get("renderer");
     renderer.value = ["webgl2", "auto"].includes(requested) ? requested : "room";
+    async function loadRuntime() {
+      const [api, response] = await Promise.all([import("./drawpile.js"), fetch("./drawpile_bg.wasm")]);
+      if (!response.ok) throw new Error("WASM request failed (" + response.status + ")");
+      return { api, wasm: await api.default({ module_or_path: response }) };
+    }
+    let prepared;
     if (url.searchParams.has("room")) {
       startButton.textContent = "Join room";
       newRoom.remove();
+      // Fetch and compile while the invitation is visible. No canvas, GPU,
+      // identity or WebSocket until Join. Retry a failed prefetch on click.
+      if (!document.hidden && !navigator.connection?.saveData) {
+        prepared = loadRuntime().catch(() => undefined);
+      }
     }
     newRoom.addEventListener("click", () => {
       url.searchParams.set("room", crypto.randomUUID());
@@ -92,15 +103,12 @@
       history.replaceState(null, "", url);
       startup.textContent = "Loading…";
       try {
-        // Start both requests on the user gesture. Pass the original
-        // Response through to wasm-bindgen for streaming compilation.
-        const [{ default: init, start, history_buffer_bytes }, response] = await Promise.all([
-          import("./drawpile.js"), fetch("./drawpile_bg.wasm"),
-        ]);
-        if (!response.ok) throw new Error("WASM request failed (" + response.status + ")");
-        const wasm = await init({ module_or_path: response });
+        const { api, wasm } = (await prepared) ?? await loadRuntime();
+        const { start, history_buffer_bytes, history_allocated_bytes } = api;
+        performance.mark("drawpile-runtime-ready");
         window.benchmarkMemory = wasm.memory;
         window.benchmarkHistoryBytes = history_buffer_bytes;
+        window.benchmarkHistoryAllocated = history_allocated_bytes;
         // GPUI 0.3 reports backend initialization failure before it calls
         // the Rust application callback. Keep a route back to this room.
         const failure = document.querySelector("#graphics-error");

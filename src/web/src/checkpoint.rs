@@ -200,9 +200,13 @@ impl Incoming {
         if self.bytes > MAX_BYTES {
             return None;
         }
-        self.document
-            .layers
-            .push(codec().deserialize(&bytes[HEADER..]).ok()?);
+        #[cfg(target_arch = "wasm32")]
+        let layer = Arc::new(crate::document::Layer::decode_checkpoint(|| {
+            codec().deserialize(&bytes[HEADER..]).ok()
+        })?);
+        #[cfg(not(target_arch = "wasm32"))]
+        let layer = codec().deserialize(&bytes[HEADER..]).ok()?;
+        self.document.layers.push(layer);
         Some(())
     }
 

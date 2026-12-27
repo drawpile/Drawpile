@@ -104,6 +104,10 @@ async function open(url, create = false, renderer = null) {
     });
   });
   await page.goto(url);
+  if (!create && new URL(url).searchParams.has("room")) {
+    assert.equal(state.sockets.length, 0, "opening an invitation must not join the room");
+    assert.equal(await page.locator("canvas").count(), 0);
+  }
   if (renderer) await page.locator("#renderer").selectOption(renderer);
   await page.locator(create ? "#new-room" : "#startup button").first().click();
   await page.waitForSelector("body[data-ready]");
@@ -247,6 +251,9 @@ async function exerciseRenderer(url, room, first, second) {
     };
   });
   await unavailable.goto(first.page.url());
+  await unavailable.waitForFunction(() => performance.getEntriesByType("resource")
+    .some(e => e.name.endsWith("/drawpile_bg.wasm")));
+  assert.equal(await unavailable.locator("canvas").count(), 0);
   assert.equal(await unavailable.locator("#renderer").inputValue(), "webgl2");
   await unavailable.locator("#startup button").click();
   const retry = unavailable.locator("#graphics-error a");
@@ -258,6 +265,18 @@ async function exerciseRenderer(url, room, first, second) {
   await unavailable.waitForURL(automatic.href);
   assert.equal(await unavailable.locator("#renderer").inputValue(), "auto");
   await unavailable.close();
+  const metered = await browser.newPage({ viewport });
+  await metered.addInitScript(() => {
+    Object.defineProperty(navigator, "connection", { value: {saveData: true} });
+  });
+  const requests = [];
+  metered.on("request", req => requests.push(new URL(req.url()).pathname));
+  await metered.goto(room);
+  assert(!requests.includes("/drawpile_bg.wasm"), "respect data saver before Join");
+  await metered.locator("#startup button").click();
+  await metered.waitForSelector("body[data-ready]:not([data-catching-up])");
+  assert.equal(requests.filter(path => path === "/drawpile_bg.wasm").length, 1);
+  await metered.close();
   console.log("WebGL2 selection, renderer-independent invite, mixed drawing, undo and retry passed");
 }
 

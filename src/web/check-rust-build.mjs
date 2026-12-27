@@ -89,7 +89,7 @@ const glue = readFileSync(new URL("drawpile.js", dist));
 assert(glue.equals(gunzipSync(readFileSync(new URL("drawpile.js.gz", dist)))));
 const mod = new WebAssembly.Module(wasm);
 assert.deepEqual([...new Set(WebAssembly.Module.imports(mod).map(entry => entry.module))], ["./drawpile_bg.js"]);
-for (const name of ["start", "encode_image", "history_buffer_bytes"]) {
+for (const name of ["start", "encode_image", "history_buffer_bytes", "history_allocated_bytes"]) {
   assert(WebAssembly.Module.exports(mod).some(entry => entry.name === name && entry.kind === "function"), name);
 }
 const worker = readFileSync(new URL("export-worker.js", dist));
