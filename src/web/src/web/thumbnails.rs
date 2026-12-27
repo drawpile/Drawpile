@@ -8,7 +8,7 @@ use std::{
     sync::{Arc, Weak},
 };
 
-const SIZE: u32 = SIDE / TILE;
+pub(super) const SIZE: u32 = SIDE / TILE;
 
 pub struct Thumbnail {
     tiles: BTreeMap<TileId, Weak<Tile>>,
@@ -97,9 +97,12 @@ impl Board {
                 changed = true;
             }
             if changed {
-                let image = Arc::new(RenderImage::new(smallvec::smallvec![Frame::new(
-                    thumb.pixels.clone()
-                )]));
+                // Filtering a scaled 32px preview can sample the adjacent
+                // atlas slot. Replicate the outer pixels like canvas tiles.
+                let mut padded = RgbaImage::new(SIZE + 2, SIZE + 2);
+                image::imageops::replace(&mut padded, &thumb.pixels, 1, 1);
+                crate::resample::pad(padded.as_mut(), (SIZE as usize + 2) * 4);
+                let image = Arc::new(RenderImage::new(smallvec::smallvec![Frame::new(padded)]));
                 if let Some(old) = thumb.image.replace(image) {
                     let _ = window.drop_image(old);
                 }

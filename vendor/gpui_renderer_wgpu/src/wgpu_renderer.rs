@@ -72,6 +72,9 @@ struct GlobalParams {
 }
 
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+// Drawpile's flat UI and non-overlapping canvas blocks use GPUI's normal
+// back-to-front batch order. Skip a full-viewport depth target on the web.
+const USE_DEPTH: bool = !cfg!(target_family = "wasm");
 
 struct DepthTexture {
     texture: wgpu::Texture,
@@ -125,7 +128,7 @@ pub struct WgpuSurfaceConfig {
 
 struct WgpuPipelines {
     quads: wgpu::RenderPipeline,
-    opaque_quads: wgpu::RenderPipeline,
+    opaque_quads: Option<wgpu::RenderPipeline>,
     shadows: wgpu::RenderPipeline,
     path_tiles: wgpu::RenderPipeline,
     underlines: wgpu::RenderPipeline,
@@ -913,7 +916,7 @@ impl WgpuRendererCore {
                     unclipped_depth: false,
                     conservative: false,
                 },
-                depth_stencil: Some(wgpu::DepthStencilState {
+                depth_stencil: USE_DEPTH.then_some(wgpu::DepthStencilState {
                     format: DEPTH_FORMAT,
                     depth_write_enabled: Some(depth_write_enabled),
                     depth_compare: Some(wgpu::CompareFunction::Greater),
@@ -940,23 +943,27 @@ impl WgpuRendererCore {
             &shader_module,
         );
 
-        pause("opaque_quads").await;
-        let opaque_quads = create_pipeline(
-            "opaque_quads",
-            "vs_opaque_quad",
-            "fs_opaque_quad",
-            &layouts.globals,
-            &layouts.instances,
-            None,
-            wgpu::PrimitiveTopology::TriangleStrip,
-            &[Some(wgpu::ColorTargetState {
-                format: surface_format,
-                blend: None,
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
-            true,
-            &shader_module,
-        );
+        let opaque_quads = if USE_DEPTH {
+            pause("opaque_quads").await;
+            Some(create_pipeline(
+                "opaque_quads",
+                "vs_opaque_quad",
+                "fs_opaque_quad",
+                &layouts.globals,
+                &layouts.instances,
+                None,
+                wgpu::PrimitiveTopology::TriangleStrip,
+                &[Some(wgpu::ColorTargetState {
+                    format: surface_format,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                true,
+                &shader_module,
+            ))
+        } else {
+            None
+        };
 
         pause("shadows").await;
         let shadows = create_pipeline(
@@ -1256,9 +1263,19 @@ impl WgpuRenderer {
         let frame_view = frame
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
-        if let Err(error) =
-            core.render_frame(scene, &frame_view, size, wgpu::Color::TRANSPARENT, None)
-        {
+        // The Web board has an opaque #17191e workspace. Clear it directly
+        // instead of shading a full-screen background rectangle every frame.
+        let clear = if cfg!(target_family = "wasm") {
+            wgpu::Color {
+                r: 23.0 / 255.0,
+                g: 25.0 / 255.0,
+                b: 30.0 / 255.0,
+                a: 1.0,
+            }
+        } else {
+            wgpu::Color::TRANSPARENT
+        };
+        if let Err(error) = core.render_frame(scene, &frame_view, size, clear, None) {
             log::error!("{error:#}");
             return false;
         }
@@ -1505,7 +1522,11 @@ impl WgpuRendererCore {
                     scene.polychrome_sprites.len(),
                 )
             })?;
-        let depth_scale = quad_depth_scale(scene.quads.len());
+        let depth_scale = if USE_DEPTH {
+            quad_depth_scale(scene.quads.len())
+        } else {
+            0.0
+        };
         let globals = GlobalParams {
             viewport_size: [size.width.0 as f32, size.height.0 as f32],
             path_paint_base: instance_bindings.path_tiles.paint_base,
@@ -1521,12 +1542,9 @@ impl WgpuRendererCore {
             bytemuck::bytes_of(&globals),
         );
         self.prepare_texture_bind_groups(scene);
-        self.ensure_depth_texture(size);
-        let depth_view = &self
-            .depth_texture
-            .as_ref()
-            .context("depth texture missing")?
-            .view;
+        if USE_DEPTH {
+            self.ensure_depth_texture(size);
+        }
         // Quads are written first, so their instance indices are their
         // indices in `scene.quads` on both transports, which the quad depths
         // rely on.
@@ -1554,13 +1572,15 @@ impl WgpuRendererCore {
                     },
                     depth_slice: None,
                 })],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: depth_view,
-                    depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(0.0),
-                        store: wgpu::StoreOp::Discard,
-                    }),
-                    stencil_ops: None,
+                depth_stencil_attachment: self.depth_texture.as_ref().map(|depth| {
+                    wgpu::RenderPassDepthStencilAttachment {
+                        view: &depth.view,
+                        depth_ops: Some(wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(0.0),
+                            store: wgpu::StoreOp::Discard,
+                        }),
+                        stencil_ops: None,
+                    }
                 }),
                 ..Default::default()
             });
@@ -1569,12 +1589,14 @@ impl WgpuRendererCore {
             }
             pass.set_bind_group(0, &self.resources().globals_bind_group, &[]);
 
-            self.draw_instances(
-                &instance_bindings.quads,
-                &self.resources().pipelines.opaque_quads,
-                instance_range(0..scene.quads.len()),
-                &mut pass,
-            );
+            if let Some(pipeline) = &self.resources().pipelines.opaque_quads {
+                self.draw_instances(
+                    &instance_bindings.quads,
+                    pipeline,
+                    instance_range(0..scene.quads.len()),
+                    &mut pass,
+                );
+            }
 
             let viewport_width = size.width.0 as f32;
             let viewport_height = size.height.0 as f32;
@@ -1583,20 +1605,23 @@ impl WgpuRendererCore {
             for batch in scene.batches() {
                 // Quad shaders assign each quad its own depth.
                 // In every other batch type, the depth is fixed to the position of the quad cursor.
-                let (minimum_depth, maximum_depth) = if matches!(&batch, PrimitiveBatch::Quads(_)) {
-                    (0.0, 1.0)
-                } else {
-                    let depth = quad_depth(quad_cursor, depth_scale);
-                    (depth, depth)
-                };
-                pass.set_viewport(
-                    0.0,
-                    0.0,
-                    viewport_width,
-                    viewport_height,
-                    minimum_depth,
-                    maximum_depth,
-                );
+                if USE_DEPTH {
+                    let (minimum_depth, maximum_depth) =
+                        if matches!(&batch, PrimitiveBatch::Quads(_)) {
+                            (0.0, 1.0)
+                        } else {
+                            let depth = quad_depth(quad_cursor, depth_scale);
+                            (depth, depth)
+                        };
+                    pass.set_viewport(
+                        0.0,
+                        0.0,
+                        viewport_width,
+                        viewport_height,
+                        minimum_depth,
+                        maximum_depth,
+                    );
+                }
 
                 match batch {
                     PrimitiveBatch::Quads(range) => {
@@ -2088,7 +2113,13 @@ impl WgpuRendererCore {
             let mut cache = previous.borrow_mut();
             let end = start + data.len().next_multiple_of(16);
             if end > LIMIT {
-                cache.truncate(start);
+                // A large write can cover the end of the cached prefix.
+                // Keep that overlap in sync even if a later batch starts
+                // partway into it (e.g. after the layer list shrinks).
+                if start < LIMIT {
+                    cache.resize(LIMIT, 0);
+                    cache[start..].copy_from_slice(&data[..LIMIT - start]);
+                }
                 (offset, data)
             } else {
                 let known = cache.len() >= end;

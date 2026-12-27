@@ -398,6 +398,27 @@ impl Board {
         let tile = pixels.min(TILE) as usize;
         let side = tile * BLOCK as usize + 2;
         let stride = side * 4;
+        // Panning at high zoom must not gradually pin a full-resolution
+        // canvas in both WASM and the atlas. Keep a small offscreen fringe.
+        let spare = (2 * 1024 * 1024) / (side * stride);
+        if self.images.len() > visible.len() + spare {
+            let evict = self.images.len() - visible.len() - spare;
+            for ((bx, by), (mask, image)) in self
+                .images
+                .extract_if(.., |id, _| !visible.contains(id))
+                .take(evict)
+            {
+                image.remove(window);
+                // Dirty edits that haven't been painted yet remain in the
+                // set. Also reconstruct previously painted tiles on return.
+                for bit in 0..BLOCK * BLOCK {
+                    if mask & (1 << bit) != 0 {
+                        self.dirty
+                            .insert((bx * BLOCK + bit % BLOCK, by * BLOCK + bit / BLOCK));
+                    }
+                }
+            }
+        }
         let elapsed_ms = {
             let clock = web_sys::window().unwrap().performance().unwrap();
             let start = clock.now();
@@ -511,6 +532,9 @@ impl Render for Board {
             .map(|(&id, (_, image))| (id, image.clone()))
             .collect();
         let preview = self.shape_preview(bounds);
+        // The filtered canvas images include opaque white paper. Only
+        // sparse views need a separate background beneath them.
+        let needs_paper = images.len() < visible.len();
         let margin = tile_size / self.tile_pixels.min(TILE) as f32;
         let preview_color = self.preview_color();
         let first_frame = !std::mem::replace(&mut self.ready, true);
@@ -546,14 +570,14 @@ impl Render for Board {
         .top(bounds.origin.y)
         .left(bounds.origin.x)
         .size(bounds.size.width)
-        .bg(rgb(0xffffff));
+        .when(needs_paper, |canvas| canvas.bg(rgb(0xffffff)));
 
         let root = div()
             .size_full()
             .overflow_hidden()
             .font_family("IBM Plex Sans")
             .relative()
-            .bg(rgb(0x17191e))
+            // The Web renderer clears the workspace to #17191e.
             .child(surface)
             .child(self.selection_overlay(bounds))
             .child(self.gradient_handles(bounds))

@@ -418,7 +418,13 @@ impl WgpuAtlasTextures {
         {
             return None;
         }
-        let dedicated = is_dedicated_size(size);
+        // Large static images such as the 384px hue wheel otherwise leave
+        // shelves that prevent the whole canvas fitting in one atlas.
+        let dedicated = is_dedicated_size(size)
+            || (cfg!(target_family = "wasm")
+                && is_image
+                && size.width.0 >= 384
+                && size.height.0 >= 384);
         if !dedicated {
             let textures = &mut self.storage[texture_kind];
 

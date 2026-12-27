@@ -708,6 +708,116 @@ impl Board {
             })
     }
 
+    fn layer_row(
+        &self,
+        layer: &Layer,
+        window: &gpui::Window,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let id = layer.id;
+        let visible = layer.visible;
+        let own = self.owns_layer(layer);
+        let selected = own && self.active == id;
+        let mode = layer.blend.label();
+        let compact = window.viewport_size().width < px(680.);
+        let image = self
+            .thumbnails
+            .get(&id)
+            .and_then(|thumb| thumb.image.clone());
+        div()
+            .id(("layer", id as usize))
+            .flex()
+            .items_center()
+            .gap_2()
+            .px_1()
+            .py_1()
+            .flex_none()
+            .rounded_sm()
+            .when(own, |row| row.cursor_pointer())
+            .border_l_2()
+            .border_color(rgb(if selected { 0x71a6ff } else { 0x373c46 }))
+            .bg(rgb(if selected { 0x2c4771 } else { 0x2c3039 }))
+            .hover(|style| style.bg(rgb(if selected { 0x34517f } else { 0x383d47 })))
+            .child(
+                div()
+                    .id("visibility")
+                    .flex_none()
+                    .text_xs()
+                    .text_color(rgb(if visible { 0xdce6f5 } else { 0x9099a6 }))
+                    .child(if !own {
+                        "View"
+                    } else if visible {
+                        "Hide"
+                    } else {
+                        "Show"
+                    })
+                    .on_click(cx.listener(move |board, _, _, cx| {
+                        cx.stop_propagation();
+                        if !own {
+                            return;
+                        }
+                        board.action(Command::ChangeLayer(id, LayerChange::Visible(!visible)), cx);
+                    })),
+            )
+            .child(
+                gpui::canvas(
+                    |_, _, _| (),
+                    move |bounds, _, window, _| {
+                        if let Some(image) = image {
+                            let margin = bounds.size.width / super::thumbnails::SIZE as f32;
+                            let _ = window.paint_image(
+                                bounds,
+                                bounds.dilate(margin),
+                                gpui::Corners::default(),
+                                image,
+                                0,
+                                false,
+                            );
+                        }
+                    },
+                )
+                .size(if compact || window.viewport_size().width < px(1000.) {
+                    px(28.)
+                } else {
+                    px(36.)
+                })
+                .flex_none(),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .child(div().truncate().child(layer.name.clone()))
+                    .child(
+                        div()
+                            .text_xs()
+                            .truncate()
+                            .text_color(rgb(0xb7c4d7))
+                            .child(format!(
+                                "{}% {mode}{}",
+                                layer.opacity,
+                                if !own {
+                                    " · Read only"
+                                } else if layer.locked {
+                                    " · Locked"
+                                } else {
+                                    ""
+                                }
+                            )),
+                    ),
+            )
+            .on_click(cx.listener(move |board, _, _, cx| {
+                if !own {
+                    return;
+                }
+                board.blend_menu = None;
+                board.active = id;
+                cx.notify();
+            }))
+    }
+
     pub fn layer_panel(&self, window: &gpui::Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let layers = &self.session.drawing.layers;
         let active = self.active;
@@ -778,13 +888,43 @@ impl Board {
                             })),
                     ),
             );
+        let virtualized = pin && visible_count > 32;
         let mut rows = div()
             .id(if mine { "my-layers" } else { "all-layers" })
             .flex()
             .flex_col()
             .gap_1()
             .pt_1()
-            .when(pin, |el| el.flex_1().min_h_0().overflow_y_scroll());
+            .when(pin, |el| el.flex_1().min_h_0())
+            .when(pin && !virtualized, |el| el.overflow_y_scroll());
+        if virtualized {
+            // Spectators see all layers. Lay out and paint only visible
+            // rows, while the selected layer's controls remain pinned.
+            let indices: Vec<_> = layers
+                .iter()
+                .enumerate()
+                .rev()
+                .filter(|(_, layer)| !mine || self.owns_layer(layer))
+                .map(|(index, _)| index)
+                .collect();
+            rows = rows.child(
+                gpui::uniform_list(
+                    "visible-layer-rows",
+                    indices.len(),
+                    cx.processor(move |board, range: std::ops::Range<usize>, window, cx| {
+                        range
+                            .filter_map(|row| {
+                                let layer = board.session.drawing.layers.get(*indices.get(row)?)?;
+                                Some(div().pb_1().child(board.layer_row(layer, window, cx)))
+                            })
+                            .collect()
+                    }),
+                )
+                .flex_1()
+                .min_h_0()
+                .w_full(),
+            );
+        }
         if visible_count == 0 {
             rows = rows.child(
                 div()
@@ -795,108 +935,15 @@ impl Board {
         }
         for (index, layer) in layers.iter().enumerate().rev() {
             let id = layer.id;
-            let visible = layer.visible;
             let own = self.owns_layer(layer);
             if mine && !own {
                 continue;
             }
             let selected = own && active == id;
             let mode = layer.blend.label();
-            let image = self
-                .thumbnails
-                .get(&id)
-                .and_then(|thumb| thumb.image.clone());
-            let row = div()
-                .id(("layer", id as usize))
-                .flex()
-                .items_center()
-                .gap_2()
-                .px_1()
-                .py_1()
-                .flex_none()
-                .rounded_sm()
-                .when(own, |row| row.cursor_pointer())
-                .border_l_2()
-                .border_color(rgb(if selected { 0x71a6ff } else { 0x373c46 }))
-                .bg(rgb(if selected { 0x2c4771 } else { 0x2c3039 }))
-                .hover(|style| style.bg(rgb(if selected { 0x34517f } else { 0x383d47 })))
-                .child(
-                    div()
-                        .id("visibility")
-                        .flex_none()
-                        .text_xs()
-                        .text_color(rgb(if visible { 0xdce6f5 } else { 0x9099a6 }))
-                        .child(if !own {
-                            "View"
-                        } else if visible {
-                            "Hide"
-                        } else {
-                            "Show"
-                        })
-                        .on_click(cx.listener(move |board, _, _, cx| {
-                            cx.stop_propagation();
-                            if !own {
-                                return;
-                            }
-                            board.action(
-                                Command::ChangeLayer(id, LayerChange::Visible(!visible)),
-                                cx,
-                            );
-                        })),
-                )
-                .child(
-                    gpui::canvas(
-                        |_, _, _| (),
-                        move |bounds, _, window, _| {
-                            if let Some(image) = image {
-                                let _ = window.paint_image(
-                                    bounds,
-                                    bounds,
-                                    gpui::Corners::default(),
-                                    image,
-                                    0,
-                                    false,
-                                );
-                            }
-                        },
-                    )
-                    .size(if compact || window.viewport_size().width < px(1000.) {
-                        px(28.)
-                    } else {
-                        px(36.)
-                    })
-                    .flex_none(),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .child(div().truncate().child(layer.name.clone()))
-                        .child(div().text_xs().truncate().text_color(rgb(0xb7c4d7)).child(
-                            format!(
-                                "{}% {mode}{}",
-                                layer.opacity,
-                                if !own {
-                                    " · Read only"
-                                } else if layer.locked {
-                                    " · Locked"
-                                } else {
-                                    ""
-                                }
-                            ),
-                        )),
-                )
-                .on_click(cx.listener(move |board, _, _, cx| {
-                    if !own {
-                        return;
-                    }
-                    board.blend_menu = None;
-                    board.active = id;
-                    cx.notify();
-                }));
-            rows = rows.child(row);
+            if !virtualized {
+                rows = rows.child(self.layer_row(layer, window, cx));
+            }
             if selected {
                 if self.blend_menu == Some(id) {
                     panel = panel.child(Self::blend_picker(layer, cx));
