@@ -26,6 +26,10 @@ jobs:
         working-directory: test/web-benchmark
       - run: node --test frame-pauses.test.mjs join-probe.test.mjs
         working-directory: test/web-benchmark
+      - run: node assets.mjs
+        working-directory: test/web-benchmark
+        env:
+          DRAWPILE_SERVER: target/debug/server
       - run: npm run rooms
         working-directory: test/web-benchmark
         env:

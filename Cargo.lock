@@ -686,6 +686,8 @@ dependencies = [
  "bincode",
  "console_error_panic_hook",
  "crc32fast",
+ "flate2",
+ "futures-util",
  "gpui",
  "gpui_platform_web",
  "image",

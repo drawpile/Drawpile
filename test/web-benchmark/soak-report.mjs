@@ -72,6 +72,9 @@ for (const dir of dirs) {
       const minutes = (end.elapsedMs - start.elapsedMs) / 60000;
       const growth = delta => `${mb(delta)} MB（${(delta / 1e6 / minutes).toFixed(2)} MB/分）`;
       let text = `直近${minutes.toFixed(2)}分の増減は WASM ${growth(end.wasmBytes - start.wasmBytes)}`;
+      if (start.historyBufferBytes != null && end.historyBufferBytes != null) {
+        text += `、外部履歴 ${growth(end.historyBufferBytes - start.historyBufferBytes)}`;
+      }
       if (start.serverMemory && end.serverMemory) {
         text += `、サーバー常駐 ${growth(end.serverMemory.rssBytes - start.serverMemory.rssBytes)}`;
       }

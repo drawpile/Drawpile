@@ -23,6 +23,8 @@ lz4_flex = { version = "0.11", default-features = false, features = ["std", "saf
 image = { version = "0.25", default-features = false, features = ["jpeg", "webp"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 redb = "5.0.1"
 sha2 = "0.11.3"
 axum = { version = "0.8", features = ["ws"] }
@@ -37,4 +39,4 @@ smallvec = "1"
 wasm-bindgen = "0.2"
 js-sys = "0.3"
 wasm-bindgen-futures = "0.4"
-web-sys = { version = "0.3", features = ["Window", "Storage", "Cache", "CacheStorage", "Response", "Headers", "Performance", "Document", "Element", "PointerEvent", "EventTarget", "HtmlElement", "WebSocket", "BinaryType", "MessageEvent", "CloseEvent", "Location", "UrlSearchParams", "Crypto", "HtmlInputElement", "HtmlAnchorElement", "Url", "Blob", "BlobPropertyBag", "File", "FileList", "WheelEvent"] }
+web-sys = { version = "0.3", features = ["Window", "Storage", "Cache", "CacheStorage", "ReadableStream", "ReadableStreamDefaultController", "UnderlyingSource", "Response", "Headers", "Performance", "Document", "Element", "PointerEvent", "EventTarget", "HtmlElement", "WebSocket", "BinaryType", "MessageEvent", "CloseEvent", "Location", "UrlSearchParams", "Crypto", "HtmlInputElement", "HtmlAnchorElement", "Url", "Blob", "BlobPropertyBag", "File", "FileList", "WheelEvent"] }

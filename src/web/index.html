@@ -92,8 +92,13 @@
       history.replaceState(null, "", url);
       startup.textContent = "Loading…";
       try {
-        const { default: init, start, history_buffer_bytes } = await import("./drawpile.js");
-        const wasm = await init();
+        // Start both requests on the user gesture. Pass the original
+        // Response through to wasm-bindgen for streaming compilation.
+        const [{ default: init, start, history_buffer_bytes }, response] = await Promise.all([
+          import("./drawpile.js"), fetch("./drawpile_bg.wasm"),
+        ]);
+        if (!response.ok) throw new Error("WASM request failed (" + response.status + ")");
+        const wasm = await init({ module_or_path: response });
         window.benchmarkMemory = wasm.memory;
         window.benchmarkHistoryBytes = history_buffer_bytes;
         // GPUI 0.3 reports backend initialization failure before it calls

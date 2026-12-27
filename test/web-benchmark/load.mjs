@@ -248,6 +248,7 @@ async function observe(browser, url, name, traceStartup = false, context = null)
     function frame(now) {
       stats.probe?.raf();
       if (last && stats.recording) stats.gaps.push(now - last);
+      if (last && !stats.joined) stats.startupMaxGapMs = Math.max(stats.startupMaxGapMs ?? 0, now - last);
       last = now;
       requestAnimationFrame(frame);
     }
@@ -353,7 +354,13 @@ async function join(page, address, preference = graphics) {
   const joinMs = performance.now() - start;
   const metrics = await page.evaluate(() => {
     const { bytes, checkpoint, firstReady, offset, replay } = window.stats;
-    return { bytes, checkpoint, firstReady, offset, replay, renderer: window.benchmarkRenderer, wasmBytes: window.benchmarkMemory.buffer.byteLength,
+    window.stats.joined = true;
+    const wasmRequests = performance.getEntriesByType("resource")
+      .filter(entry => new URL(entry.name).pathname.endsWith("/drawpile_bg.wasm"))
+      .map(({transferSize, encodedBodySize}) => ({transferSize, encodedBodySize}));
+    return { bytes, checkpoint, firstReady, offset, replay, startupMaxGapMs: window.stats.startupMaxGapMs,
+      wasmRequests,
+      renderer: window.benchmarkRenderer, wasmBytes: window.benchmarkMemory.buffer.byteLength,
       historyBufferBytes: window.benchmarkHistoryBytes?.(),
       ...(window.stats.clickedMs != null && { navigationEpochMs: performance.timeOrigin, clickedMs: window.stats.clickedMs }) };
   });
@@ -784,7 +791,8 @@ async function run(browser, url, count) {
         [name, { count: times.length, ...summary(times) }])),
       longTasks: liveStats.longTasks.length, longestTaskMs: Math.max(0, ...liveStats.longTasks),
       wasmBytes: liveStats.wasmBytes, historyBufferBytes: liveStats.historyBufferBytes, lateJoinWasmBytes: late.wasmBytes,
-      lateJoinHistoryBufferBytes: late.historyBufferBytes,
+      lateJoinHistoryBufferBytes: late.historyBufferBytes, lateJoinWasmRequests: late.wasmRequests,
+      lateJoinMaxGapMs: late.startupMaxGapMs,
       lateJoinMs: late.joinMs, lateJoinBytes: late.bytes,
       checkpoint: late.checkpoint, replay: late.replay, warm, restoredEditMs, zoom16Ms: zoom },
   };

@@ -4,6 +4,8 @@ fn main() {}
 
 #[cfg(not(target_arch = "wasm32"))]
 mod server {
+    mod assets;
+    use assets::asset;
     mod history;
     mod snapshots;
     mod store;
@@ -585,50 +587,6 @@ mod server {
                 reason: "Invalid operation or room full".into(),
             })))
             .await;
-    }
-
-    fn asset(
-        dist: &std::path::Path,
-        name: &'static str,
-        mime: &'static str,
-    ) -> std::io::Result<axum::routing::MethodRouter<Server>> {
-        let bytes = Bytes::from(std::fs::read(dist.join(name))?);
-        let gzip = if name == "index.html" {
-            None
-        } else {
-            Some(Bytes::from(std::fs::read(dist.join(format!("{name}.gz")))?))
-        };
-        Ok(get(move |headers: HeaderMap| async move {
-            let accepts_gzip = headers
-                .get(header::ACCEPT_ENCODING)
-                .and_then(|v| v.to_str().ok())
-                .is_some_and(|v| v.split(',').any(|part| part.trim() == "gzip"));
-            let compressed = gzip.filter(|_| accepts_gzip);
-            let encoded = compressed.is_some();
-            let mut response = (
-                [
-                    (header::CONTENT_TYPE, mime),
-                    (
-                        header::HeaderName::from_static("cross-origin-opener-policy"),
-                        "same-origin",
-                    ),
-                    (
-                        header::HeaderName::from_static("cross-origin-embedder-policy"),
-                        "require-corp",
-                    ),
-                    (header::CACHE_CONTROL, "no-cache"),
-                    (header::VARY, "Accept-Encoding"),
-                ],
-                compressed.unwrap_or(bytes),
-            )
-                .into_response();
-            if encoded {
-                response
-                    .headers_mut()
-                    .insert(header::CONTENT_ENCODING, "gzip".parse().unwrap());
-            }
-            response
-        }))
     }
 
     pub async fn run() -> std::io::Result<()> {

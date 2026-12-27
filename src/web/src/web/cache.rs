@@ -2,9 +2,11 @@
 //! Keep one checkpoint per origin. A new room replaces the previous entry.
 use crate::checkpoint::Incoming;
 use js_sys::{Array, Date, Uint8Array};
-use wasm_bindgen::{JsCast, JsValue};
+use wasm_bindgen::{JsCast, JsValue, closure::Closure};
 use wasm_bindgen_futures::JsFuture;
-use web_sys::{Blob, Cache, Response};
+use web_sys::{
+    Blob, Cache, ReadableStream, ReadableStreamDefaultController, Response, UnderlyingSource,
+};
 
 const CACHE: &str = "drawpile-checkpoint-v17";
 const ENTRY: &str = "/.drawpile/last-checkpoint";
@@ -64,8 +66,26 @@ pub async fn save(room: String, parts: Array) -> Result<(), JsValue> {
         .map(|part| Uint8Array::new(&part).length().to_string())
         .collect::<Vec<_>>()
         .join(",");
-    let blob = Blob::new_with_blob_sequence(&parts)?;
-    let response = Response::new_with_opt_blob(Some(&blob))?;
+    // Blob construction copies all WebSocket buffers synchronously, just as
+    // the joining tab starts painting. Queue immutable views instead. Cache
+    // Storage consumes them in order and can release each backing buffer.
+    let source = UnderlyingSource::new();
+    let start = Closure::once(
+        move |sink: ReadableStreamDefaultController| -> Result<(), JsValue> {
+            const CHUNK: u32 = 256 * 1024;
+            for part in parts.iter() {
+                let bytes = Uint8Array::new(&part);
+                for offset in (0..bytes.length()).step_by(CHUNK as usize) {
+                    sink.enqueue_with_chunk(&bytes.subarray(offset, offset + CHUNK))?;
+                }
+            }
+            sink.close()
+        },
+    );
+    source.set_start(start.as_ref().unchecked_ref());
+    // The constructor invokes start synchronously. No callback survives it.
+    let stream = ReadableStream::new_with_underlying_source(&source)?;
+    let response = Response::new_with_opt_readable_stream(Some(&stream))?;
     let headers = response.headers();
     headers.set("x-drawpile-parts", &lengths)?;
     headers.set("x-drawpile-room", &room)?;
