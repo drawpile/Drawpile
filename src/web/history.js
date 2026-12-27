@@ -55,23 +55,73 @@ async function transaction(mode, submit) {
   });
 }
 
-// Store small pages together to limit the number of IndexedDB records.
-// Only retain offsets in the page directory.
+// Each page is already encoded separately. Deflating a group also captures
+// repeated headers and offsets across pages. Keep incompressible data as-is.
+const groupLimit = 64 * 1024;
+function transform(chunks, codec) {
+  // Avoid creating a browser-side Blob for every 64 KiB record.
+  return new ReadableStream({
+    start(controller) {
+      for (const chunk of chunks) controller.enqueue(chunk);
+      controller.close();
+    }
+  }).pipeThrough(codec);
+}
+
+async function encode(pages, bytes) {
+  if (bytes < 4096 || bytes > groupLimit || !window.CompressionStream || !window.DecompressionStream) return pages;
+  const stream = transform(pages, new CompressionStream("deflate"));
+  const data = new Uint8Array(await new Response(stream).arrayBuffer());
+  return data.length + 4 * pages.length + 128 < bytes
+    ? {data, sizes: Uint32Array.from(pages, page => page.byteLength)} : pages;
+}
+
+async function decode(record, bytes) {
+  if (Array.isArray(record)) return record;
+  const {data, sizes} = record;
+  if (bytes > groupLimit || sizes.reduce((sum, n) => sum + n, 0) !== bytes) throw Error("Invalid page directory");
+  const reader = transform([data], new DecompressionStream("deflate")).getReader();
+  const out = new Uint8Array(bytes);
+  let pos = 0;
+  try {
+    for (;;) {
+      const {value, done} = await reader.read();
+      if (done) break;
+      out.set(value, pos);
+      pos += value.length;
+    }
+  } finally {
+    reader.cancel().catch(() => {});
+  }
+  if (pos !== bytes) throw Error("Truncated history");
+  pos = 0;
+  // Rust retains and accounts for each restored buffer independently.
+  return Array.from(sizes, size => {
+    const start = pos;
+    pos += size;
+    return out.slice(start, pos);
+  });
+}
+
 const directory = new Map();
 window.drawpileStorePages = async (ids, pages) => {
   if (failed) return false;
   try {
     const groups = [];
-    await transaction("readwrite", store => {
-      for (let i = 0; i < pages.length;) {
-        let end = i + 1, bytes = pages[i].byteLength;
-        while (end < pages.length && bytes + pages[end].byteLength <= 64 * 1024) {
-          bytes += pages[end++].byteLength;
-        }
-        store.put(pages.slice(i, end), ids[i]);
-        groups.push({key: ids[i], first: i, refs: end - i});
-        i = end;
+    const records = [];
+    // Prepare before opening the transaction. Awaiting a stream inside an
+    // idle transaction would let IndexedDB commit only part of the sweep.
+    for (let i = 0; i < pages.length;) {
+      let end = i + 1, bytes = pages[i].byteLength;
+      while (end < pages.length && bytes + pages[end].byteLength <= groupLimit) {
+        bytes += pages[end++].byteLength;
       }
+      records.push(await encode(pages.slice(i, end), bytes));
+      groups.push({key: ids[i], first: i, refs: end - i, bytes});
+      i = end;
+    }
+    await transaction("readwrite", store => {
+      groups.forEach((group, index) => store.put(records[index], group.key));
     });
     for (const group of groups) {
       for (let slot = 0; slot < group.refs; slot++) directory.set(ids[group.first + slot], {group, slot});
@@ -91,7 +141,9 @@ window.drawpileLoadPages = async ids => {
       if (!requests.has(group)) requests.set(group, store.get(group.key));
     }
   });
-  return parts.map(({group, slot}) => requests.get(group).result[slot]);
+  const decoded = new Map();
+  for (const [group, request] of requests) decoded.set(group, await decode(request.result, group.bytes));
+  return parts.map(({group, slot}) => decoded.get(group)[slot]);
 };
 let discarded = [];
 window.drawpileDropPage = id => {

@@ -251,6 +251,26 @@ async function observe(browser, url, name, traceStartup = false, context = null,
     const stats = window.stats = { offset: 0, ready: false, calls: [], gaps: [], longTasks: [], bytes: 0,
       replay: { frames: 0, packedFrames: 0, ms: 0, maxMs: 0 } };
     const decoder = new TextDecoder();
+    // Count submitted payload bytes, separately from Private Bytes and
+    // logical history. Include repeated writes, exclude IndexedDB metadata.
+    const put = IDBObjectStore.prototype.put;
+    stats.historyWrites = { logical: 0, stored: 0, records: 0, compressed: 0 };
+    IDBObjectStore.prototype.put = function(value, ...args) {
+      if (this.name === "pages" && this.transaction.db.name.startsWith("drawpile-scratch-")) {
+        const w = stats.historyWrites;
+        w.records++;
+        if (Array.isArray(value)) {
+          const bytes = value.reduce((sum, p) => sum + p.byteLength, 0);
+          w.logical += bytes;
+          w.stored += bytes;
+        } else {
+          w.compressed++;
+          w.logical += value.sizes.reduce((sum, n) => sum + n, 0);
+          w.stored += value.data.byteLength + value.sizes.byteLength;
+        }
+      }
+      return put.call(this, value, ...args);
+    };
     stats.edits = {};
     stats.sent = 0;
     new PerformanceObserver(list => {
@@ -675,7 +695,7 @@ async function run(browser, url, count) {
         historyBufferBytes: window.benchmarkHistoryBytes?.(),
         historyAllocatedBytes: window.benchmarkHistoryAllocated?.(),
         historyOffloadedBytes: window.benchmarkHistoryOffloaded?.(),
-        historyRestoredBlocks: window.benchmarkHistoryRestored?.(),
+        historyRestoredBlocks: window.benchmarkHistoryRestored?.(), historyWrites: s.historyWrites,
         painting: document.body.hasAttribute("data-painting") };
     });
     const { gaps, ...metrics } = snapshot;
@@ -935,7 +955,7 @@ async function run(browser, url, count) {
       lateJoinHistoryBufferBytes: late.historyBufferBytes, lateJoinWasmRequests: late.wasmRequests,
       historyAllocatedBytes: liveStats.historyAllocatedBytes, lateJoinHistoryAllocatedBytes: late.historyAllocatedBytes,
       historyOffloadedBytes: liveStats.historyOffloadedBytes,
-      historyRestoredBlocks: liveStats.historyRestoredBlocks, spilledProject,
+      historyRestoredBlocks: liveStats.historyRestoredBlocks, historyWrites: liveStats.historyWrites, spilledProject,
       lateJoinMaxGapMs: late.startupMaxGapMs, lateJoinSyncMaxGapMs: late.syncMaxGapMs,
       lateJoinStartup: late.startup,
       lateJoinMs: late.joinMs, lateJoinBytes: late.bytes,

@@ -57,6 +57,22 @@ try {
       });
       const after = await sample();
       const usage = await page.evaluate(async () => (await navigator.storage.estimate()).usageDetails);
+      await page.evaluate(async () => {
+        const ids = [8000, 8001, 8002, 8003];
+        const pages = ids.map((id, i) => new Uint8Array(16000 - i).fill(id & 255));
+        if (!await window.drawpileStorePages(ids, pages)) throw Error("Compressible write failed");
+        const order = [2, 0, 3, 2];
+        const copies = await window.drawpileLoadPages(order.map(i => ids[i]));
+        for (const [i, data] of copies.entries()) {
+          const source = pages[order[i]];
+          if (data.buffer.byteLength !== source.length || !source.every((v, j) => v === data[j])) {
+            throw Error("Compressed page readback mismatch");
+          }
+        }
+        window.drawpileDropPage(ids[0]);
+        const [remaining] = await window.drawpileLoadPages([ids[2]]);
+        if (remaining[0] !== pages[2][0]) throw Error("Adjacent compressed page lost");
+      });
       // Dropping the first slot must not delete the rest of a shared record.
       await page.evaluate(async () => {
         const [original] = await window.drawpileLoadPages([2]);
