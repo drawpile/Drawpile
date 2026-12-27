@@ -1,6 +1,10 @@
 [workspace]
 resolver = "3"
 members = ["src/web"]
+exclude = ["vendor/gpui_renderer_wgpu"]
+
+[patch.crates-io]
+gpui_renderer_wgpu = { path = "vendor/gpui_renderer_wgpu" }
 
 [profile.release]
 opt-level = 3

@@ -389,6 +389,10 @@ async function join(page, address, preference = graphics) {
         runtimeMs: performance.getEntriesByName("drawpile-runtime-ready")[0]?.startTime,
         contextMs: window.firstContextMs,
         deviceMs: performance.getEntriesByName("drawpile-device-ready")[0]?.startTime,
+        pipelinesMs: performance.getEntriesByName("drawpile-pipelines-ready")[0]?.startTime,
+        pipelineStarts: performance.getEntriesByType("mark")
+          .filter(e => e.name.startsWith("drawpile-pipeline-"))
+          .map(e => [e.name.slice("drawpile-pipeline-".length), e.startTime]),
         windowMs: performance.getEntriesByName("drawpile-window-ready")[0]?.startTime,
         firstBinaryMs: window.stats.firstBinaryMs,
         longestGap: window.stats.longestStartupGap,

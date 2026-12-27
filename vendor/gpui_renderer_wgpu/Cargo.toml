@@ -1,0 +1,222 @@
+# Modified for Drawpile Web. Web pipeline preparation and library sources only.
+#
+# When uploading crates to the registry Cargo will automatically
+# "normalize" Cargo.toml files for maximal compatibility
+# with all versions of Cargo and also rewrite `path` dependencies
+# to registry (e.g., crates.io) dependencies.
+#
+# If you are reading this file be aware that the original Cargo.toml
+# will likely look very different (and much more reasonable).
+# See Cargo.toml.orig for the original contents.
+
+[package]
+edition = "2024"
+name = "gpui_renderer_wgpu"
+version = "0.3.0"
+build = false
+publish = false
+autolib = false
+autobins = false
+autoexamples = false
+autotests = false
+autobenches = false
+description = "A wgpu renderer for GPUI"
+readme = false
+license = "Apache-2.0"
+repository = "https://github.com/zed-industries/gpui"
+resolver = "2"
+
+[features]
+bench-support = [
+    "gpui/bench-support",
+    "dep:image",
+]
+default = []
+font-kit = ["dep:font-kit"]
+test-support = [
+    "gpui/test-support",
+    "dep:image",
+]
+
+[lib]
+name = "gpui_renderer_wgpu"
+path = "src/gpui_renderer_wgpu.rs"
+doctest = false
+
+[dependencies.futures-util]
+version = "0.3"
+default-features = false
+
+[target.'cfg(target_family = "wasm")'.dependencies.wasm-bindgen]
+version = "0.2"
+
+[target.'cfg(target_family = "wasm")'.dependencies.wasm-bindgen-futures]
+version = "0.4"
+
+[dependencies.anyhow]
+version = "1.0.86"
+
+[dependencies.bytemuck]
+version = "1"
+
+[dependencies.cosmic-text]
+version = "0.19.0"
+
+[dependencies.etagere]
+version = "0.2"
+
+[dependencies.font-kit]
+version = "=0.3.0"
+optional = true
+default-features = false
+package = "zed-font-kit"
+
+[dependencies.gpui]
+version = "=0.3.0"
+default-features = false
+package = "gpui"
+
+[dependencies.gpui_util]
+version = "=0.3.0"
+package = "gpui_util"
+
+[dependencies.image]
+version = "0.25.1"
+features = [
+    "bmp",
+    "dds",
+    "exr",
+    "ff",
+    "gif",
+    "hdr",
+    "ico",
+    "jpeg",
+    "png",
+    "pnm",
+    "qoi",
+    "rayon",
+    "tga",
+    "tiff",
+    "webp",
+]
+optional = true
+default-features = false
+
+[dependencies.itertools]
+version = "0.14.0"
+
+[dependencies.log]
+version = "0.4"
+features = ["std"]
+default-features = false
+
+[dependencies.parking_lot]
+version = "0.12.1"
+
+[dependencies.profiling]
+version = "1"
+
+[dependencies.raw-window-handle]
+version = "0.6"
+
+[dependencies.smallvec]
+version = "1.6"
+features = [
+    "union",
+    "const_new",
+]
+
+[dependencies.swash]
+version = "0.2.6"
+
+[dependencies.ttf-parser]
+version = "0.25"
+
+[dependencies.unicode-bidi]
+version = "0.3.18"
+features = ["hardcoded-data"]
+default-features = false
+
+[dependencies.unicode-segmentation]
+version = "1.10"
+
+[dev-dependencies.criterion]
+version = "0.8.2"
+features = ["html_reports"]
+
+[dev-dependencies.image]
+version = "0.25.1"
+features = [
+    "bmp",
+    "dds",
+    "exr",
+    "ff",
+    "gif",
+    "hdr",
+    "ico",
+    "jpeg",
+    "png",
+    "pnm",
+    "qoi",
+    "rayon",
+    "tga",
+    "tiff",
+    "webp",
+]
+default-features = false
+
+[dev-dependencies.naga]
+version = "31.0.1"
+features = ["wgsl-in"]
+
+[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.wgpu]
+version = "31.0.1"
+features = [
+    "std",
+    "metal",
+    "gles",
+    "vulkan",
+    "wgsl",
+    "webgpu",
+]
+default-features = false
+
+[target.'cfg(not(any(target_os = "linux", target_os = "freebsd")))'.dependencies.wgpu]
+version = "31.0.1"
+default-features = true
+
+[target.'cfg(target_family = "wasm")'.dependencies.js-sys]
+version = "0.3"
+
+[target.'cfg(target_family = "wasm")'.dependencies.web-sys]
+version = "0.3"
+features = ["HtmlCanvasElement"]
+
+[target.'cfg(target_family = "wasm")'.dependencies.wgpu]
+version = "31.0.1"
+features = ["webgl"]
+default-features = false
+
+[lints.cargo]
+unused_dependencies = "allow"
+
+[lints.clippy]
+dbg_macro = "deny"
+declare_interior_mutable_const = "deny"
+disallowed_methods = "deny"
+large_enum_variant = "allow"
+let_underscore_future = "allow"
+nonminimal_bool = "allow"
+redundant_clone = "deny"
+single_range_in_vec_init = "allow"
+todo = "deny"
+too_many_arguments = "allow"
+type_complexity = "allow"
+
+[lints.clippy.style]
+level = "allow"
+priority = -1
+
+[lints.rust.unexpected_cfgs]
+level = "allow"
+priority = 0

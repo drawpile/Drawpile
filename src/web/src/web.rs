@@ -554,9 +554,9 @@ pub fn start(webgl2: bool) {
             ))])
             .expect("load IBM Plex Sans");
         cx.spawn(async move |app| {
-            // GPUI has created the device. Separate context setup, pipeline
-            // creation and room work so the browser can present between them.
-            let _ = wasm_bindgen_futures::JsFuture::from(paint_phase("device-ready")).await;
+            // Pipelines are now prepared on the device. Give the browser
+            // a paint opportunity before creating and drawing the window.
+            let _ = wasm_bindgen_futures::JsFuture::from(paint_phase("pipelines-ready")).await;
             let Ok(handle) = app
                 .open_window(WindowOptions::default(), |_, cx| {
                     cx.new(|_| Board::default())

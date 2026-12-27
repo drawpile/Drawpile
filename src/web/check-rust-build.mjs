@@ -40,7 +40,9 @@ function inspectSources(target, features, tree) {
     if (build) scripts++;
     const root = dirname(pkg.manifest_path);
     const local = root === dirname(fileURLToPath(new URL("Cargo.toml", import.meta.url)));
-    assert(local || pkg.source?.startsWith("registry+"), "Review new source " + pkg.id);
+    const renderer = key === "gpui_renderer_wgpu v0.3.0"
+      && root === join(cwd, "../../vendor/gpui_renderer_wgpu");
+    assert(local || renderer || pkg.source?.startsWith("registry+"), "Review new source " + pkg.id);
     const paths = local
       ? [...readdirSync(root), ...readdirSync(join(root, "src"), { recursive: true })]
       : readdirSync(root, { recursive: true });

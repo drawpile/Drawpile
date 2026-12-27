@@ -111,6 +111,13 @@ async function open(url, create = false, renderer = null) {
   if (renderer) await page.locator("#renderer").selectOption(renderer);
   await page.locator(create ? "#new-room" : "#startup button").first().click();
   await page.waitForSelector("body[data-ready]");
+  if (create) {
+    const steps = await page.evaluate(() => performance.getEntriesByType("mark")
+      .map(e => e.name).filter(name => name.startsWith("drawpile-pipeline")));
+    assert.equal(steps.at(-1), "drawpile-pipelines-ready");
+    assert.equal(steps.filter(name => name === "drawpile-pipeline-path_tiles").length, 1);
+    assert(!steps.includes("drawpile-pipeline-surfaces"));
+  }
   return state;
 }
 

@@ -51,6 +51,11 @@
       pending.push(resolve);
       tasks.port2.postMessage(null);
     });
+    window.drawpilePipeline = name => {
+      if (name === "shaders") performance.mark("drawpile-device-ready");
+      performance.mark("drawpile-pipeline-" + name);
+      return window.drawpileYield();
+    };
     // Resume in a task *after* a paint opportunity, not in an rAF microtask.
     // Hidden tabs may not receive rAF at all.
     window.drawpilePaintPhase = async phase => {
