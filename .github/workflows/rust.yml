@@ -24,7 +24,7 @@ jobs:
       - run: node src/web/check-rust-build.mjs --sources
       - run: npm ci
         working-directory: test/web-benchmark
-      - run: node --test frame-pauses.test.mjs join-probe.test.mjs
+      - run: node --test frame-pauses.test.mjs join-probe.test.mjs checkpoint-cache.test.mjs
         working-directory: test/web-benchmark
       - run: node assets.mjs
         working-directory: test/web-benchmark

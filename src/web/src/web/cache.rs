@@ -1,12 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Keep one checkpoint per origin. A new room replaces the previous entry.
-use crate::checkpoint::Incoming;
+use crate::checkpoint::{Incoming, MAX_BYTES};
 use js_sys::{Array, Date, Uint8Array};
 use wasm_bindgen::{JsCast, JsValue, closure::Closure};
 use wasm_bindgen_futures::JsFuture;
-use web_sys::{
-    Blob, Cache, ReadableStream, ReadableStreamDefaultController, Response, UnderlyingSource,
-};
+use web_sys::{Cache, ReadableStream, ReadableStreamDefaultController, Response, UnderlyingSource};
+
+#[wasm_bindgen::prelude::wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(catch, js_namespace = window, js_name = drawpileCheckpointResponse)]
+    fn checkpoint_response(stream: ReadableStream) -> Result<Response, JsValue>;
+    #[wasm_bindgen(js_namespace = window, js_name = drawpileReadCheckpoint)]
+    fn read_checkpoint(
+        response: Response,
+        lengths: &Array,
+        accept: &js_sys::Function,
+    ) -> js_sys::Promise;
+}
 
 const CACHE: &str = "drawpile-checkpoint-v18";
 const ENTRY: &str = "/.drawpile/last-checkpoint";
@@ -34,29 +44,37 @@ pub async fn load(room: &str) -> Option<Incoming> {
         return None;
     }
     let lengths = headers.get("x-drawpile-parts").ok()??;
-    let blob: Blob = JsFuture::from(response.blob().ok()?)
-        .await
-        .ok()?
-        .dyn_into()
-        .ok()?;
-    let mut start = 0.;
-    let mut incoming: Option<Incoming> = None;
+    let sizes = Array::new();
+    let mut remaining = MAX_BYTES;
     for length in lengths.split(',') {
-        let end = start + length.parse::<u32>().ok()? as f64;
-        if end > blob.size() {
+        let size = length.parse::<u32>().ok()?;
+        if size == 0 || sizes.length() as usize > crate::document::MAX_LAYERS {
             return None;
         }
-        let part = blob.slice_with_f64_and_f64(start, end).ok()?;
-        let data = JsFuture::from(part.array_buffer()).await.ok()?;
-        let bytes = Uint8Array::new(&data);
-        if let Some(incoming) = &mut incoming {
-            incoming.push_array(&bytes)?;
-        } else {
-            incoming = Some(Incoming::start_array(&bytes)?);
-        }
-        start = end;
+        remaining = remaining.checked_sub(size as usize)?;
+        sizes.push(&size.into());
     }
-    incoming.filter(|value| value.complete() && start == blob.size())
+    // Decode one packet at a time. The archive may keep the first packet,
+    // but it must not keep the decompressed pixels of every layer alive.
+    let incoming = std::rc::Rc::new(std::cell::RefCell::new(None::<Incoming>));
+    let state = incoming.clone();
+    let accept = Closure::<dyn FnMut(Uint8Array) -> bool>::new(move |bytes: Uint8Array| {
+        let mut current = state.borrow_mut();
+        if let Some(value) = current.as_mut() {
+            value.push_array(&bytes).is_some()
+        } else {
+            *current = Incoming::start_array(&bytes);
+            current.is_some()
+        }
+    });
+    JsFuture::from(read_checkpoint(
+        response,
+        &sizes,
+        accept.as_ref().unchecked_ref(),
+    ))
+    .await
+    .ok()?;
+    incoming.take().filter(Incoming::complete)
 }
 
 pub async fn save(room: String, parts: Array) -> Result<(), JsValue> {
@@ -85,7 +103,7 @@ pub async fn save(room: String, parts: Array) -> Result<(), JsValue> {
     source.set_start(start.as_ref().unchecked_ref());
     // The constructor invokes start synchronously. No callback survives it.
     let stream = ReadableStream::new_with_underlying_source(&source)?;
-    let response = Response::new_with_opt_readable_stream(Some(&stream))?;
+    let response = checkpoint_response(stream)?;
     let headers = response.headers();
     headers.set("x-drawpile-parts", &lengths)?;
     headers.set("x-drawpile-room", &room)?;

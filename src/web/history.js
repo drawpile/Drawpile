@@ -1,4 +1,47 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Cache Storage may be memory backed. Compress the checkpoint as it drains
+// and keep accepting uncompressed entries from older clients.
+const codecHeader = "x-drawpile-codec";
+window.drawpileCheckpointResponse = stream => {
+  if (!window.CompressionStream || !window.DecompressionStream) return new Response(stream);
+  return new Response(stream.pipeThrough(new CompressionStream("deflate")), {
+    headers: {[codecHeader]: "deflate"},
+  });
+};
+
+// Rust bounds the sum and count before we allocate. Only hand over complete
+// packets, never an oversized backing buffer shared with subsequent layers.
+window.drawpileReadCheckpoint = async (response, lengths, accept) => {
+  const codec = response.headers.get(codecHeader);
+  if (codec !== null && codec !== "deflate") throw Error("Unknown checkpoint encoding");
+  const stream = codec ? response.body.pipeThrough(new DecompressionStream(codec)) : response.body;
+  const reader = stream.getReader();
+  let index = 0, packet, offset = 0;
+  try {
+    for (;;) {
+      const {value, done} = await reader.read();
+      if (done) break;
+      for (let pos = 0; pos < value.length;) {
+        if (index === lengths.length) throw Error("Oversized checkpoint");
+        packet ??= new Uint8Array(lengths[index]);
+        const n = Math.min(value.length - pos, packet.length - offset);
+        packet.set(value.subarray(pos, pos + n), offset);
+        offset += n;
+        pos += n;
+        if (offset === packet.length) {
+          if (!accept(packet)) throw Error("Invalid checkpoint packet");
+          index++;
+          packet = undefined;
+          offset = 0;
+        }
+      }
+    }
+    if (index !== lengths.length) throw Error("Truncated checkpoint");
+  } finally {
+    reader.cancel().catch(() => {});
+  }
+};
+
 // Scratch space for a single connected replica. The server remains the
 // authoritative copy. Never share uncommitted edits or identities across tabs.
 const prefix = "drawpile-scratch-v1-";
