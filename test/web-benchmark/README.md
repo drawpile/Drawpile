@@ -145,6 +145,21 @@ node load.mjs 128
 
 `node plot-memory.mjs results/load-JqA1C2 results/load-T9OcNW results/comparison.svg` は同条件の完了した2回分の Chrome 全体、既存画面の推定プロセス、WASM 外の履歴をグラフにします。各試験は送信者数を1種類に固定し、Windows の Private Bytes を欠測なく計測してください。出力先は新しいファイル名を指定します。
 
+### IndexedDB と復元の確認
+
+`--resident` をグラフ生成コマンドの末尾に付けると、3段目は履歴の論理サイズから、既存画面が JS 配列として保持する容量（`historyAllocatedBytes`）に変わります。`historyOffloadedBytes` は退避して配列を手放した容量、`historyRestoredBlocks` は読み戻したブロックの累計です。いずれも IndexedDB 自体のディスク使用量や Chrome が内部で消費するメモリの指標とは異なります。
+
+128人・30分設定に `DRAWPILE_TEST_SPILL=1` を加えると、終盤の Undo で読み戻しがあったことと、退避した履歴を含む DPR の保存、ローカルでの再読み込み、PNG と再保存バイト列の一致を検証します。通常の30分計測が終わった後に保存試験を行います。
+
+ストレージ障害の確認には、新しい PowerShell で `test/web-benchmark` から次を実行します。テストが作成する専用の Chrome コンテキストで、一方は IndexedDB のオープンを拒否し、もう一方はテスト用の退避ページを消してから Undo と Redo を送信します。
+
+```powershell
+$env:DRAWPILE_SERVER = "target/browser/release/server.exe"
+$env:DRAWPILE_TEST_STORAGE = "1"
+$env:DRAWPILE_LOAD_PATTERN = "sketch"
+node load.mjs 1
+```
+
 25 ms 以上のフレーム間隔を含む約6秒の区間数、最大間隔があった区間の ACK p95 と長いタスク数も表示します。古いログは小数第2位に丸めた最大値で区間を判定します。新しいログの `frameCounts` は丸める前の rAF 間隔から25 / 50 / 100 ms以上をそれぞれ数えます。100 msの間隔は3項目すべてに含みます。実際に表示されなかったフレーム数とは異なります。完了時には最終サンプル以後の同期完了待ちも含めて集計し、未完了時は記録済み区間の合計だけを使います。`node --test frame-pauses.test.mjs join-probe.test.mjs` で境界値、欠測と旧ログの扱いを確認できます。
 
 WASM は区間末の線形メモリ容量で、増分は前の区間末との差です。最大未反映バッチ数は各観測時点で送信目標とブラウザの受信位置の差を取り、区間内の最大値を示します。サンプリング間の瞬間的な遅れは含みません。長いタスクは観測区間ごとの合計です。

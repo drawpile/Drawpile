@@ -17,15 +17,15 @@ function browserReport(group) {
     .sort((a, b) => b.cpuTime - a.cpuTime)[0]?.id;
   const format = n => n == null ? "—" : mb(n);
   console.log(`Chrome の ${label}。既存画面は初回の累積 CPU 時間が最大の renderer（PID ${id}）で推定。単位 MB。\n`);
-  console.log("| 経過秒 | プロセス数 | 全体 | 既存画面 | GPU プロセス | RSS 単純合計 | V8 ヒープ使用 | V8 外部 | 履歴確保 |");
-  console.log("|---:|---:|---:|---:|---:|---:|---:|---:|---:|");
+  console.log("| 経過秒 | プロセス数 | 全体 | 既存画面 | GPU プロセス | RSS 単純合計 | V8 ヒープ使用 | V8 外部 | 履歴メモリ | 退避中 |");
+  console.log("|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|");
   for (const [index, w] of group.entries()) {
     if (index && (index + 1) % 10 && index !== group.length - 1) continue;
     const c = w.chrome;
     const renderer = c?.processes.find(p => p.id === id);
     const gpu = c?.processes.find(p => p.type === "GPU");
     const columns = [c?.[key], renderer?.[key], gpu?.[key], c?.rssBytes, w.v8?.usedSize, w.v8?.backingStorageSize,
-      w.historyAllocatedBytes];
+      w.historyAllocatedBytes, w.historyOffloadedBytes];
     console.log(`| ${Math.round(w.elapsedMs/1000)} | ${c?.processes.length ?? "—"} | ${columns.map(format).join(" | ")} |`);
   }
   console.log();
@@ -96,7 +96,10 @@ for (const dir of dirs) {
       const growth = delta => `${mb(delta)} MB（${(delta / 1e6 / minutes).toFixed(2)} MB/分）`;
       let text = `直近${minutes.toFixed(2)}分の増減は WASM ${growth(end.wasmBytes - start.wasmBytes)}`;
       if (start.historyBufferBytes != null && end.historyBufferBytes != null) {
-        text += `、外部履歴 ${growth(end.historyBufferBytes - start.historyBufferBytes)}`;
+        text += `、履歴の論理サイズ ${growth(end.historyBufferBytes - start.historyBufferBytes)}`;
+      }
+      if (start.historyAllocatedBytes != null && end.historyAllocatedBytes != null) {
+        text += `、履歴メモリ ${growth(end.historyAllocatedBytes - start.historyAllocatedBytes)}`;
       }
       if (start.serverMemory && end.serverMemory) {
         text += `、サーバー常駐 ${growth(end.serverMemory.rssBytes - start.serverMemory.rssBytes)}`;

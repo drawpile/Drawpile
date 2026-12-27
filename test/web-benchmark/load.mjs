@@ -80,6 +80,7 @@ const metadata = {
   started: new Date().toISOString(), node: process.version, platform: process.platform,
   serverSha256: fingerprint(binary), wasmSha256: fingerprint("dist/drawpile_bg.wasm"),
   indexSha256: fingerprint("dist/index.html"), workerSha256: fingerprint("dist/export-worker.js"),
+  historySha256: fingerprint("dist/history.js"),
   sizes, pattern, cycles, interval, stressUndo, activePen, joinSeconds, joinProcess, graphics, joinGraphics, replaySource, projectSource,
 };
 writeFileSync(resolve(out, "run.json"), JSON.stringify(metadata, null, 2));
@@ -372,7 +373,7 @@ async function join(page, address, preference = graphics) {
   await chooseGraphics(page, preference);
   await page.locator("#startup button").click();
   await page.waitForFunction(() => window.stats.ready && document.body.hasAttribute("data-ready")
-    && !document.body.hasAttribute("data-catching-up"), null, { timeout: 90000 });
+    && !document.body.matches("[data-catching-up],[data-draining]"), null, { timeout: 90000 });
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await page.waitForFunction(() => !document.body.hasAttribute("data-painting"));
   const joinMs = performance.now() - start;
@@ -387,6 +388,8 @@ async function join(page, address, preference = graphics) {
       startup: {
         runtimeMs: performance.getEntriesByName("drawpile-runtime-ready")[0]?.startTime,
         contextMs: window.firstContextMs,
+        deviceMs: performance.getEntriesByName("drawpile-device-ready")[0]?.startTime,
+        windowMs: performance.getEntriesByName("drawpile-window-ready")[0]?.startTime,
         firstBinaryMs: window.stats.firstBinaryMs,
         longestGap: window.stats.longestStartupGap,
       },
@@ -561,6 +564,71 @@ async function replayRoom(browser, url, { room, minimum }) {
   }
 }
 
+// Exercise the two failure paths with real room traffic. This runs only on
+// disposable browser contexts and a server created by this benchmark.
+async function storageRecovery(browser, url) {
+  const room = randomUUID();
+  const author = await connect(url, room, new Map(), []);
+  await waitFor(() => author.ready, "storage author");
+  const blocked = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  await blocked.addInitScript(() => {
+    const open = IDBFactory.prototype.open;
+    IDBFactory.prototype.open = function (name, ...options) {
+      if (name.startsWith("drawpile-scratch-")) {
+        window.deniedStorage = true;
+        throw new DOMException("Test storage denial", "SecurityError");
+      }
+      return open.call(this, name, ...options);
+    };
+  });
+  const reference = await observe(browser, url, room, false, blocked);
+  const live = await observe(browser, url, room);
+  const sync = async () => {
+    await waitFor(() => author.offset === author.id, "storage sender");
+    await Promise.all([reference, live].map(({page}) => page.waitForFunction(offset =>
+      window.stats.offset === offset && !document.body.matches("[data-painting],[data-draining],[data-catching-up]"),
+      author.id, { timeout: 45000 })));
+    const [a, b] = await Promise.all([reference, live].map(exportPng));
+    assert(a.equals(b), "history recovery changed the drawing");
+    return a;
+  };
+  author.send(edit([{ AddLayer: 1000 }]));
+  for (let tick = 0; tick < 2000; tick++) {
+    author.send(stroke(0, tick));
+    if (tick % 32 === 31) await waitFor(() => author.offset === author.id, "storage strokes");
+  }
+  const original = await sync();
+  await reference.page.waitForFunction(() => window.deniedStorage);
+  assert.equal(await reference.page.evaluate(() => window.benchmarkHistoryOffloaded()), 0);
+  await live.page.waitForFunction(() => window.benchmarkHistoryOffloaded() > 0);
+  await live.page.evaluate(async () => {
+    const [scratch] = (await indexedDB.databases()).filter(d => d.name.startsWith("drawpile-scratch-"));
+    const db = await new Promise((resolve, reject) => {
+      const open = indexedDB.open(scratch.name);
+      open.onsuccess = () => resolve(open.result);
+      open.onerror = () => reject(open.error);
+    });
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction("pages", "readwrite");
+      tx.oncomplete = resolve;
+      tx.onabort = () => reject(tx.error);
+      tx.objectStore("pages").clear();
+    });
+    db.close();
+  });
+  const reconnect = live.page.waitForEvent("websocket");
+  author.send(edit(["Undo"]));
+  await reconnect;
+  assert(!(await sync()).equals(original), "Undo must affect pixels after cache loss");
+  author.send(edit(["Redo"]));
+  assert((await sync()).equals(original), "Redo must restore the original drawing");
+  assert.deepEqual([...reference.errors, ...live.errors], []);
+  author.ws.close();
+  await live.page.close();
+  await blocked.close();
+  console.log("Storage denial, missing IndexedDB pages, reconnect and remote Undo/Redo passed");
+}
+
 async function run(browser, url, count) {
   const name = randomUUID();
   const sent = new Map(), latency = [];
@@ -598,6 +666,8 @@ async function run(browser, url, count) {
       return { offset: s.offset, sent: s.sent, gaps, tasks, wasmBytes: window.benchmarkMemory.buffer.byteLength,
         historyBufferBytes: window.benchmarkHistoryBytes?.(),
         historyAllocatedBytes: window.benchmarkHistoryAllocated?.(),
+        historyOffloadedBytes: window.benchmarkHistoryOffloaded?.(),
+        historyRestoredBlocks: window.benchmarkHistoryRestored?.(),
         painting: document.body.hasAttribute("data-painting") };
     });
     const { gaps, ...metrics } = snapshot;
@@ -691,7 +761,7 @@ async function run(browser, url, count) {
   assert.equal(new Set(peers.map(p => p.hash.copy().digest("hex"))).size, 1, "different histories");
   const liveStats = await live.page.evaluate(async expected => {
     const start = performance.now();
-    while ((window.stats.offset < expected || document.body.hasAttribute("data-painting"))
+    while ((window.stats.offset < expected || document.body.matches("[data-painting],[data-draining]"))
       && performance.now() - start < 45000) {
       await new Promise(resolve => setTimeout(resolve, 10));
     }
@@ -699,6 +769,8 @@ async function run(browser, url, count) {
     window.stats.recording = false;
     return { ...window.stats, penCosts: window.penCosts, wasmBytes: window.benchmarkMemory.buffer.byteLength,
       historyBufferBytes: window.benchmarkHistoryBytes?.(),
+      historyOffloadedBytes: window.benchmarkHistoryOffloaded?.(),
+      historyRestoredBlocks: window.benchmarkHistoryRestored?.(),
       historyAllocatedBytes: window.benchmarkHistoryAllocated?.() };
   }, expected);
   assert.equal(liveStats.offset, expected);
@@ -713,7 +785,7 @@ async function run(browser, url, count) {
     assert(observer.report.readyMs < elapsed && observer.report.offset < expected,
       "Observer did not finish joining during drawing. Choose an earlier join time");
     await observer.page.waitForFunction(n => window.stats.offset === n
-      && !document.body.hasAttribute("data-painting"), expected, { timeout: 45000 });
+      && !document.body.matches("[data-painting],[data-draining]"), expected, { timeout: 45000 });
     observer.report.finalOffset = expected;
     observer.report.png = createHash("sha256").update(await exportPng(observer)).digest("hex");
     assert.deepEqual(observer.errors, []);
@@ -809,7 +881,7 @@ async function run(browser, url, count) {
         peers[count - 1].send(edit([action]));
         const offset = expected + 2 + index;
         await Promise.all([live, late].map(({page}) =>
-          page.waitForFunction(n => window.stats.offset === n, offset)));
+          page.waitForFunction(n => window.stats.offset === n && !document.body.hasAttribute("data-draining"), offset)));
         restoredEditMs[action] = await late.page.evaluate(name => window.stats.edits[name].at(-1), action);
         const [current, restored] = await Promise.all([live, late].map(exportPng));
         assert(current.equals(restored), "cached " + action + " differs from live canvas");
@@ -817,6 +889,17 @@ async function run(browser, url, count) {
         else assert(current.equals(updated), "redo must restore the stroke");
       }
     }
+  }
+  let spilledProject;
+  if (process.env.DRAWPILE_TEST_SPILL === "1") {
+    assert(liveStats.historyOffloadedBytes > 0, "no history evicted during drawing");
+    const before = await live.page.evaluate(() => window.benchmarkHistoryRestored());
+    const current = await exportPng(live);
+    spilledProject = await projectRoundTrip(browser, url, live.page,
+      createHash("sha256").update(current).digest("hex"), "indexed-db");
+    const restored = await live.page.evaluate(() => window.benchmarkHistoryRestored());
+    assert(restored > before, "export should reload evicted project pages");
+    assert(before > 0, "Undo should reload evicted layer pages");
   }
   await live.page.close();
   await profile?.close();
@@ -843,6 +926,8 @@ async function run(browser, url, count) {
       wasmBytes: liveStats.wasmBytes, historyBufferBytes: liveStats.historyBufferBytes, lateJoinWasmBytes: late.wasmBytes,
       lateJoinHistoryBufferBytes: late.historyBufferBytes, lateJoinWasmRequests: late.wasmRequests,
       historyAllocatedBytes: liveStats.historyAllocatedBytes, lateJoinHistoryAllocatedBytes: late.historyAllocatedBytes,
+      historyOffloadedBytes: liveStats.historyOffloadedBytes,
+      historyRestoredBlocks: liveStats.historyRestoredBlocks, spilledProject,
       lateJoinMaxGapMs: late.startupMaxGapMs, lateJoinSyncMaxGapMs: late.syncMaxGapMs,
       lateJoinStartup: late.startup,
       lateJoinMs: late.joinMs, lateJoinBytes: late.bytes,
@@ -866,7 +951,10 @@ try {
   const report = { browser: browser.version(), cpu: cpus()[0].model, cores: availableParallelism(),
     interval, ticks, stressUndo, activePen, joinSeconds, joinProcess, graphics, joinGraphics, runs: [] };
   console.log(out);
-  if (projectSource) {
+  if (process.env.DRAWPILE_TEST_STORAGE === "1") {
+    assert(!fixture && !projectSource && !joinSeconds);
+    await storageRecovery(browser, url);
+  } else if (projectSource) {
     const source = resolve("results", projectSource);
     const { runs } = JSON.parse(readFileSync(resolve(source, "replay.json"), "utf8"));
     assert(runs.length && runs.every(run => run.project && ["packed-log", "checkpoint"].includes(run.mode)));
