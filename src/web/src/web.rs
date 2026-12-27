@@ -38,6 +38,7 @@ struct Board {
     gradient: gradient::Settings,
     export: ExportOptions,
     pointer: Option<i32>,
+    raw_pen: bool,
     dirty: BTreeSet<TileId>,
     images: BTreeMap<TileId, (u16, Arc<RenderImage>)>,
     thumbnails: BTreeMap<u64, thumbnails::Thumbnail>,
@@ -245,11 +246,29 @@ impl Board {
         if self.export.open {
             return;
         }
+        let kind = event.type_();
+        if kind == "pointerrawupdate" {
+            if self.pointer != Some(event.pointer_id())
+                || event.pointer_type() != "pen"
+                || event.buttons() == 0
+                || self.view.drag.is_some()
+            {
+                return;
+            }
+            // Chrome can delay pointermove until the next frame. Once raw
+            // samples arrive they already cover its coalesced ink positions.
+            self.raw_pen = true;
+        } else if kind == "pointermove"
+            && self.raw_pen
+            && self.pointer == Some(event.pointer_id())
+            && event.buttons() != 0
+        {
+            return;
+        }
         if self.pick_color(&event, window, cx) {
             return;
         }
         let bounds = self.view.bounds(window);
-        let kind = event.type_();
         if kind == "pointerdown"
             && self.pointer.is_none()
             && matches!(event.button(), 0 | 1 | 5)
@@ -278,6 +297,16 @@ impl Board {
                 .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
             {
                 let _ = canvas.set_pointer_capture(event.pointer_id());
+                // Limit high frequency events to the lifetime of a pen stroke.
+                if event.pointer_type() == "pen"
+                    && let Some(input) = &self.input
+                {
+                    let _ = canvas.add_event_listener_with_callback_and_bool(
+                        "pointerrawupdate",
+                        input.as_ref().unchecked_ref(),
+                        true,
+                    );
+                }
             }
         }
         if self.pointer != Some(event.pointer_id()) {
@@ -293,6 +322,16 @@ impl Board {
             || event.buttons() == 0
         {
             self.pointer = None;
+            self.raw_pen = false;
+            if event.pointer_type() == "pen"
+                && let (Some(canvas), Some(input)) = (event.current_target(), &self.input)
+            {
+                let _ = canvas.remove_event_listener_with_callback_and_bool(
+                    "pointerrawupdate",
+                    input.as_ref().unchecked_ref(),
+                    true,
+                );
+            }
             self.pen.end(kind == "pointerup", |layer, brush, point| {
                 self.session
                     .enqueue(Command::LayerPoint(layer, brush, point), &mut self.dirty);
@@ -303,7 +342,7 @@ impl Board {
             return;
         }
         let changed = {
-            let samples = (kind == "pointermove"
+            let samples = (matches!(kind.as_str(), "pointermove" | "pointerrawupdate")
                 && event.pointer_type() == "pen"
                 && js_sys::Reflect::has(&event, &"getCoalescedEvents".into()).unwrap_or(false))
             .then(|| event.get_coalesced_events());

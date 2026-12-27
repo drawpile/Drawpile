@@ -32,8 +32,8 @@ assert(Number.isInteger(interval) && interval >= 100 && interval <= 1000
 const windowTicks = 6000 / interval;
 const joinSeconds = Number(process.env.DRAWPILE_LOAD_JOIN_SECONDS ?? 0);
 const joinProcess = process.env.DRAWPILE_LOAD_JOIN_PROCESS ?? "shared";
-assert(["shared", "separate", "tab"].includes(joinProcess)
-  && (joinSeconds || joinProcess === "shared"), "Choose shared, separate or tab for a live join");
+assert(["shared", "separate", "tab", "prepared"].includes(joinProcess)
+  && (joinSeconds || joinProcess === "shared"), "Choose shared, separate, tab or prepared for a live join");
 const graphics = process.env.DRAWPILE_LOAD_GRAPHICS ?? "default";
 const joinGraphics = process.env.DRAWPILE_LOAD_JOIN_GRAPHICS ?? graphics;
 for (const mode of [graphics, joinGraphics]) {
@@ -241,8 +241,8 @@ async function heapUsage(session) {
   return { usedSize, totalSize, backingStorageSize };
 }
 
-async function observe(browser, url, name, traceStartup = false, context = null) {
-  const page = context ? await context.newPage() : await browser.newPage({ viewport: { width: 1280, height: 800 } });
+async function observe(browser, url, name, traceStartup = false, context = null, prepared = null) {
+  const page = prepared ?? (context ? await context.newPage() : await browser.newPage({ viewport: { width: 1280, height: 800 } }));
   const preference = traceStartup ? joinGraphics : graphics;
   await prepareGraphics(page, preference);
   const errors = [];
@@ -409,7 +409,7 @@ async function join(page, address, preference = graphics) {
 
 // The sending loop must continue on its own schedule while the additional
 // browser starts, catches up, and renders its first complete canvas.
-async function joinWhileDrawing(browser, url, name, live, latency, start) {
+async function joinWhileDrawing(browser, url, name, live, latency, start, prepared) {
   const beganMs = performance.now() - start;
   await live.page.evaluate(startJoinProbe);
   const from = await live.page.evaluate(() => {
@@ -421,7 +421,7 @@ async function joinWhileDrawing(browser, url, name, live, latency, start) {
   const ackStart = latency.length;
   const memoryBefore = memory.read();
   const context = joinProcess === "tab" ? live.page.context() : null;
-  const { page, errors, navigationEpochMs, clickedMs, ...metrics } = await observe(browser, url, name, true, context);
+  const { page, errors, navigationEpochMs, clickedMs, ...metrics } = await observe(browser, url, name, true, context, prepared);
   assert(Number.isFinite(clickedMs), "missing startup click time");
   const readyMs = performance.now() - start;
   const memoryAfter = memory.read();
@@ -654,6 +654,10 @@ async function run(browser, url, count) {
   const profile = joinProcess === "tab"
     ? await browser.newContext({ viewport: { width: 1280, height: 800 } }) : null;
   const live = await observe(browser, url, name, false, profile);
+  // Include the cost of the empty window in memory samples. Only its
+  // creation is outside the timed run. No visit to Drawpile until joinTick.
+  const prepared = joinProcess === "prepared"
+    ? await browser.newPage({ viewport: { width: 1280, height: 800 } }) : null;
   const memorySession = await live.page.context().newCDPSession(live.page);
   const chromeStart = await chromeMemory.sample();
   const before = resources();
@@ -730,7 +734,7 @@ async function run(browser, url, count) {
     await sleep(Math.max(0, due - performance.now()));
     schedule.push(performance.now() - due);
     if (joinSeconds && tick === joinTick) {
-      joining = joinWhileDrawing(joinBrowser ?? browser, url, name, live, latency, start)
+      joining = joinWhileDrawing(joinBrowser ?? browser, url, name, live, latency, start, prepared)
         .catch(error => { sampleError = error; });
     }
     for (let i = 0; i < count; i++) {
