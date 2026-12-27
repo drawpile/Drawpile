@@ -312,14 +312,34 @@ async function exerciseRooms(url, room, first, second) {
   await assertRejected(room, [{ AddLayer: 99 }], 1n);
   const sockets = second.sockets.length;
   const sent = second.sent.length;
+  const received = second.received.length;
   await second.page.reload();
+  // Issue the first pen contact as soon as Rust applies the live edge,
+  // before GPUI can render another frame and repair the active layer.
+  await second.page.evaluate(() => {
+    const observer = new MutationObserver(records => {
+      if (!records.some(record => record.oldValue !== null)
+        || document.body.hasAttribute("data-catching-up")) return;
+      observer.disconnect();
+      const canvas = document.querySelector("canvas");
+      for (const type of ["pointerdown", "pointerup"]) {
+        canvas.dispatchEvent(new PointerEvent(type, {
+          pointerId: 85, pointerType: "pen", isPrimary: true, bubbles: true,
+          button: 0, buttons: type === "pointerdown" ? 1 : 0, pressure: .6,
+          clientX: 240, clientY: 345,
+        }));
+      }
+    });
+    observer.observe(document.body, {attributeOldValue: true, attributeFilter: ["data-catching-up"]});
+  });
   await second.page.locator("#startup button").first().click();
-  await waitFor(() => second.sockets.length > sockets && ready(second), "same-tab rejoin");
-  await line(second.page, 345);
-  await waitFor(() => second.sent.length > sent, "edit after reload");
+  await waitFor(() => second.sockets.length > sockets && second.received.slice(received).some(msg => msg.ready)
+    && second.sent.slice(sent).some(b => b.commands.includes("End")), "first edit after same-tab rejoin");
   const resumed = second.sent.slice(sent).flatMap(batch => batch.commands).find(cmd => cmd.LayerPoint);
-  assert.equal(resumed.LayerPoint[0], secondInk.LayerPoint[0]);
   assert.equal(second.sent[sent].client, second.sent[0].client);
+  assert.equal(resumed.LayerPoint[0], secondInk.LayerPoint[0]);
+  assert(!second.sent.slice(sent).some(b => b.commands.some(cmd => cmd.AddLayer !== undefined)));
+  await line(second.page, 345);
   await sameCanvas(first, second, "same-tab edits");
   const layerRows = () => first.page.screenshot({ clip: { x: 1058, y: 228, width: 215, height: 119 } });
   const allRows = await layerRows();

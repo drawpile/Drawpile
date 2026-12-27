@@ -122,8 +122,35 @@ impl Board {
                 .unwrap_or_else(|| self.session.drawing.layers.len() > 32 && self.owns(self.active))
     }
 
+    pub(super) fn select_owned_layer(&mut self) -> bool {
+        if self.owns(self.active) {
+            return true;
+        }
+        let Some(layer) = self
+            .session
+            .drawing
+            .layers
+            .iter()
+            .rev()
+            .find(|layer| self.owns_layer(layer))
+        else {
+            return false;
+        };
+        self.active = layer.id;
+        true
+    }
+
     pub fn ensure_edit_layer(&mut self, cx: &mut Context<Self>) -> bool {
-        if !self.owns(self.active) {
+        // Input can arrive before the next render. Only allocate a layer
+        // once the initial sync has established that none belongs to us.
+        if self
+            .connection
+            .as_ref()
+            .is_some_and(|conn| !conn.initial_sync_complete)
+        {
+            return false;
+        }
+        if !self.select_owned_layer() {
             if self.session.client() == 0 || self.session.drawing.layers.len() >= MAX_LAYERS {
                 return false;
             }

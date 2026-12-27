@@ -5,34 +5,36 @@ import { dirname, join } from "node:path";
 
 // Send a whole pen contact, including any coalesced samples, in one task.
 // Capture the values from the observer's independent WebSocket decoder.
-async function stroke(sender, observer, waitFor, points, {cancel = false, group = false} = {}) {
+async function stroke(sender, observer, waitFor, points, {cancel = false, group = false, raw = false} = {}) {
   const cursor = observer.received.length;
   const tx = sender.tx;
   const frames = sender.sent.length;
-  const dispatchMs = await sender.page.evaluate(({ points, cancel, group }) => {
+  const dispatchMs = await sender.page.evaluate(({ points, cancel, group, raw }) => {
     const canvas = document.querySelector("canvas");
     function contact(type, [clientX, clientY, pressure]) {
       const up = type === "pointerup" || type === "pointercancel";
       return new PointerEvent(type, {
         bubbles: true, cancelable: true, pointerId: 81, pointerType: "pen",
-        isPrimary: true, button: type === "pointermove" ? -1 : 0,
+        isPrimary: true, button: up || type === "pointerdown" ? 0 : -1,
         buttons: up ? 0 : 1, pressure: up ? 0 : pressure, clientX, clientY,
       });
     }
     const start = performance.now();
     canvas.dispatchEvent(contact("pointerdown", points[0]));
     if (group) {
-      const samples = points.slice(1).map(p => contact("pointermove", p));
-      const event = contact("pointermove", points.at(-1));
-      Object.defineProperty(event, "getCoalescedEvents", {value: () => samples});
-      canvas.dispatchEvent(event);
+      for (const kind of raw ? ["pointerrawupdate", "pointermove"] : ["pointermove"]) {
+        const samples = points.slice(1).map(p => contact(kind, p));
+        const event = contact(kind, points.at(-1));
+        Object.defineProperty(event, "getCoalescedEvents", {value: () => samples});
+        canvas.dispatchEvent(event);
+      }
     } else {
       for (let i = 1; i < points.length; ++i)
         canvas.dispatchEvent(contact("pointermove", points[i]));
     }
     canvas.dispatchEvent(contact(cancel ? "pointercancel" : "pointerup", points.at(-1)));
     return performance.now() - start;
-  }, { points, cancel, group });
+  }, { points, cancel, group, raw });
   const commands = () => observer.received.slice(cursor).flatMap(frame =>
     frame.batches.flatMap(batch => batch.commands));
   await waitFor(() => commands().at(-1) === "End", "pen release");
@@ -85,6 +87,8 @@ export async function exercisePen(sender, observer, waitFor, sameCanvas, databas
   assert.equal(original[1].x, original[2].x);
   assert.equal(original[2].pressure, .75);
   const bundled = [path[0], path[1], path[1], path[2], path[3]];
+  const raw = await stroke(sender, observer, waitFor, bundled, {group: true, raw: true});
+  assert.deepEqual(raw.samples, original, "the frame-aligned copy must not replay raw ink");
   const grouped = await stroke(sender, observer, waitFor, bundled, {group: true});
   assert.deepEqual(grouped.samples, original, "coalesced samples preserve order and pressure");
   await sameCanvas(sender, observer, "coalesced pen input");

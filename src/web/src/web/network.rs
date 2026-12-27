@@ -132,6 +132,7 @@ pub struct Connection {
     packed: bool,
     key: String,
     pub base_owner: u64,
+    pub(super) initial_sync_complete: bool,
 }
 
 struct Socket {
@@ -200,6 +201,7 @@ impl Board {
             packed: params.get("packed").as_deref() != Some("false"),
             key: room_key(&room),
             base_owner: 0,
+            initial_sync_complete: false,
         });
         if room.is_empty()
             || room.len() > 64
@@ -360,9 +362,11 @@ impl Board {
                     return;
                 };
                 if connected {
-                    let _ = body.remove_attribute("data-catching-up");
                     connection.status = "Connected";
                     connection.retry = 0;
+                    connection.initial_sync_complete = true;
+                    board.select_owned_layer();
+                    let _ = body.remove_attribute("data-catching-up");
                     board.flush(cx);
                 }
                 // Catch-up frames build the document incrementally. Paint once at

@@ -472,18 +472,7 @@ impl Board {
 
 impl Render for Board {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if !self.owns(self.active) {
-            if let Some(layer) = self
-                .session
-                .drawing
-                .layers
-                .iter()
-                .rev()
-                .find(|layer| self.owns_layer(layer))
-            {
-                self.active = layer.id;
-            }
-        }
+        self.select_owned_layer();
         if self
             .blend_menu
             .is_some_and(|id| id != self.active || !self.owns(id))
