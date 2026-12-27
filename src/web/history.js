@@ -55,12 +55,27 @@ async function transaction(mode, submit) {
   });
 }
 
+// Store small pages together to limit the number of IndexedDB records.
+// Only retain offsets in the page directory.
+const directory = new Map();
 window.drawpileStorePages = async (ids, pages) => {
   if (failed) return false;
   try {
+    const groups = [];
     await transaction("readwrite", store => {
-      ids.forEach((key, i) => store.put(pages[i], key));
+      for (let i = 0; i < pages.length;) {
+        let end = i + 1, bytes = pages[i].byteLength;
+        while (end < pages.length && bytes + pages[end].byteLength <= 64 * 1024) {
+          bytes += pages[end++].byteLength;
+        }
+        store.put(pages.slice(i, end), ids[i]);
+        groups.push({key: ids[i], first: i, refs: end - i});
+        i = end;
+      }
     });
+    for (const group of groups) {
+      for (let slot = 0; slot < group.refs; slot++) directory.set(ids[group.first + slot], {group, slot});
+    }
     return true;
   } catch (error) {
     failed = true;
@@ -69,12 +84,20 @@ window.drawpileStorePages = async (ids, pages) => {
   }
 };
 window.drawpileLoadPages = async ids => {
-  const requests = await transaction("readonly", store => ids.map(id => store.get(id)));
-  return requests.map(op => op.result);
+  const parts = ids.map(id => directory.get(id));
+  const requests = new Map();
+  await transaction("readonly", store => {
+    for (const {group} of parts) {
+      if (!requests.has(group)) requests.set(group, store.get(group.key));
+    }
+  });
+  return parts.map(({group, slot}) => requests.get(group).result[slot]);
 };
 let discarded = [];
 window.drawpileDropPage = id => {
-  if (discarded.push(id) === 1) setTimeout(() => {
+  const entry = directory.get(id);
+  if (!directory.delete(id) || --entry.group.refs) return;
+  if (discarded.push(entry.group.key) === 1) setTimeout(() => {
     const ids = discarded;
     discarded = [];
     transaction("readwrite", store => ids.forEach(key => store.delete(key))).catch(() => {});
