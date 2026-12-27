@@ -49,7 +49,8 @@ assert(Number.isSafeInteger(joinSeconds) && joinSeconds >= 0
 // The browser pen stays on the frame clock as simulated writers slow down.
 const penBudget = activePen ? 1 + Math.ceil(ticks * interval * 80 / 1000) : 0;
 assert(sizes.every(n => n * (ticks + 1) + 13 * cycles + 3 + penBudget <= 1048576), "Workload exceeds the room history limit");
-const dir = fileURLToPath(new URL("../../src/web/", import.meta.url));
+const dir = process.env.DRAWPILE_WEB_ROOT ? resolve(process.env.DRAWPILE_WEB_ROOT)
+  : fileURLToPath(new URL("../../src/web/", import.meta.url));
 mkdirSync("results", { recursive: true });
 const out = resolve(mkdtempSync("results/load-"));
 const replaySource = process.env.DRAWPILE_REPLAY_SOURCE;
@@ -657,6 +658,58 @@ async function storageRecovery(browser, url) {
   console.log("Storage denial, missing IndexedDB pages, reconnect and remote Undo/Redo passed");
 }
 
+// Sweep the 2048px canvas at 1:1 after the timed run. Return to center
+// after visiting all quadrants, including blocks evicted from the atlas.
+async function panProfile(page, clip) {
+  const samples = [];
+  async function settle() {
+    samples.push(await page.evaluate(async () => {
+      const frame = () => new Promise(requestAnimationFrame);
+      await frame();
+      await frame();
+      while (document.body.hasAttribute("data-painting")) await frame();
+      const gl = window.glProfile();
+      return {textureBytes: gl.live, wasmBytes: window.benchmarkMemory.buffer.byteLength};
+    }));
+  }
+  await page.keyboard.press("1");
+  await settle();
+  const center = PNG.sync.read(await page.screenshot({clip})).data;
+  await page.keyboard.down("Space");
+  for (const [dx, dy] of [[1,1],[-1,0],[-1,0],[0,-1],[0,-1],[1,0],[1,0],[-1,1]]) {
+    await page.mouse.move(440 - dx * 300, 422 - dy * 300);
+    await page.mouse.down();
+    await page.mouse.move(440 + dx * 300, 422 + dy * 300);
+    await page.mouse.up();
+    await settle();
+  }
+  await page.keyboard.up("Space");
+  await settle();
+  const final = PNG.sync.read(await page.screenshot({clip})).data;
+  assert(final.every((value, i) => Math.abs(value - center[i]) <= 8), "pan back must restore every block");
+  await page.keyboard.press("Control+0");
+  await settle();
+  return samples;
+}
+
+async function checkLayerScroll(page) {
+  const clip = {x: 1065, y: 150, width: 198, height: 520};
+  await page.mouse.move(1140, 390);
+  const rows = async () => {
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    return page.screenshot({clip});
+  };
+  const start = await rows();
+  await page.mouse.wheel(0, 3000);
+  const scrolled = await rows();
+  assert(!scrolled.equals(start), "expected the spectator layer list to scroll");
+  await page.mouse.wheel(0, -10000);
+  const back = await rows();
+  assert(back.equals(start), "scrolling back must restore the first layer rows");
+  writeFileSync(resolve(out, "layers-top.png"), back);
+  writeFileSync(resolve(out, "layers-scrolled.png"), scrolled);
+}
+
 async function run(browser, url, count) {
   const name = randomUUID();
   const sent = new Map(), latency = [];
@@ -695,7 +748,7 @@ async function run(browser, url, count) {
       s.lastGap = s.gaps.length;
       const tasks = s.longTasks.length - (s.lastTask ?? 0);
       s.lastTask = s.longTasks.length;
-      return { offset: s.offset, sent: s.sent, gaps, tasks, gl: window.glProfile, wasmBytes: window.benchmarkMemory.buffer.byteLength,
+      return { offset: s.offset, sent: s.sent, gaps, tasks, gl: window.glProfile?.(), wasmBytes: window.benchmarkMemory.buffer.byteLength,
         historyBufferBytes: window.benchmarkHistoryBytes?.(),
         historyAllocatedBytes: window.benchmarkHistoryAllocated?.(),
         historyOffloadedBytes: window.benchmarkHistoryOffloaded?.(),
@@ -888,6 +941,8 @@ async function run(browser, url, count) {
   await live.page.waitForFunction(() => !document.body.hasAttribute("data-painting"));
   const fitted = PNG.sync.read(await live.page.screenshot({ clip })).data;
   assert(fitted.every((value, i) => Math.abs(value - first[i]) <= 8), "fit after zoom should restore the canvas");
+  const pan = glProfile && live.renderer === "webgl2" ? await panProfile(live.page, clip) : undefined;
+  if (glProfile && count > 32) await checkLayerScroll(late.page);
   let warm, restoredEditMs;
   if (late.checkpoint) {
     await late.page.waitForFunction(async () => {
@@ -963,7 +1018,7 @@ async function run(browser, url, count) {
       lateJoinMaxGapMs: late.startupMaxGapMs, lateJoinSyncMaxGapMs: late.syncMaxGapMs,
       lateJoinStartup: late.startup,
       lateJoinMs: late.joinMs, lateJoinBytes: late.bytes,
-      checkpoint: late.checkpoint, replay: late.replay, warm, restoredEditMs, zoom16Ms: zoom },
+      checkpoint: late.checkpoint, replay: late.replay, warm, restoredEditMs, zoom16Ms: zoom, pan },
   };
   console.log(JSON.stringify({ ...result, windows: windows.length }));
   return result;

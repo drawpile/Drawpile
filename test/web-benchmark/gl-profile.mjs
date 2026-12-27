@@ -7,16 +7,46 @@ export function profileWebGL() {
   const totals = { allocations: {}, uploads: {}, calls: {}, allocated: 0,
     live: 0, peak: 0, uploaded: 0, draws: 0, instances: 0, blitPixels: 0 };
   const textures = new WeakMap(), states = new WeakMap();
+  const times = [];
+  function begin(gl, s) {
+    const ext = s.timer;
+    if (!ext || s.frame) return;
+    s.frame = true;
+    // A prime interval avoids locking to the 100/300 ms writer clock.
+    // Only read available results and discard disjoint samples.
+    if (++s.frames % 31) return;
+    if (s.pending) {
+      if (!gl.getQueryParameter(s.pending, gl.QUERY_RESULT_AVAILABLE)) return;
+      if (!gl.getParameter(ext.GPU_DISJOINT_EXT)) {
+        times.push(gl.getQueryParameter(s.pending, gl.QUERY_RESULT) / 1e6);
+      }
+      gl.deleteQuery(s.pending);
+      s.pending = null;
+    }
+    s.active = gl.createQuery();
+    if (s.active) gl.beginQuery(ext.TIME_ELAPSED_EXT, s.active);
+  }
   const count = (obj, name) => obj[name] = (obj[name] ?? 0) + 1;
   function wrap(name, record) {
     const fn = proto[name];
     proto[name] = function(...args) {
-      const value = fn.apply(this, args);
       count(totals.calls, name);
       let state = states.get(this);
       if (!state) {
         totals.context = this.getContextAttributes();
-        states.set(this, state = { unit: this.TEXTURE0, bound: new Map() });
+        const timer = this.getExtension("EXT_disjoint_timer_query_webgl2");
+        totals.timer = !!timer;
+        states.set(this, state = { unit: this.TEXTURE0, bound: new Map(), timer, frames: 0 });
+      }
+      if (name === "drawArraysInstanced") begin(this, state);
+      const value = fn.apply(this, args);
+      if (name === "blitFramebuffer") {
+        state.frame = false;
+        if (state.active) {
+          this.endQuery(state.timer.TIME_ELAPSED_EXT);
+          state.pending = state.active;
+          state.active = null;
+        }
       }
       record?.(state, ...args);
       return value;
@@ -39,9 +69,12 @@ export function profileWebGL() {
       totals.peak = Math.max(totals.peak, totals.live);
     }
   });
-  wrap("deleteTexture", (_, texture) => {
+  wrap("deleteTexture", (s, texture) => {
     totals.live -= textures.get(texture)?.bytes ?? 0;
     textures.delete(texture);
+    for (const [unit, bound] of s.bound) {
+      if (bound === texture) s.bound.delete(unit);
+    }
   });
   wrap("texSubImage2D", (s, target, level, x, y, w, h) => {
     const t = textures.get(s.bound.get(s.unit));
@@ -57,5 +90,5 @@ export function profileWebGL() {
   });
   for (const op of ["drawArrays","drawElements","drawElementsInstanced","texImage2D",
     "useProgram","bufferSubData","clear","flush","finish","readPixels"]) wrap(op);
-  window.glProfile = totals;
+  window.glProfile = () => ({...totals, drawToBlitMs: times.splice(0)});
 }
