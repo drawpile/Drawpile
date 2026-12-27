@@ -610,6 +610,10 @@ mod server {
                 asset(&dist, "drawpile.js", "text/javascript")?,
             )
             .route(
+                "/history.js",
+                asset(&dist, "history.js", "text/javascript")?,
+            )
+            .route(
                 "/export-worker.js",
                 asset(&dist, "export-worker.js", "text/javascript")?,
             )

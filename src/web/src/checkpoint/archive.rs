@@ -246,6 +246,7 @@ pub(crate) fn replay(bytes: &[u8], count: usize) -> Option<Vec<crate::session::B
     (reader.index == reader.width && reader.headers.is_empty()).then_some(batches)
 }
 
+#[derive(Clone)]
 pub(crate) struct Archive {
     count: usize,
     compressed: crate::sealed::SealedBytes,

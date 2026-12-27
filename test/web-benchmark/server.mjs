@@ -18,6 +18,7 @@ export async function serve(root) {
   if (!html.includes('data-client="rust"')) throw new Error("Expected the Rust Web build");
   const client = "rust";
   const assets = ["drawpile.js", "drawpile_bg.wasm", "export-worker.js"];
+  if (html.includes('"./history.js"')) assets.push("history.js");
   for (const name of ["index.html", ...assets]) {
     let body;
     try {

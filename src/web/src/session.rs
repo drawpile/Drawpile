@@ -106,13 +106,14 @@ pub struct Sync {
 
 // Undo uses the layer's mark log. This second, globally ordered copy is
 // needed only for .dpr export, so never grow a canvas-sized Vec of Commands.
-#[derive(Default)]
+#[derive(Default, Clone)]
 struct ProjectLog {
     pages: Vec<ProjectPage>,
     tail: Vec<(u64, Command)>,
     writers: strokes::Writers,
 }
 
+#[derive(Clone)]
 enum ProjectPage {
     Predicted(crate::sealed::SealedBytes),
     Strokes(crate::sealed::SealedBytes),
@@ -181,6 +182,87 @@ pub struct Replica {
 }
 
 impl Replica {
+    // Hold the exact click-time command stream while storage is pending.
+    // Sealed buffers are shared. No canvas or Undo tile maps are cloned.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn export_snapshot(&self) -> Self {
+        Self {
+            pending: self.pending.clone(),
+            archive: self.archive.clone(),
+            local_png: self.local_png.clone(),
+            history: self.history.clone(),
+            ..Self::default()
+        }
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn release_export(&self) {
+        for page in &self.history.pages {
+            page.encoded().1.release_stored();
+        }
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn project_pages(&self, spill: bool) -> crate::sealed::Pages {
+        let mut pages = crate::sealed::Pages::default();
+        let log = &self.history.pages;
+        let end = if spill {
+            log.len().saturating_sub(128)
+        } else {
+            log.len()
+        };
+        for page in &log[..end] {
+            pages.add(page.encoded().1, spill);
+            if spill && pages.full() {
+                break;
+            }
+        }
+        pages
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn cold_pages(&self, base_owner: u64) -> crate::sealed::Pages {
+        crate::sealed::Pages::next_sweep();
+        let mut pages = self.project_pages(true);
+        for layer in &self.drawing.layers {
+            if pages.full() {
+                break;
+            }
+            // Local actions and their speculative rebase are synchronous.
+            // Only evict remote layers, whose ordered input can be paused.
+            if !layer.owned_by(self.client, base_owner) {
+                layer.history_pages(&mut pages, true);
+            }
+        }
+        pages
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn replay_pages(&self, sync: &Sync, base_owner: u64) -> crate::sealed::Pages {
+        let mut pages = crate::sealed::Pages::default();
+        if self.epoch != sync.epoch || crate::sealed::history_offloaded_bytes() == 0 {
+            return pages;
+        }
+        let document = self.confirmed.as_ref().unwrap_or(&self.drawing);
+        for batch in &sync.batches {
+            if batch.commands.iter().any(|cmd| {
+                matches!(
+                    cmd,
+                    Command::Undo
+                        | Command::Redo
+                        | Command::ChangeLayer(_, LayerChange::Remove | LayerChange::MergeDown(_))
+                )
+            }) {
+                for layer in &document.layers {
+                    if layer.owned_by(batch.client, base_owner) {
+                        layer.history_pages(&mut pages, false);
+                    }
+                }
+            }
+        }
+        pages
+    }
+
     pub fn identify(&mut self, client: u64, last_id: u64) {
         self.client = client;
         self.next_id = self.next_id.max(last_id);

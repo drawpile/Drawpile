@@ -210,7 +210,28 @@ impl Board {
 
     pub(super) fn export_file(&self, format: ExportFormat, _cx: &mut Context<Self>) {
         if matches!(format, ExportFormat::Project) {
-            self.save_project();
+            let mut pages = self.session.project_pages(false);
+            if pages.empty() {
+                Self::save_project(&self.session);
+            } else {
+                let snapshot = self.session.export_snapshot();
+                wasm_bindgen_futures::spawn_local(async move {
+                    loop {
+                        if pages.restore().await.is_none() {
+                            let _ = web_sys::window().unwrap().alert_with_message(
+                                "History unavailable. Rejoin the room before exporting this project.",
+                            );
+                            break;
+                        }
+                        pages = snapshot.project_pages(false);
+                        if pages.empty() {
+                            Self::save_project(&snapshot);
+                            break;
+                        }
+                    }
+                    snapshot.release_export();
+                });
+            }
         } else {
             super::image_worker::save(&self.session.drawing, format);
         }
@@ -341,9 +362,9 @@ impl Board {
         self.project_picker = Some((input, change));
     }
 
-    pub fn save_project(&self) {
-        let result = if self.session.use_paged_project() {
-            self.session
+    fn save_project(session: &crate::session::Replica) {
+        let result = if session.use_paged_project() {
+            session
                 .encode_paged(
                     |size| js_sys::Uint8Array::new_with_length(size as u32),
                     |out, pos, bytes| {
@@ -354,7 +375,7 @@ impl Board {
                 .ok_or_else(|| JsValue::from_str("DPR3 size limit exceeded"))
                 .and_then(|data| download_array(&data, "application/octet-stream", "drawing.dpr"))
         } else {
-            self.session
+            session
                 .project()
                 .map_err(|err| JsValue::from_str(&err.to_string()))
                 .and_then(|data| {

@@ -529,6 +529,12 @@ impl Render for Board {
 }
 
 #[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(js_namespace = window, js_name = drawpilePaintPhase)]
+    fn paint_phase(phase: &str) -> js_sys::Promise;
+}
+
+#[wasm_bindgen]
 pub fn start(webgl2: bool) {
     console_error_panic_hook::set_once();
     gpui_platform_web::init_logging();
@@ -548,6 +554,9 @@ pub fn start(webgl2: bool) {
             ))])
             .expect("load IBM Plex Sans");
         cx.spawn(async move |app| {
+            // GPUI has created the device. Separate context setup, pipeline
+            // creation and room work so the browser can present between them.
+            let _ = wasm_bindgen_futures::JsFuture::from(paint_phase("device-ready")).await;
             let Ok(handle) = app
                 .open_window(WindowOptions::default(), |_, cx| {
                     cx.new(|_| Board::default())

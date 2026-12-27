@@ -261,6 +261,23 @@ impl MarkLog {
 
 impl Layer {
     #[cfg(target_arch = "wasm32")]
+    pub(crate) fn history_pages(&self, pages: &mut crate::sealed::Pages, spill: bool) {
+        // Leave the tail and its append slab hot. A replay can cross page
+        // boundaries after a transform, so restore the entire affected layer.
+        let log = &self.history.pages;
+        let end = if spill {
+            log.len().saturating_sub(16)
+        } else {
+            log.len()
+        };
+        for page in &log[..end] {
+            if let MarkPage::Packed(packed) = page.as_ref() {
+                pages.add(&packed.bytes, spill);
+            }
+        }
+    }
+
+    #[cfg(target_arch = "wasm32")]
     pub(crate) fn decode_checkpoint(read: impl FnOnce() -> Option<Self>) -> Option<Self> {
         sealed_marks::INCOMING.take();
         let mut layer = read()?;

@@ -42,14 +42,15 @@ impl PageStore {
 }
 
 #[cfg(target_arch = "wasm32")]
-pub(crate) use browser::{PageStore, SealedBytes};
+pub(crate) use browser::{PageStore, Pages, SealedBytes, disable_spill, history_offloaded_bytes};
 
 #[cfg(target_arch = "wasm32")]
 mod browser {
     use super::Cow;
     use js_sys::Uint8Array;
     use std::{
-        cell::Cell,
+        cell::{Cell, RefCell},
+        collections::BTreeMap,
         rc::{Rc, Weak},
     };
     use wasm_bindgen::prelude::*;
@@ -57,6 +58,11 @@ mod browser {
     thread_local! {
         static RETAINED: Cell<usize> = const { Cell::new(0) };
         static ALLOCATED: Cell<usize> = const { Cell::new(0) };
+        static OFFLOADED: Cell<usize> = const { Cell::new(0) };
+        static NEXT: Cell<u32> = const { Cell::new(0) };
+        static DISABLED: Cell<bool> = const { Cell::new(false) };
+        static RESTORED: Cell<u32> = const { Cell::new(0) };
+        static SWEEP: Cell<u32> = const { Cell::new(0) };
     }
 
     // This counter measures payloads, not GC overhead or the whole JS heap.
@@ -70,15 +76,42 @@ mod browser {
         ALLOCATED.get()
     }
 
+    #[wasm_bindgen]
+    pub fn history_offloaded_bytes() -> usize {
+        OFFLOADED.get()
+    }
+
+    #[wasm_bindgen]
+    pub fn history_restored_blocks() -> u32 {
+        RESTORED.get()
+    }
+
+    pub fn disable_spill() {
+        DISABLED.set(true);
+    }
+
+    #[wasm_bindgen]
+    extern "C" {
+        #[wasm_bindgen(js_namespace = window, js_name = drawpileStorePages)]
+        fn store_pages(ids: &js_sys::Array, data: &js_sys::Array) -> js_sys::Promise;
+        #[wasm_bindgen(js_namespace = window, js_name = drawpileLoadPages)]
+        fn load_pages(ids: &js_sys::Array) -> js_sys::Promise;
+        #[wasm_bindgen(js_namespace = window, js_name = drawpileDropPage)]
+        fn discard(id: u32);
+    }
+
     // Each undo log owns its own append cursor. Removing a layer cannot
     // pin unrelated pages. A cursor never keeps the last block alive.
     #[derive(Default, Clone)]
     pub(crate) struct PageStore(Weak<Block>);
 
     struct Block {
-        data: Uint8Array,
+        data: RefCell<Option<Uint8Array>>,
         used: Cell<u32>,
         capacity: usize,
+        key: u32,
+        keep_until: Cell<u32>,
+        stored: Cell<Option<u32>>,
     }
 
     impl Block {
@@ -86,16 +119,132 @@ mod browser {
             let capacity = data.buffer().byte_length() as usize;
             ALLOCATED.set(ALLOCATED.get() + capacity);
             Rc::new(Self {
-                data,
+                data: RefCell::new(Some(data)),
+                key: {
+                    NEXT.set(NEXT.get() + 1);
+                    NEXT.get()
+                },
+                keep_until: Cell::new(0),
+                stored: Cell::new(None),
                 used: Cell::new(0),
                 capacity,
             })
+        }
+
+        fn release_stored(&self) {
+            if self.stored.get().is_some() && self.data.take().is_some() {
+                ALLOCATED.set(ALLOCATED.get() - self.capacity);
+                OFFLOADED.set(OFFLOADED.get() + self.capacity);
+            }
         }
     }
 
     impl Drop for Block {
         fn drop(&mut self) {
-            ALLOCATED.set(ALLOCATED.get() - self.capacity);
+            if self.data.get_mut().is_some() {
+                ALLOCATED.set(ALLOCATED.get() - self.capacity);
+            } else {
+                OFFLOADED.set(OFFLOADED.get() - self.capacity);
+            }
+            if self.stored.get().is_some() {
+                discard(self.key);
+            }
+        }
+    }
+
+    // A page store may have many views into one buffer. Transact each
+    // immutable backing block once, even across optimistic document clones.
+    #[derive(Default)]
+    pub(crate) struct Pages {
+        blocks: BTreeMap<u32, Rc<Block>>,
+        size: usize,
+    }
+
+    impl Pages {
+        pub fn next_sweep() {
+            SWEEP.set(SWEEP.get() + 1);
+        }
+
+        pub fn full(&self) -> bool {
+            self.size >= 512 * 1024 || DISABLED.get()
+        }
+
+        pub fn add(&mut self, bytes: &SealedBytes, spill: bool) {
+            let block = &bytes.0.block;
+            // A weak cursor means this slab can still be filled. Never
+            // seal its slack early. Recently read blocks stay warm for a
+            // minute so rapid Undo/Redo does not hit storage on every sweep.
+            if spill && (Rc::weak_count(block) != 0 || SWEEP.get() < block.keep_until.get()) {
+                return;
+            }
+            if spill == block.data.borrow().is_some()
+                && (!spill || !self.full())
+                && self.blocks.insert(block.key, block.clone()).is_none()
+            {
+                self.size += block.capacity;
+            }
+        }
+
+        pub fn empty(&self) -> bool {
+            self.blocks.is_empty()
+        }
+
+        pub async fn spill(self) {
+            let ids = js_sys::Array::new();
+            let arrays = js_sys::Array::new();
+            let mut pending = Vec::new();
+            for block in self.blocks.values() {
+                if block.stored.get().is_none() {
+                    let data = block.data.borrow();
+                    let data = data.as_ref().unwrap();
+                    ids.push(&block.key.into());
+                    arrays.push(data);
+                    pending.push((block, crc32fast::hash(&data.to_vec())));
+                }
+            }
+            if !pending.is_empty() {
+                let result = wasm_bindgen_futures::JsFuture::from(store_pages(&ids, &arrays)).await;
+                if result.ok().and_then(|v| v.as_bool()) != Some(true) {
+                    DISABLED.set(true);
+                    return;
+                }
+                for (block, crc) in pending {
+                    block.stored.set(Some(crc));
+                }
+            }
+            // Do not drop the only in-memory copy until transaction.oncomplete.
+            for block in self.blocks.values() {
+                block.release_stored();
+            }
+        }
+
+        pub async fn restore(self) -> Option<()> {
+            let blocks: Vec<_> = self.blocks.into_values().collect();
+            for group in blocks.chunks(64) {
+                let ids = js_sys::Array::new();
+                for block in group {
+                    ids.push(&block.key.into());
+                }
+                let values = wasm_bindgen_futures::JsFuture::from(load_pages(&ids))
+                    .await
+                    .ok()?;
+                let values = values.dyn_into::<js_sys::Array>().ok()?;
+                for (index, block) in group.iter().enumerate() {
+                    let data = values.get(index as u32).dyn_into::<Uint8Array>().ok()?;
+                    if data.length() as usize != block.capacity
+                        || crc32fast::hash(&data.to_vec()) != block.stored.get()?
+                    {
+                        return None;
+                    }
+                    if block.data.replace(Some(data)).is_none() {
+                        block.keep_until.set(SWEEP.get() + 6);
+                        ALLOCATED.set(ALLOCATED.get() + block.capacity);
+                        OFFLOADED.set(OFFLOADED.get() - block.capacity);
+                        RESTORED.set(RESTORED.get() + 1);
+                    }
+                }
+            }
+            Some(())
         }
     }
 
@@ -120,7 +269,13 @@ mod browser {
                     block
                 });
             let start = block.used.get();
-            block.data.subarray(start, start + len).copy_from(bytes);
+            block
+                .data
+                .borrow()
+                .as_ref()
+                .unwrap()
+                .subarray(start, start + len)
+                .copy_from(bytes);
             SealedBytes::new(block, start, len)
         }
     }
@@ -153,6 +308,10 @@ mod browser {
     }
 
     impl SealedBytes {
+        pub fn release_stored(&self) {
+            self.0.block.release_stored();
+        }
+
         pub fn from_array(data: Uint8Array) -> Self {
             let len = data.length();
             Self::new(Block::new(data), 0, len)
@@ -171,6 +330,9 @@ mod browser {
                 self.0
                     .block
                     .data
+                    .borrow()
+                    .as_ref()
+                    .expect("restore history before synchronous replay")
                     .subarray(base + range.start as u32, base + range.end as u32)
                     .to_vec(),
             )

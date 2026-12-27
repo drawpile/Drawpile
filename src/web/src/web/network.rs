@@ -21,14 +21,14 @@ struct CatchUp {
 
 fn room_receiver(
     ws: WebSocket,
-    apply: impl FnMut(JsValue) + 'static,
+    apply: impl FnMut(JsValue) -> Option<crate::sealed::Pages> + 'static,
 ) -> Closure<dyn FnMut(MessageEvent)> {
     let clock = web_sys::window().unwrap().performance().unwrap();
     let state = Rc::new(RefCell::new(CatchUp::default()));
     let apply = Rc::new(RefCell::new(apply));
     Closure::new(move |event: MessageEvent| {
         let data = event.data();
-        if data.is_string() || (state.borrow().live && !state.borrow().scheduled) {
+        if data.is_string() {
             apply.borrow_mut()(data);
             return;
         }
@@ -42,12 +42,17 @@ fn room_receiver(
             let _ = ws.close();
             return;
         }
-        if !queue.scheduled && queue.spent < 5. {
+        let mut missing = None;
+        if !queue.scheduled && (queue.live || queue.spent < 5.) {
             let start = clock.now();
-            queue.live = js_sys::Uint8Array::new(&buffer).get_index(12) == 1;
-            apply.borrow_mut()(buffer.into());
-            queue.spent += clock.now() - start;
-            return;
+            missing = apply.borrow_mut()(buffer.clone().into());
+            if missing.is_none() {
+                if !queue.live {
+                    queue.live = js_sys::Uint8Array::new(&buffer).get_index(12) == 1;
+                    queue.spent += clock.now() - start;
+                }
+                return;
+            }
         }
         queue.bytes += len;
         queue.frames.push_back(buffer);
@@ -55,6 +60,13 @@ fn room_receiver(
             return;
         }
         queue.scheduled = true;
+        let body = web_sys::window()
+            .unwrap()
+            .document()
+            .unwrap()
+            .body()
+            .unwrap();
+        let _ = body.set_attribute("data-draining", "");
         drop(queue);
         let state = state.clone();
         let apply = apply.clone();
@@ -64,9 +76,21 @@ fn room_receiver(
             let _ = wasm_bindgen_futures::JsFuture::from(super::tools::yield_to_browser()).await;
             let mut start = clock.now();
             while ws.ready_state() == WebSocket::OPEN {
+                // No frame has been applied yet on a cache miss. Keep it
+                // at the front and recheck after the asynchronous read.
+                if let Some(pages) = missing.take() {
+                    if pages.restore().await.is_none() && ws.ready_state() == WebSocket::OPEN {
+                        apply.borrow_mut()(JsValue::UNDEFINED);
+                        let _ = ws.close();
+                        return;
+                    }
+                    start = clock.now();
+                    continue;
+                }
                 let frame = {
                     let mut queue = state.borrow_mut();
                     let Some(frame) = queue.frames.pop_front() else {
+                        let _ = body.remove_attribute("data-draining");
                         queue.scheduled = false;
                         queue.spent = clock.now() - start;
                         if queue.live {
@@ -78,7 +102,13 @@ fn room_receiver(
                     frame
                 };
                 let ready = js_sys::Uint8Array::new(&frame).get_index(12) == 1;
-                apply.borrow_mut()(frame.into());
+                missing = apply.borrow_mut()(frame.clone().into());
+                if missing.is_some() {
+                    let mut queue = state.borrow_mut();
+                    queue.bytes += frame.byte_length() as usize;
+                    queue.frames.push_front(frame);
+                    continue;
+                }
                 if ready {
                     state.borrow_mut().live = true;
                 }
@@ -180,12 +210,35 @@ impl Board {
             self.connection.as_mut().unwrap().status = "Invalid room";
             return;
         }
+        // One in-flight write at a time. Only connected replicas have a
+        // durable, authoritative copy available if browser storage vanishes.
+        cx.spawn(async move |board, app| {
+            loop {
+                app.background_executor()
+                    .timer(Duration::from_secs(10))
+                    .await;
+                let Ok(pages) = board.update(app, |board, _| {
+                    let conn = board.connection.as_ref()?;
+                    (conn.status == "Connected" && board.session.client() != 0)
+                        .then(|| board.session.cold_pages(conn.base_owner))
+                }) else {
+                    return;
+                };
+                if let Some(pages) = pages
+                    && !pages.empty()
+                {
+                    pages.spill().await;
+                }
+            }
+        })
+        .detach();
         if !self.connection.as_ref().unwrap().checkpoint {
             self.connect(cx);
             return;
         }
         let key = self.connection.as_ref().unwrap().url.clone();
         cx.spawn(async move |board, app| {
+            let _ = wasm_bindgen_futures::JsFuture::from(super::paint_phase("window-ready")).await;
             let cached = super::cache::load(&key).await;
             let _ = board.update(app, |board, cx| {
                 if let Some(incoming) = cached {
@@ -232,8 +285,17 @@ impl Board {
         let mut incoming: Option<Incoming> = None;
         let mut parts = js_sys::Array::new();
         let message = room_receiver(ws.clone(), move |data: JsValue| {
+            let mut missing = None;
             let _ = board.update(&mut app, |board, cx| {
                 let connection = board.connection.as_mut().unwrap();
+                if data.is_undefined() {
+                    // Storage was cleared or corrupt. Rejoin from the start,
+                    // preserving pending local commands across the reset.
+                    crate::sealed::disable_spill();
+                    board.session.epoch = 0;
+                    board.session.offset = 0;
+                    return;
+                }
                 if let Some(text) = data.as_string() {
                     let mut fields = text.split(':').map(str::parse::<u64>);
                     if let (Some(Ok(client)), Some(Ok(base_owner)), Some(Ok(last))) =
@@ -286,6 +348,11 @@ impl Board {
                     let _ = connection.socket.as_ref().unwrap().ws.close();
                     return;
                 };
+                let pages = board.session.replay_pages(&sync, connection.base_owner);
+                if !pages.empty() {
+                    missing = Some(pages);
+                    return;
+                }
                 let was_connected = connection.status == "Connected";
                 let connected = sync.ready && !was_connected;
                 let Some(redraw) = board.session.receive(sync, &mut board.dirty) else {
@@ -304,10 +371,14 @@ impl Board {
                     cx.notify();
                 }
             });
+            missing
         });
         let mut app = cx.to_async();
         let board = cx.weak_entity();
         let close = Closure::<dyn FnMut(CloseEvent)>::new(move |event: CloseEvent| {
+            if let Some(body) = web_sys::window().unwrap().document().unwrap().body() {
+                let _ = body.remove_attribute("data-draining");
+            }
             let _ = board.update(&mut app, |board, cx| {
                 let connection = board.connection.as_mut().unwrap();
                 connection.status = "Offline";

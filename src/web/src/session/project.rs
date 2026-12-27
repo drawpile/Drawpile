@@ -46,7 +46,7 @@ fn rows(data: &[u8], count: usize) -> Option<Vec<(u64, Command)>> {
 }
 
 impl ProjectPage {
-    fn encoded(&self) -> (u8, &crate::sealed::SealedBytes) {
+    pub(super) fn encoded(&self) -> (u8, &crate::sealed::SealedBytes) {
         match self {
             Self::Columns(data) => (0, data),
             Self::Rows(data) => (1, data),
