@@ -45,6 +45,21 @@ async function stroke(sender, observer, waitFor, points, {cancel = false, group 
   };
 }
 
+// Mouse automation can legitimately run slower than the 16 ms flush timer.
+// Send this burst in one browser task to exercise the batching contract.
+export async function checkBatchedStroke(sender, observer, waitFor) {
+  const points = Array.from({length: 21}, (_, i) => [250 + 19 * i, 220, .75]);
+  const start = sender.sent.length;
+  const {samples} = await stroke(sender, observer, waitFor, points);
+  await waitFor(() => sender.sent.slice(start).at(-1)?.commands.at(-1) === "End", "outgoing pen release");
+  const frames = sender.sent.slice(start);
+  assert.equal(samples.length, points.length, "all burst samples arrived");
+  assert(frames.some(frame => frame.commands.filter(cmd => cmd.LayerPoint).length > 1),
+    "a burst must pack multiple points into a single WebSocket frame");
+  assert.deepEqual(frames.flatMap(f => f.commands.flatMap(c => c.LayerPoint ? [c.LayerPoint[2]] : [])), samples);
+  console.log("Cross-client burst:", samples.length, "samples in", frames.length, "frames");
+}
+
 export async function exercisePen(sender, observer, waitFor, sameCanvas, database, trafficOnly) {
   const {page} = sender;
   await page.keyboard.press("b");

@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { draw } from "./stroke.mjs";
-import { exercisePen } from "./pen.mjs";
+import { checkBatchedStroke, exercisePen } from "./pen.mjs";
 import { resolve } from "node:path";
 
 const dir = fileURLToPath(new URL("../../src/web/", import.meta.url));
@@ -284,11 +284,13 @@ async function exerciseRooms(url, room, first, second) {
   assert.equal(await sharedLink(first), room);
   const before = await pixels(first.page);
   await line(first.page, 180);
-  await waitFor(() => second.received.some(msg => msg.batches.length), "broadcast");
+  await waitFor(() => second.received.some(msg => msg.batches.some(b => b.commands.includes("End")))
+    && first.sent.at(-1)?.commands.at(-1) === "End", "mouse stroke broadcast");
   await sameCanvas(first, second, "first stroke");
   assert(!before.equals(await pixels(second.page)));
-  assert(first.sent.length < 22, "expected batched input");
-  console.log("Cross-client stroke, batches:", first.sent.length);
+  console.log("Cross-client mouse stroke, batches:", first.sent.length);
+  await checkBatchedStroke(first, second, waitFor);
+  await sameCanvas(first, second, "batched stroke");
   await Promise.all([line(first.page, 270), line(second.page, 320)]);
   await waitFor(() => second.sent.length && first.received.some(msg => msg.batches.some(batch =>
     batch.client === second.sent[0].client)), "concurrent drawing");
