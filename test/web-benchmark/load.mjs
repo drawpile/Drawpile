@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 import { PNG } from "pngjs";
 import { monitorMemory } from "./server-memory.mjs";
+import { browserMemory } from "./browser-memory.mjs";
 import { startJoinProbe, joinTimeline } from "./join-probe.mjs";
 import { frameCounts } from "./frame-pauses.mjs";
 
@@ -564,6 +565,7 @@ async function run(browser, url, count) {
     ? await browser.newContext({ viewport: { width: 1280, height: 800 } }) : null;
   const live = await observe(browser, url, name, false, profile);
   const memorySession = await live.page.context().newCDPSession(live.page);
+  const chromeStart = await chromeMemory.sample();
   const before = resources();
   latency.length = 0;
   const schedule = [], delivery = [], windows = [];
@@ -581,6 +583,7 @@ async function run(browser, url, count) {
     });
     const { gaps, ...metrics } = snapshot;
     metrics.v8 = await heapUsage(memorySession);
+    metrics.chrome = await chromeMemory.sample();
     const acknowledged = latency.slice(lastAck);
     lastAck = latency.length;
     const record = { writers: count, pattern, interval, elapsedMs: Math.round(performance.now() - start),
@@ -682,6 +685,7 @@ async function run(browser, url, count) {
   const settledMs = performance.now() - start;
   const after = resources();
   const v8 = await heapUsage(memorySession);
+  const chromeEnd = await chromeMemory.sample();
   await memorySession.detach();
   const observer = await joining;
   if (sampleError) throw sampleError;
@@ -810,7 +814,7 @@ async function run(browser, url, count) {
     server: { cores: (after.cpu - before.cpu) * 1000 / (after.at - before.at), rssBytes: after.rss,
       peakBytes: after.peak, joinedRssBytes: joined.rss, joinedPeakBytes: joined.peak,
       deliveredBytes: peers.reduce((total,p) => total + p.bytes,0) },
-    browser: { renderer: live.renderer, v8, lateJoinV8: late.v8,
+    browser: { renderer: live.renderer, v8, lateJoinV8: late.v8, chromeStart, chromeEnd,
       syncMs: summary(liveStats.calls), frameGapMs: summary(liveStats.gaps),
       frameCounts: counts,
       editMs: Object.fromEntries(Object.entries(liveStats.edits).map(([name, times]) =>
@@ -826,13 +830,14 @@ async function run(browser, url, count) {
   return result;
 }
 
-let browser, joinBrowser, memory;
+let browser, joinBrowser, memory, chromeMemory;
 try {
   const [data] = await once(server.stdout, "data", { signal: AbortSignal.timeout(10000) });
   const url = data.toString().trim();
   if (!projectSource && !fixture) memory = monitorMemory(server.pid);
   const launch = { channel: "chrome" };
   browser = await chromium.launch(launch);
+  if (!projectSource && !fixture) chromeMemory = await browserMemory(browser);
   // Launch the second process before the sender clock starts. Page startup
   // and loading the Rust UI are still part of the timed join.
   if (joinProcess === "separate") joinBrowser = await chromium.launch(launch);
@@ -860,6 +865,7 @@ try {
   }
 } finally {
   memory?.close();
+  await chromeMemory?.close();
   await joinBrowser?.close();
   await browser?.close();
   server.kill();

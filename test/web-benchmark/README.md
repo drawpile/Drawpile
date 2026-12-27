@@ -114,6 +114,8 @@ node load.mjs 128
 
 `historyBufferBytes` は WASM 外で保持する圧縮履歴の論理バイト数です。WASM の容量と合算しても、JS の管理領域、共有バッファの余白、GPU メモリなどは含みません。古い試験の欠測はゼロとして扱いません。`v8` は強制 GC を行わずに Chrome の Runtime.getHeapUsage で観測した値です。`backingStorageSize` は履歴などの計測と重複しうるため、WASM や履歴の値に加算しないでください。
 
+`chrome` は Playwright が既存画面用に起動した Chrome のプロセス群です。CDP の SystemInfo.getProcessInfo で対象を特定して6秒ごとに計測します。別コンテキストや別タブからの参加も同じ Chrome なら合計に含み、`separate` で起動した別 Chrome は除外します。Windows では Private Bytes（プロセス専用にコミットしたメモリ）、Linux では PSS（共有分を按分した常駐量）を表示します。RSS の単純合計は共有ページが重複します。GPU プロセスの値はビデオメモリ使用量と異なります。1プロセスでも欠測なら全体値は欠測です。既存画面は最初の6秒間で累積 CPU 時間が最も大きい renderer の PID を追跡した推定です。
+
 長時間試験の手順は [性能記録](../../docs/web-performance.md) を参照してください。環境変数 `DRAWPILE_LOAD_PATTERN` の既定値 `sweep` は幅1885pxを横切り、`sketch` は各自の128×256pxの範囲に曲線を描き込みます。どちらも入力点数と複合編集は同じです。`DRAWPILE_LOAD_PEN=1` を指定すると、同じ人数の送信に加えて Chrome もフレームごとに合成ペン入力を送ります。`browserPen.dispatchMs` は同期イベント処理の時間で、画面に描画されるまでの時間は含みません。結果ディレクトリの `windows.jsonl` に約6秒ごとのフレーム間隔・受信位置・WASM容量、`live-人数.json` に途中参加前の集計、`report.json` に再現性検証後の全体集計を保存します。
 
 試験開始時の `run.json` に負荷設定、Node.js の版、実行ファイルと配布物の SHA-256 を残します。Windows と Linux では `windows.jsonl` の `serverMemory` にサーバーの常駐量、起動後のピーク、取得からの経過時間を記録します。Windows は別プロセスで約1秒ごとに取得し、2.5秒より古い値は欠測にします。Linux では procfs から読みます。取得できない場合は null です。複数人数を連続実行した場合、ピークは先に終わった試験も含みます。
