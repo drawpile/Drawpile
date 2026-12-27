@@ -13,10 +13,15 @@ import { PNG } from "pngjs";
 import { monitorMemory } from "./server-memory.mjs";
 import { browserMemory } from "./browser-memory.mjs";
 import { profileWebGL } from "./gl-profile.mjs";
-const glProfile = process.env.DRAWPILE_PROFILE_GL === "1";
 import { startJoinProbe, joinTimeline } from "./join-probe.mjs";
 import { frameCounts } from "./frame-pauses.mjs";
 
+const glProfile = process.env.DRAWPILE_PROFILE_GL === "1";
+const glOptions = {split: process.env.DRAWPILE_GL_SPLIT === "1",
+  period: Number(process.env.DRAWPILE_GL_PERIOD ?? 31)};
+assert(Number.isSafeInteger(glOptions.period) && glOptions.period > 0);
+const diskProfile = process.env.DRAWPILE_DISK_PROFILE === "1";
+const testCacheExpiry = process.env.DRAWPILE_TEST_CACHE_EXPIRY === "1";
 const sizes = process.argv.slice(2).map(Number);
 if (!sizes.length) sizes.push(8, 32, 64, 128);
 const cycles = Number(process.env.DRAWPILE_LOAD_CYCLES ?? 1);
@@ -34,6 +39,8 @@ assert(Number.isInteger(interval) && interval >= 100 && interval <= 1000
 const windowTicks = 6000 / interval;
 const joinSeconds = Number(process.env.DRAWPILE_LOAD_JOIN_SECONDS ?? 0);
 const joinProcess = process.env.DRAWPILE_LOAD_JOIN_PROCESS ?? "shared";
+assert(!diskProfile || (sizes.length === 1 && joinProcess === "tab" && joinSeconds > 0),
+  "Use one workload and a same-profile tab join for the disk profile");
 assert(["shared", "separate", "tab", "prepared"].includes(joinProcess)
   && (joinSeconds || joinProcess === "shared"), "Choose shared, separate, tab or prepared for a live join");
 const graphics = process.env.DRAWPILE_LOAD_GRAPHICS ?? "default";
@@ -80,7 +87,7 @@ function fingerprint(path) {
   }
 }
 const metadata = {
-  glProfile,
+  glProfile, glOptions, diskProfile, testCacheExpiry,
   started: new Date().toISOString(), node: process.version, platform: process.platform,
   serverSha256: fingerprint(binary), wasmSha256: fingerprint("dist/drawpile_bg.wasm"),
   indexSha256: fingerprint("dist/index.html"), workerSha256: fingerprint("dist/export-worker.js"),
@@ -222,7 +229,7 @@ async function connect(url, name, sent, latency) {
 }
 
 async function prepareGraphics(page, preference = graphics) {
-  if (glProfile) await page.addInitScript(profileWebGL);
+  if (glProfile) await page.addInitScript(profileWebGL, glOptions);
   await page.addInitScript(mode => {
     if (mode === "webgl2") Object.defineProperty(navigator, "gpu", { value: undefined });
     // Record which GPUI backend actually opened the drawing surface. Do not
@@ -728,9 +735,9 @@ async function run(browser, url, count) {
   await waitFor(() => peers.every(p => p.offset === count + 1), "personal layers");
   // A page from browser.newPage owns its implicit context exclusively.
   // Create an explicit context when exercising a second tab in that profile.
-  const profile = joinProcess === "tab"
+  const profile = diskProfile ? persistent : joinProcess === "tab"
     ? await browser.newContext({ viewport: { width: 1280, height: 800 } }) : null;
-  const live = await observe(browser, url, name, false, profile);
+  const live = await observe(browser, url, name, false, profile, persistent?.pages()[0]);
   // Include the cost of the empty window in memory samples. Only its
   // creation is outside the timed run. No visit to Drawpile until joinTick.
   const prepared = joinProcess === "prepared"
@@ -740,7 +747,7 @@ async function run(browser, url, count) {
   const before = resources();
   latency.length = 0;
   const schedule = [], delivery = [], windows = [];
-  let sampling, sampleError, joining, lastAck = 0;
+  let sampling, sampleError, joining, observerPage, lastAck = 0;
   const sample = async target => {
     const snapshot = await live.page.evaluate(() => {
       const s = window.stats;
@@ -756,6 +763,13 @@ async function run(browser, url, count) {
         painting: document.body.hasAttribute("data-painting") };
     });
     const { gaps, ...metrics } = snapshot;
+    if (observerPage) {
+      metrics.observer = await observerPage.evaluate(() => ({
+        gl: window.glProfile?.(), historyWrites: window.stats.historyWrites,
+        historyOffloadedBytes: window.benchmarkHistoryOffloaded?.(),
+        historyAllocatedBytes: window.benchmarkHistoryAllocated?.(),
+      }));
+    }
     metrics.v8 = await heapUsage(memorySession);
     metrics.chrome = await chromeMemory.sample();
     const acknowledged = latency.slice(lastAck);
@@ -812,6 +826,7 @@ async function run(browser, url, count) {
     schedule.push(performance.now() - due);
     if (joinSeconds && tick === joinTick) {
       joining = joinWhileDrawing(joinBrowser ?? browser, url, name, live, latency, start, prepared)
+        .then(observer => { observerPage = observer.page; return observer; })
         .catch(error => { sampleError = error; });
     }
     for (let i = 0; i < count; i++) {
@@ -867,10 +882,38 @@ async function run(browser, url, count) {
   const observer = await joining;
   if (sampleError) throw sampleError;
   if (observer) {
+    // Inspect only after the last memory sample. Materializing a cached
+    // response during the run can perturb the browser process being measured.
+    observer.report.cache = await observer.page.evaluate(async () => {
+      const cache = await caches.open("drawpile-checkpoint-v18");
+      const entry = await cache.match("/.drawpile/last-checkpoint");
+      if (!entry) return null;
+      return {codec: entry.headers.get("x-drawpile-codec") ?? "raw", bytes: (await entry.blob()).size};
+    });
     assert(observer.report.readyMs < elapsed && observer.report.offset < expected,
       "Observer did not finish joining during drawing. Choose an earlier join time");
     await observer.page.waitForFunction(n => window.stats.offset === n
       && !document.body.matches("[data-painting],[data-draining]"), expected, { timeout: 45000 });
+    if (testCacheExpiry) {
+      assert(observer.report.cache && joinProcess !== "separate");
+      const parentBytes = async () => (await chromeMemory.sample())?.processes
+        .find(p => p.type === "browser")?.privateBytes;
+      // Shorten only this isolated observer's TTL after the measured run.
+      // Leave the clock, database, live document and other tabs untouched.
+      const before = await parentBytes();
+      await observer.page.evaluate(async () => {
+        const cache = await caches.open("drawpile-checkpoint-v18");
+        const key = "/.drawpile/last-checkpoint";
+        const response = await cache.match(key);
+        window.drawpileExpireCheckpoint(cache, key, Number(response.headers.get("x-drawpile-time")), 1);
+      });
+      await observer.page.waitForFunction(async () => {
+        const cache = await caches.open("drawpile-checkpoint-v18");
+        return !(await cache.match("/.drawpile/last-checkpoint"));
+      }, null, {timeout: 5000});
+      await sleep(1000);
+      observer.report.cache.expiry = {before, after: await parentBytes()};
+    }
     observer.report.finalOffset = expected;
     observer.report.png = createHash("sha256").update(await exportPng(observer)).digest("hex");
     assert.deepEqual(observer.errors, []);
@@ -989,7 +1032,7 @@ async function run(browser, url, count) {
     assert(before > 0, "Undo should reload evicted layer pages");
   }
   await live.page.close();
-  await profile?.close();
+  if (!diskProfile) await profile?.close();
   await late.page.close();
   for (const peer of peers) peer.ws.close();
   const result = {
@@ -1024,13 +1067,18 @@ async function run(browser, url, count) {
   return result;
 }
 
-let browser, joinBrowser, memory, chromeMemory;
+let browser, joinBrowser, memory, chromeMemory, persistent;
 try {
   const [data] = await once(server.stdout, "data", { signal: AbortSignal.timeout(10000) });
   const url = data.toString().trim();
   if (!projectSource && !fixture) memory = monitorMemory(server.pid);
   const launch = { channel: "chrome" };
-  browser = await chromium.launch(launch);
+  // An empty path asks Playwright for a fresh temporary on-disk profile.
+  // Do not use the user's profile. Incognito can keep IndexedDB in RAM.
+  if (diskProfile) {
+    persistent = await chromium.launchPersistentContext("", {...launch, viewport: {width: 1280, height: 800}});
+    browser = persistent.browser();
+  } else browser = await chromium.launch(launch);
   if (!projectSource && !fixture) chromeMemory = await browserMemory(browser);
   // Launch the second process before the sender clock starts. Page startup
   // and loading the Rust UI are still part of the timed join.
@@ -1064,6 +1112,7 @@ try {
   memory?.close();
   await chromeMemory?.close();
   await joinBrowser?.close();
-  await browser?.close();
+  if (persistent) await persistent.close();
+  else await browser?.close();
   server.kill();
 }

@@ -214,3 +214,28 @@ $env:DRAWPILE_PROJECT_SOURCE = "load-JkMQYx"
 node load.mjs 128
 Remove-Item Env:DRAWPILE_PROJECT_SOURCE
 ```
+
+## 複数画面での GPU と Chrome 親プロセスの切り分け
+
+専用の Chrome で128人の描画を144秒間流し、48秒後に同じプロセスの別コンテキストから参加します。リポジトリのサーバーと Web 版をビルド後、このディレクトリで実行します。
+
+```powershell
+$env:DRAWPILE_LOAD_PATTERN = "sketch"
+$env:DRAWPILE_LOAD_UNDO = "1"
+$env:DRAWPILE_LOAD_PEN = "1"
+$env:DRAWPILE_LOAD_INTERVAL_MS = "100"
+$env:DRAWPILE_LOAD_CYCLES = "24"
+$env:DRAWPILE_LOAD_JOIN_SECONDS = "48"
+$env:DRAWPILE_LOAD_JOIN_PROCESS = "shared"
+$env:DRAWPILE_PROFILE_GL = "1"
+$env:DRAWPILE_GL_PERIOD = "7"
+node load.mjs 128
+node gl-report.mjs results/load-XXXXXX
+```
+
+最後のパスを実行時に表示されたディレクトリに変更します。`after` は途中参加が完了した後の完全な6秒区間、`observer` は途中参加側です。親プロセスの増分と両画面の IndexedDB 書き込み量は、区間群の最初と最後の標本の差です。GPU プロセスの CPU 時間と GPU タイマーは別に集計します。
+
+- `DRAWPILE_GL_PERIOD` は計測するフレーム間隔で、既定値は31です。`DRAWPILE_GL_SPLIT=1` では、描画開始から blit 完了、描画開始から blit 直前、blit 単独の3種類を別フレームで交互に測ります。各標本は別々の描画に対応するため足し合わせられません。
+- `DRAWPILE_LOAD_JOIN_PROCESS=tab` で同じプロファイル内の2タブを比較できます。さらに `DRAWPILE_DISK_PROFILE=1` を指定すると Playwright の一時ディスクプロファイルを使用します。利用者の Chrome プロファイルは使用しません。このモードでは人数を1種類だけ指定します。
+- `DRAWPILE_TEST_CACHE_EXPIRY=1` で、計測終了後に途中参加側のキャッシュの有効期間だけを1 msに短縮し、期限切れ削除とその後の PNG 一致を確認します。比較用の旧版と `separate` では指定しません。
+- `DRAWPILE_PROFILE_GL=0` で WebGL の計測を解除します。ディスクプロファイルと期限切れ試験も既定では無効です。
