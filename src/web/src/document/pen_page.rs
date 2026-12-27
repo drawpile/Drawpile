@@ -12,6 +12,7 @@ use lz4_flex::block;
 // Impossible as the little-endian uncompressed length of a legacy page.
 pub(super) const TAG: &[u8] = b"INK3";
 const PAGE: usize = MarkLog::PAGE_SIZE;
+const ADAPTIVE: u8 = 1 << 7;
 const RUNS: usize = PAGE / 4;
 const HEADER: usize = 38; // flags/count, client, stroke, brush, prior sample
 const POINT: usize = 20; // sample, spacing, first/last tiles
@@ -98,7 +99,7 @@ pub(super) fn pack(mut marks: &[Mark]) -> Option<Vec<u8>> {
                     bincode::serialize_into(&mut point[..], &(sample, residual, s.first, s.last))
                         .ok()?;
                     predicted = next_spacing(brush, previous, sample, spacing);
-                    predictor.transform::<false>(&mut point);
+                    predictor.transform::<false>(&mut point, true);
                     points.push(point);
                     previous = Some(sample);
                     tag += 1;
@@ -122,7 +123,7 @@ pub(super) fn pack(mut marks: &[Mark]) -> Option<Vec<u8>> {
         headers.push(header);
     }
     let mut raw = Vec::with_capacity(1 + headers.len() * HEADER + points.len() * POINT);
-    raw.push(headers.len() as u8);
+    raw.push(headers.len() as u8 | ADAPTIVE);
     planes(&mut raw, &headers);
     planes(&mut raw, &points);
     let mut encoded = TAG.to_vec();
@@ -137,7 +138,8 @@ pub(super) fn unpack(bytes: &[u8]) -> Option<Vec<Mark>> {
     }
     let raw = block::decompress_size_prepended(bytes).ok()?;
     let (&n, data) = raw.split_first()?;
-    let n = n as usize;
+    let adaptive = n & ADAPTIVE != 0;
+    let n = (n & !ADAPTIVE) as usize;
     if n == 0 || n > RUNS || size != raw.len() {
         return None;
     }
@@ -165,7 +167,7 @@ pub(super) fn unpack(bytes: &[u8]) -> Option<Vec<Mark>> {
         let mut predicted = 0;
         for j in pos..pos + count {
             let mut point = row::<POINT>(points, j);
-            predictor.transform::<true>(&mut point);
+            predictor.transform::<true>(&mut point, adaptive);
             let (sample, residual, first, last): (Sample, u32, (u8, u8), (u8, u8)) =
                 bincode::deserialize(&point).ok()?;
             let spacing = f32::from_bits(residual ^ predicted);

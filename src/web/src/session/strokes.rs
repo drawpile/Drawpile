@@ -13,6 +13,7 @@ const HEADER: usize = 26; // count/end flag, client, layer, brush
 const SAMPLE: usize = 12;
 const END: u16 = 1 << 15;
 const LITERAL: u16 = 1 << 14;
+const ADAPTIVE: u16 = 1 << 15;
 const MAX_EDITS: usize = 32;
 type Style = [u8; HEADER - 2];
 
@@ -148,14 +149,14 @@ pub(super) fn pack(commands: &[(u64, Command)], writers: &mut Writers) -> Option
         tags.push([lo, hi, slot]);
         let predictor = &mut writers.slots[slot as usize].1;
         for sample in &mut samples[pos..pos + count] {
-            predictor.transform::<false>(sample);
+            predictor.transform::<false>(sample, true);
         }
         pos += count;
     }
     let mut raw = Vec::with_capacity(
         4 + tags.len() * 3 + literals.len() * (HEADER - 2) + edits.len() + samples.len() * SAMPLE,
     );
-    raw.extend((tags.len() as u16).to_le_bytes());
+    raw.extend((tags.len() as u16 | ADAPTIVE).to_le_bytes());
     raw.extend((literals.len() as u16).to_le_bytes());
     planes(&mut raw, &tags);
     planes(&mut raw, &literals);
@@ -171,7 +172,9 @@ pub(super) fn unpack_predicted(data: &[u8], writers: &mut Writers) -> Option<Vec
     }
     let raw = block::decompress_size_prepended(data).ok()?;
     let (prefix, data) = raw.split_first_chunk::<4>()?;
-    let n = u16::from_le_bytes([prefix[0], prefix[1]]) as usize;
+    let flags = u16::from_le_bytes([prefix[0], prefix[1]]);
+    let adaptive = flags & ADAPTIVE != 0;
+    let n = (flags & !ADAPTIVE) as usize;
     let styles = u16::from_le_bytes([prefix[2], prefix[3]]) as usize;
     if n == 0 || n > PAGE / 2 || styles > n || raw.len() != len {
         return None;
@@ -223,7 +226,10 @@ pub(super) fn unpack_predicted(data: &[u8], writers: &mut Writers) -> Option<Vec
         }
         let (style, pred) = writers.slots.get_mut(slot as usize)?;
         let (client, layer, brush) = bincode::deserialize(style).ok()?;
-        decoded.expand((tag & !LITERAL, client, layer, brush), Some(pred))?;
+        decoded.expand(
+            (tag & !LITERAL, client, layer, brush),
+            Some((pred, adaptive)),
+        )?;
     }
     if next != styles {
         return None;
@@ -271,7 +277,7 @@ impl<'a> Decoder<'a> {
     fn expand(
         &mut self,
         (tag, client, layer, brush): (u16, u64, u64, Brush),
-        mut predictor: Option<&mut Predictor>,
+        mut predictor: Option<(&mut Predictor, bool)>,
     ) -> Option<()> {
         let count = (tag & !END) as usize;
         let end = tag & END != 0;
@@ -283,8 +289,8 @@ impl<'a> Decoder<'a> {
         }
         for j in self.pos..self.pos + count {
             let mut bytes = row::<SAMPLE>(self.points, j);
-            if let Some(pred) = predictor.as_mut() {
-                pred.transform::<true>(&mut bytes);
+            if let Some((pred, adaptive)) = predictor.as_mut() {
+                pred.transform::<true>(&mut bytes, *adaptive);
             }
             let point: Sample = bincode::deserialize(&bytes).ok()?;
             self.result

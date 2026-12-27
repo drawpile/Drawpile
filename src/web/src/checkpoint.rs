@@ -16,7 +16,7 @@ use std::{
 };
 
 pub const MAX_BYTES: usize = 64 * 1024 * 1024;
-pub const TAG: u8 = 16;
+pub const TAG: u8 = 17;
 pub(crate) mod archive;
 pub(crate) use archive::Archive;
 pub use archive::{ArchiveBlock, ArchiveMeter};

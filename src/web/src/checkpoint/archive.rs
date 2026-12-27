@@ -12,7 +12,8 @@ const PAGE: usize = 128 * 1024;
 // checkpoint immediately instead of accepting an unreadable project log.
 const REFERENCES: u32 = 1 << 31;
 const COORDINATES: u32 = 1 << 30;
-const PREDICTED: u32 = REFERENCES | COORDINATES;
+const LINEAR: u32 = REFERENCES | COORDINATES;
+const PREDICTED: u32 = LINEAR | (1 << 29);
 mod headers;
 
 // Predictor state belongs to a single archive block. Only the author's
@@ -21,10 +22,10 @@ mod headers;
 struct Coordinates(HashMap<u64, Predictor>);
 
 impl Coordinates {
-    fn transform<const DECODE: bool>(&mut self, author: u64, points: &mut [u8]) {
+    fn transform<const DECODE: bool>(&mut self, author: u64, points: &mut [u8], adaptive: bool) {
         let predictor = self.0.entry(author).or_default();
         for point in points.chunks_exact_mut(SAMPLE_BYTES) {
-            predictor.transform::<DECODE>(point);
+            predictor.transform::<DECODE>(point, adaptive);
         }
     }
 }
@@ -171,8 +172,11 @@ fn encode_pages<'a>(
                 let n = wire::sample_tail(batch[16]);
                 if n != 0 {
                     let (current, rest) = points.split_at_mut_checked(n)?;
-                    coordinates
-                        .transform::<false>(u64::from_le_bytes(*batch.first_chunk()?), current);
+                    coordinates.transform::<false>(
+                        u64::from_le_bytes(*batch.first_chunk()?),
+                        current,
+                        true,
+                    );
                     points = rest;
                 }
             }
@@ -192,7 +196,7 @@ fn page_header(bytes: &[u8]) -> Option<(usize, u32)> {
     let (len, _) = bytes.split_first_chunk::<4>()?;
     let len = u32::from_le_bytes(*len);
     let flags = len & PREDICTED;
-    if flags == COORDINATES {
+    if !matches!(flags, 0 | REFERENCES | LINEAR | PREDICTED) {
         return None;
     }
     Some(((len & !PREDICTED) as usize, flags))
@@ -261,7 +265,10 @@ impl Archive {
             let head = compressed.range(offset..(offset + 8).min(compressed.len()));
             let (stored, _) = page_header(&head)?;
             let len = u32::from_le_bytes(head[4..].try_into().ok()?) as usize;
-            if stored < 4 || stored > compressed.len() - offset - 4 {
+            if stored < 4
+                || stored > lz4_flex::block::get_maximum_output_size(PAGE + 4) + 4
+                || stored > compressed.len() - offset - 4
+            {
                 return None;
             }
             if !(19 + 4..=PAGE + 4).contains(&len) {
@@ -370,7 +377,7 @@ fn read_wire_page(
             if n != 0 {
                 let start = buf.len().checked_sub(n)?;
                 let author = u64::from_le_bytes(*buf.first_chunk()?);
-                coordinates.transform::<true>(author, &mut buf[start..]);
+                coordinates.transform::<true>(author, &mut buf[start..], flags == PREDICTED);
             }
         }
         consume(&buf)?;
@@ -434,6 +441,20 @@ mod tests {
         session::{Batch, Command},
     };
     use serde::ser::Serializer;
+
+    #[test]
+    fn reject_unknown_prediction_flags_and_oversized_compressed_pages() {
+        for flags in [0, REFERENCES, LINEAR, PREDICTED] {
+            assert_eq!(page_header(&(flags | 42).to_le_bytes()), Some((42, flags)));
+        }
+        for flags in [COORDINATES, 1 << 29, REFERENCES | (1 << 29)] {
+            assert!(page_header(&flags.to_le_bytes()).is_none());
+        }
+        let mut bytes = vec![0; PAGE * 2 + 4];
+        bytes[..4].copy_from_slice(&((PAGE * 2) as u32).to_le_bytes());
+        bytes[4..8].copy_from_slice(&23u32.to_le_bytes());
+        assert!(Archive::from_owned(1, bytes).is_none());
+    }
 
     #[test]
     fn paged_history_can_reach_the_room_budget_but_not_exceed_it() {

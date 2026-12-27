@@ -6,7 +6,7 @@ use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{Blob, Cache, Response};
 
-const CACHE: &str = "drawpile-checkpoint-v16";
+const CACHE: &str = "drawpile-checkpoint-v17";
 const ENTRY: &str = "/.drawpile/last-checkpoint";
 const MAX_AGE_MS: f64 = 15. * 60. * 1000.;
 
@@ -71,5 +71,9 @@ pub async fn save(room: String, parts: Array) -> Result<(), JsValue> {
     headers.set("x-drawpile-room", &room)?;
     headers.set("x-drawpile-time", &Date::now().to_string())?;
     JsFuture::from(cache.put_with_str(ENTRY, &response)).await?;
+    // A successful v17 save supersedes the previous format on this origin.
+    if let Ok(caches) = web_sys::window().unwrap().caches() {
+        let _ = JsFuture::from(caches.delete("drawpile-checkpoint-v16")).await;
+    }
     Ok(())
 }

@@ -5,20 +5,30 @@
 use bincode::Options;
 use serde::{Serialize, de::DeserializeOwned};
 
-// Predict the next coordinate in IEEE bit space using the last step.
-// Modulo arithmetic and zigzag coding are reversible even for -0 and
-// subnormal inputs. Leave the pressure bytes in their original planes.
+// Work on the IEEE bit patterns. Predict each axis using the order (2..=5)
+// with the smallest absolute residual at the preceding point. Smooth curves
+// can have tiny high-order differences, abrupt changes favor lower orders.
+// Everything wraps identically on both sides. Old pages always use order 2.
 #[derive(Default, Clone)]
 pub(crate) struct Predictor {
-    last: [u32; 2],
-    step: [u32; 2],
+    axes: [Axis; 2],
+}
+
+#[derive(Default, Clone)]
+struct Axis {
+    differences: [u32; 5],
+    extra: u8,
 }
 
 impl Predictor {
-    pub(crate) fn transform<const DECODE: bool>(&mut self, sample: &mut [u8]) {
-        for (i, bytes) in sample[..8].chunks_exact_mut(4).enumerate() {
+    pub(crate) fn transform<const DECODE: bool>(&mut self, sample: &mut [u8], adaptive: bool) {
+        for (axis, bytes) in self.axes.iter_mut().zip(sample.chunks_exact_mut(4)) {
             let input = u32::from_le_bytes(bytes.try_into().unwrap());
-            let predicted = self.last[i].wrapping_add(self.step[i]);
+            let order = if adaptive { 2 + axis.extra as usize } else { 2 };
+            let predicted = axis.differences[..order]
+                .iter()
+                .copied()
+                .fold(0u32, u32::wrapping_add);
             let (original, output) = if DECODE {
                 let diff = (input >> 1) ^ (0u32.wrapping_sub(input & 1));
                 let value = predicted.wrapping_add(diff);
@@ -27,8 +37,18 @@ impl Predictor {
                 let diff = input.wrapping_sub(predicted);
                 (input, (diff << 1) ^ ((diff as i32 >> 31) as u32))
             };
-            self.step[i] = original.wrapping_sub(self.last[i]);
-            self.last[i] = original;
+            // Train on reconstructed inputs, including when importing an old
+            // project and appending new pages to the same writer dictionary.
+            let mut diff = original;
+            let mut best = u32::MAX;
+            for (index, previous) in axis.differences.iter_mut().enumerate() {
+                diff = diff.wrapping_sub(std::mem::replace(previous, diff));
+                let error = (diff as i32).unsigned_abs();
+                if index > 0 && error < best {
+                    best = error;
+                    axis.extra = (index - 1) as u8;
+                }
+            }
             bytes.copy_from_slice(&output.to_le_bytes());
         }
     }
@@ -101,6 +121,39 @@ pub fn unpack<T: DeserializeOwned, const N: usize>(data: &[u8]) -> Option<Vec<T>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn legacy_steps_and_adaptive_curves_share_exact_writer_state() {
+        let mut encoder = Predictor::default();
+        let mut decoder = Predictor::default();
+        let mut last = [0u32; 2];
+        let mut step = [0u32; 2];
+        for i in 0..4096u32 {
+            // Include sign changes, negative zero, subnormals and overflow.
+            let coords = [i.wrapping_mul(0x80000001), i.wrapping_pow(4)];
+            let mut bytes = [0x7b; 12];
+            for (word, value) in bytes.chunks_exact_mut(4).zip(coords) {
+                word.copy_from_slice(&value.to_le_bytes());
+            }
+            let original = bytes;
+            let adaptive = i / 256 % 3 != 0;
+            encoder.transform::<false>(&mut bytes, adaptive);
+            for axis in 0..2 {
+                let delta = coords[axis].wrapping_sub(last[axis]);
+                if !adaptive {
+                    let residual = delta.wrapping_sub(step[axis]);
+                    let code = (residual << 1) ^ ((residual as i32 >> 31) as u32);
+                    assert_eq!(bytes[4 * axis..4 * axis + 4], code.to_le_bytes());
+                }
+                last[axis] = coords[axis];
+                step[axis] = delta;
+            }
+            assert_eq!(bytes[8..], original[8..]);
+            decoder.transform::<true>(&mut bytes, adaptive);
+            assert_eq!(bytes, original);
+        }
+    }
+
     #[test]
     fn lossless_floats_lengths_and_corrupt_pages() {
         let rows = vec![
