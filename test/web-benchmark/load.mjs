@@ -12,6 +12,8 @@ import { chromium } from "playwright-core";
 import { PNG } from "pngjs";
 import { monitorMemory } from "./server-memory.mjs";
 import { browserMemory } from "./browser-memory.mjs";
+import { profileWebGL } from "./gl-profile.mjs";
+const glProfile = process.env.DRAWPILE_PROFILE_GL === "1";
 import { startJoinProbe, joinTimeline } from "./join-probe.mjs";
 import { frameCounts } from "./frame-pauses.mjs";
 
@@ -77,6 +79,7 @@ function fingerprint(path) {
   }
 }
 const metadata = {
+  glProfile,
   started: new Date().toISOString(), node: process.version, platform: process.platform,
   serverSha256: fingerprint(binary), wasmSha256: fingerprint("dist/drawpile_bg.wasm"),
   indexSha256: fingerprint("dist/index.html"), workerSha256: fingerprint("dist/export-worker.js"),
@@ -218,6 +221,7 @@ async function connect(url, name, sent, latency) {
 }
 
 async function prepareGraphics(page, preference = graphics) {
+  if (glProfile) await page.addInitScript(profileWebGL);
   await page.addInitScript(mode => {
     if (mode === "webgl2") Object.defineProperty(navigator, "gpu", { value: undefined });
     // Record which GPUI backend actually opened the drawing surface. Do not
@@ -691,7 +695,7 @@ async function run(browser, url, count) {
       s.lastGap = s.gaps.length;
       const tasks = s.longTasks.length - (s.lastTask ?? 0);
       s.lastTask = s.longTasks.length;
-      return { offset: s.offset, sent: s.sent, gaps, tasks, wasmBytes: window.benchmarkMemory.buffer.byteLength,
+      return { offset: s.offset, sent: s.sent, gaps, tasks, gl: window.glProfile, wasmBytes: window.benchmarkMemory.buffer.byteLength,
         historyBufferBytes: window.benchmarkHistoryBytes?.(),
         historyAllocatedBytes: window.benchmarkHistoryAllocated?.(),
         historyOffloadedBytes: window.benchmarkHistoryOffloaded?.(),
