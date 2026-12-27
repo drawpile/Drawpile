@@ -10,7 +10,7 @@ use crate::{
 use lz4_flex::block;
 
 // Impossible as the little-endian uncompressed length of a legacy page.
-pub(super) const TAG: &[u8] = b"INK3";
+pub(super) const TAG: &[u8] = b"INK4";
 const PAGE: usize = MarkLog::PAGE_SIZE;
 const ADAPTIVE: u8 = 1 << 7;
 const RUNS: usize = PAGE / 4;
@@ -21,6 +21,54 @@ const CONTINUED: u16 = 1 << 14;
 
 fn bits(p: Sample) -> [u32; 3] {
     [p.x.to_bits(), p.y.to_bits(), p.pressure.to_bits()]
+}
+
+// Most segments stay inside the tiles containing their two endpoints,
+// possibly extending one tile to either side. Code four small residuals
+// in one byte. The other planes then contain long runs of zeroes for LZ4.
+fn tiles(previous: Option<Sample>, sample: Sample) -> [u8; 4] {
+    let prior = previous.unwrap_or(sample);
+    let tile = |p: f32| (p / TILE as f32) as u8;
+    let (x, y) = (tile(sample.x), tile(sample.y));
+    let (px, py) = (tile(prior.x), tile(prior.y));
+    [x.min(px), y.min(py), x.max(px), y.max(py)]
+}
+
+fn encode_bounds(estimate: [u8; 4], s: Segment) -> [u8; 4] {
+    let bounds = [s.first.0, s.first.1, s.last.0, s.last.1];
+    if s.first.0 == 255 {
+        return [255, 0, 0, 0];
+    }
+    let mut code = 0;
+    for (i, value) in bounds.into_iter().enumerate() {
+        let digit = match value.wrapping_sub(estimate[i]) {
+            0 => 0,
+            1 => 1,
+            255 => 2,
+            _ => return [192 + bounds[0], bounds[1], bounds[2], bounds[3]],
+        };
+        code |= digit << (2 * i);
+    }
+    [code, 0, 0, 0]
+}
+
+fn decode_bounds(mut estimate: [u8; 4], code: [u8; 4]) -> Option<[u8; 4]> {
+    match code[0] {
+        255 if code[1..] == [0; 3] => Some([255, 255, 0, 0]),
+        192..=223 => Some([code[0] - 192, code[1], code[2], code[3]]),
+        0..=170 if code[1..] == [0; 3] => {
+            for (i, value) in estimate.iter_mut().enumerate() {
+                *value = match (code[0] >> (2 * i)) & 3 {
+                    0 => *value,
+                    1 => value.checked_add(1)?,
+                    2 => value.checked_sub(1)?,
+                    _ => return None,
+                };
+            }
+            Some(estimate)
+        }
+        _ => None,
+    }
 }
 
 // For small brushes each dab advances by one pixel. Mirror the f32
@@ -96,8 +144,8 @@ pub(super) fn pack(mut marks: &[Mark]) -> Option<Vec<u8>> {
                     let spacing = s.pen.map_or(0., |p| p.1);
                     let mut point = [0u8; POINT];
                     let residual = spacing.to_bits() ^ predicted;
-                    bincode::serialize_into(&mut point[..], &(sample, residual, s.first, s.last))
-                        .ok()?;
+                    let bounds = encode_bounds(tiles(previous, sample), s);
+                    bincode::serialize_into(&mut point[..], &(sample, residual, bounds)).ok()?;
                     predicted = next_spacing(brush, previous, sample, spacing);
                     predictor.transform::<false>(&mut point, true);
                     points.push(point);
@@ -178,16 +226,17 @@ pub(super) fn visit(bytes: &[u8], mut emit: impl FnMut(Mark) -> Option<()>) -> O
         for j in pos..pos + count {
             let mut point = row::<POINT>(points, j);
             predictor.transform::<true>(&mut point, adaptive);
-            let (sample, residual, first, last): (Sample, u32, (u8, u8), (u8, u8)) =
+            let (sample, residual, bounds): (Sample, u32, [u8; 4]) =
                 bincode::deserialize(&point).ok()?;
+            let [x, y, right, bottom] = decode_bounds(tiles(previous, sample), bounds)?;
             let spacing = f32::from_bits(residual ^ predicted);
             if previous.is_none() && residual != 0 {
                 return None;
             }
             let segment = Segment {
                 pen: previous.map(|p| (p, spacing)),
-                first,
-                last,
+                first: (x, y),
+                last: (right, bottom),
             };
             if !valid(brush, sample, segment) {
                 return None;
@@ -216,6 +265,33 @@ pub(super) fn visit(bytes: &[u8], mut emit: impl FnMut(Mark) -> Option<()>) -> O
 mod tests {
     use super::super::sealed_marks;
     use super::*;
+
+    #[test]
+    fn tile_codes_cover_small_large_and_empty_segments_and_reject_malformed_data() {
+        for estimate in [[0; 4], [4, 7, 4, 8], [31; 4], [32; 4]] {
+            for x in 0..32 {
+                for y in 0..32 {
+                    for end in [(x, y), (31, 31)] {
+                        let bounds = Segment {
+                            first: (x, y),
+                            last: end,
+                            pen: None,
+                        };
+                        let code = encode_bounds(estimate, bounds);
+                        assert_eq!(decode_bounds(estimate, code), Some([x, y, end.0, end.1]));
+                    }
+                }
+            }
+            assert_eq!(
+                decode_bounds(estimate, [255, 0, 0, 0]),
+                Some([255, 255, 0, 0])
+            );
+            for code in [[3, 0, 0, 0], [224, 0, 0, 0], [0, 0, 1, 0], [255, 1, 0, 0]] {
+                assert!(decode_bounds(estimate, code).is_none());
+            }
+        }
+        assert!(decode_bounds([0; 4], [2, 0, 0, 0]).is_none());
+    }
 
     #[test]
     #[ignore = "measure encoded undo pages from the 128-writer sketch fixture"]

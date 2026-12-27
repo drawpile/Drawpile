@@ -311,6 +311,22 @@ pub struct Drawing {
 }
 
 impl Drawing {
+    // A brush boundary initially shares every tile with the live layer.
+    // Only a later write detaches a copy. Pack at most one detached tile
+    // per turn, leaving shared pixels and already compact tiles untouched.
+    #[cfg(any(test, target_arch = "wasm32"))]
+    pub(crate) fn pack_detached(&mut self) {
+        for tile in self.tiles.values_mut() {
+            let Some(tile) = Arc::get_mut(tile) else {
+                continue;
+            };
+            if matches!(tile, Tile::Pixels(_) | Tile::Sparse(_)) {
+                *tile = Tile::Packed(tile.pack());
+                break;
+            }
+        }
+    }
+
     pub(crate) fn pack(&mut self, shared: &mut HashMap<*const Tile, Arc<Tile>>) {
         for tile in self.tiles.values_mut() {
             if !matches!(tile.as_ref(), Tile::Packed(_)) {
@@ -630,6 +646,33 @@ mod tests {
 
     fn sample(x: f32, y: f32, pressure: f32) -> Sample {
         Sample { x, y, pressure }
+    }
+
+    #[test]
+    fn boundary_compression_only_touches_detached_tiles_one_at_a_time() {
+        let mut live = Drawing::default();
+        for x in 0..3 {
+            live.tile_mut((x, 0))[3] = (x + 1) as u8;
+        }
+        let mut boundary = live.clone();
+        live.tile_mut((0, 0))[3] = 77;
+        live.tile_mut((1, 0))[3] = 88;
+        for count in [1, 2, 2] {
+            boundary.pack_detached();
+            assert_eq!(
+                boundary
+                    .tiles
+                    .values()
+                    .filter(|t| matches!(t.as_ref(), Tile::Packed(_)))
+                    .count(),
+                count
+            );
+            assert!(Arc::ptr_eq(&live.tiles[&(2, 0)], &boundary.tiles[&(2, 0)]));
+            for x in 0..3 {
+                assert_eq!(boundary.tiles[&(x, 0)].pixels()[3], (x + 1) as u8);
+            }
+        }
+        assert_eq!(live.tiles[&(0, 0)].pixels()[3], 77);
     }
 
     #[test]

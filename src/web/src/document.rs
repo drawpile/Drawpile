@@ -835,6 +835,15 @@ impl Document {
             stroke,
             kind: MarkKind::Point(brush, sample, segment),
         });
+        // Spread the work across the page and across remote artists.
+        // Do not disturb either side of a raster edit or a pending rebase.
+        #[cfg(any(test, target_arch = "wasm32"))]
+        if (layer.history.len() ^ client as usize) & 7 == 0
+            && let Some(boundary) = layer.boundary.as_mut().and_then(Arc::get_mut)
+            && boundary.after.is_none()
+        {
+            boundary.before.pack_detached();
+        }
     }
 
     pub fn end(&mut self, client: u64) {
