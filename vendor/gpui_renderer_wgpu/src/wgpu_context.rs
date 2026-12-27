@@ -384,6 +384,19 @@ impl WgpuContext {
         } else {
             wgpu::Instance::new(descriptor)
         };
+        // wgpu renders into its own framebuffer with a depth attachment.
+        // Presentation only blits color into the browser's default framebuffer.
+        // Select its attributes before the backend acquires the same context.
+        if preference == WebBackendPreference::WebGl {
+            let options = js_sys::Object::new();
+            for key in ["antialias", "depth"] {
+                js_sys::Reflect::set(&options, &key.into(), &false.into())
+                    .map_err(|_| anyhow::anyhow!("Cannot set WebGL canvas options"))?;
+            }
+            canvas
+                .get_context_with_context_options("webgl2", &options)
+                .map_err(|_| anyhow::anyhow!("Cannot initialize WebGL canvas"))?;
+        }
         let surface = instance
             .create_surface(wgpu::SurfaceTarget::Canvas(canvas.clone()))
             .map_err(|error| {

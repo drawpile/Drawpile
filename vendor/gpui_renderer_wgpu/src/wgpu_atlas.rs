@@ -1,3 +1,4 @@
+// Modified for Drawpile Web: reuse canvas slots and upload only changed pixels.
 use anyhow::{Context as _, Result};
 use etagere::{AtlasAllocator, size2};
 use gpui::{
@@ -14,6 +15,11 @@ use std::{
 };
 
 use crate::WgpuContext;
+
+#[cfg(target_family = "wasm")]
+mod canvas;
+#[cfg(target_family = "wasm")]
+pub use canvas::CanvasImage;
 
 const DEFAULT_ATLAS_SIZE: Size<DevicePixels> = Size {
     width: DevicePixels(1024),
@@ -277,7 +283,19 @@ impl PlatformAtlas for WgpuAtlas {
         key: AtlasKey,
         build: &mut dyn FnMut() -> Result<Option<(Size<DevicePixels>, Cow<'a, [u8]>)>>,
     ) -> Result<Option<AtlasTile>> {
-        self.state.lock().get_or_insert_with(key, build)
+        let mut state = self.state.lock();
+        #[cfg(target_family = "wasm")]
+        if let AtlasKey::Image(params) = &key
+            && let Some((before, after)) = canvas::take_update(params.image_id)
+            && state.contains(&key)
+        {
+            let tile = state
+                .get_or_insert_with(key, build)?
+                .expect("resident canvas");
+            state.backend.patch_canvas(tile, &before, &after);
+            return Ok(Some(tile));
+        }
+        state.get_or_insert_with(key, build)
     }
 
     fn remove(&self, key: &AtlasKey) {
@@ -433,6 +451,14 @@ impl WgpuAtlasTextures {
 
         let size = if dedicated {
             min_size.min(&max_atlas_size)
+        } else if cfg!(target_family = "wasm") && !is_image {
+            // Keep the font and icon sheets small. Large glyphs already
+            // use dedicated textures above the 512px threshold.
+            Size {
+                width: DevicePixels(512),
+                height: DevicePixels(512),
+            }
+            .min(&max_atlas_size)
         } else {
             DEFAULT_ATLAS_SIZE.min(&max_atlas_size)
         };

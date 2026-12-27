@@ -690,6 +690,7 @@ dependencies = [
  "futures-util",
  "gpui",
  "gpui_platform_web",
+ "gpui_renderer_wgpu",
  "image",
  "js-sys",
  "libm",

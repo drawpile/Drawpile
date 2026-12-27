@@ -16,7 +16,7 @@ use crate::drawing::{Brush, SIDE, Sample, TILE, TileId};
 use crate::session::{Command, Replica};
 use editor::{Tool, View};
 use gpui::{
-    App, Bounds, Context, Corners, Pixels, RenderImage, Window, WindowOptions, canvas, div, point,
+    App, Bounds, Context, Pixels, RenderImage, Window, WindowOptions, canvas, div, point,
     prelude::*, px, rgb, size,
 };
 use image::{Frame, RgbaImage};
@@ -40,7 +40,7 @@ struct Board {
     pointer: Option<i32>,
     raw_pen: bool,
     dirty: BTreeSet<TileId>,
-    images: BTreeMap<TileId, (u16, Arc<RenderImage>)>,
+    images: BTreeMap<TileId, (u16, gpui_renderer_wgpu::CanvasImage)>,
     thumbnails: BTreeMap<u64, thumbnails::Thumbnail>,
     hue_ring: Option<Arc<RenderImage>>,
     input: Option<Closure<dyn FnMut(PointerEvent)>>,
@@ -373,7 +373,7 @@ impl Board {
             .max(1.) as u32;
         if pixels != self.tile_pixels {
             for (_, image) in std::mem::take(&mut self.images).into_values() {
-                let _ = window.drop_image(image);
+                image.remove(window);
             }
             self.tile_pixels = pixels;
             self.filter.resize(pixels);
@@ -406,13 +406,10 @@ impl Board {
         let mut changed = changed.into_iter();
         for ((_, block), ids) in changed.by_ref() {
             self.last_block = Some(block);
-            let (mut mask, mut bytes) = if let Some((mask, old)) = self.images.remove(&block) {
-                let bytes = old.as_bytes(0).unwrap().to_vec();
-                let _ = window.drop_image(old);
-                (mask, bytes)
-            } else {
-                (0, vec![255; side * stride])
-            };
+            let prev = self.images.get(&block);
+            let mut mask = prev.map_or(0, |(mask, _)| *mask);
+            let mut bytes =
+                prev.map_or_else(|| vec![255; side * stride], |(_, old)| old.bytes().to_vec());
             for (x, y) in ids {
                 let col = (x % BLOCK) as usize;
                 let row = (y % BLOCK) as usize;
@@ -431,9 +428,23 @@ impl Board {
             }
             if mask != 0 {
                 crate::resample::pad(&mut bytes, stride);
-                let padded = RgbaImage::from_raw(side as u32, side as u32, bytes).unwrap();
-                let image = Arc::new(RenderImage::new(smallvec::smallvec![Frame::new(padded)]));
-                self.images.insert(block, (mask, image));
+                if let Some((_, old)) = prev
+                    && old.bytes() == bytes
+                {
+                    self.images.get_mut(&block).unwrap().0 = mask;
+                } else {
+                    let padded = RgbaImage::from_raw(side as u32, side as u32, bytes).unwrap();
+                    let image = RenderImage::new(smallvec::smallvec![Frame::new(padded)]);
+                    if let Some((stored, old)) = self.images.get_mut(&block) {
+                        *stored = mask;
+                        old.replace(image);
+                    } else {
+                        self.images
+                            .insert(block, (mask, gpui_renderer_wgpu::CanvasImage::new(image)));
+                    }
+                }
+            } else if let Some((_, old)) = self.images.remove(&block) {
+                old.remove(window);
             }
             // Bound the time spent recompositing large edits on the UI thread.
             // Keep the previous block visible until its replacement is ready.
@@ -522,8 +533,8 @@ impl Render for Board {
                         origin: tile.origin - point(margin, margin),
                         size: size(block_size + margin * 2., block_size + margin * 2.),
                     };
-                    window
-                        .paint_image(tile, padded, Corners::default(), image, 0, false)
+                    image
+                        .paint(window, tile, padded)
                         .expect("tile upload failed");
                 }
                 if let Some(path) = preview {

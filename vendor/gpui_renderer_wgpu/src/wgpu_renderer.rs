@@ -244,6 +244,8 @@ enum InstanceData {
         view: wgpu::TextureView,
         width: u32,
         height: u32,
+        #[cfg(target_family = "wasm")]
+        previous: RefCell<Vec<u8>>,
     },
 }
 
@@ -775,6 +777,8 @@ impl WgpuRendererCore {
                 view,
                 width,
                 height,
+                #[cfg(target_family = "wasm")]
+                previous: RefCell::default(),
             },
             capacity,
         )
@@ -1328,7 +1332,7 @@ impl WgpuRendererCore {
             let max_instance_data_size = (u64::from(max_texture_dimension).pow(2)
                 * INSTANCE_TEXTURE_TEXEL_SIZE)
                 .min(MAX_INSTANCE_BUFFER_SIZE);
-            let initial_capacity = (2 * 1024 * 1024).min(max_instance_data_size);
+            let initial_capacity = (256 * 1024).min(max_instance_data_size);
             let (instance_data, capacity) =
                 Self::create_instance_texture(&device, initial_capacity, max_texture_dimension);
             (
@@ -2067,10 +2071,59 @@ impl WgpuRendererCore {
             texture,
             width,
             height,
+            #[cfg(target_family = "wasm")]
+            previous,
             ..
         } = &resources.instance_data
         else {
             return;
+        };
+        // Compare the actual destination bytes, not the batch identity:
+        // changing the number of quads can move all subsequent batches.
+        // A texture replacement always gets its own empty shadow.
+        #[cfg(target_family = "wasm")]
+        let (offset, data) = {
+            const LIMIT: usize = 256 * 1024;
+            let start = offset as usize;
+            let mut cache = previous.borrow_mut();
+            let end = start + data.len().next_multiple_of(16);
+            if end > LIMIT {
+                cache.truncate(start);
+                (offset, data)
+            } else {
+                let known = cache.len() >= end;
+                if !known {
+                    cache.resize(end, 0);
+                }
+                let saved = &mut cache[start..end];
+                if known
+                    && saved[..data.len()] == *data
+                    && saved[data.len()..].iter().all(|b| *b == 0)
+                {
+                    return;
+                }
+                // Skip unchanged 64-byte groups while preserving texel
+                // alignment. The last partial texel is zero padded below.
+                let skip = if known {
+                    saved
+                        .chunks_exact(64)
+                        .zip(data.chunks_exact(64))
+                        .take_while(|(a, b)| a == b)
+                        .count()
+                        * 64
+                } else {
+                    0
+                };
+                let mut stop = data.len();
+                if known && stop % 16 == 0 {
+                    while stop >= skip + 64 && saved[stop - 64..stop] == data[stop - 64..stop] {
+                        stop -= 64;
+                    }
+                }
+                saved[skip..stop].copy_from_slice(&data[skip..stop]);
+                saved[data.len()..].fill(0);
+                (offset + skip as u64, &data[skip..stop])
+            }
         };
         let mut byte_offset = 0usize;
         let mut texel_offset = offset / INSTANCE_TEXTURE_TEXEL_SIZE;
