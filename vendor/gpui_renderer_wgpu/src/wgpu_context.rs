@@ -384,13 +384,16 @@ impl WgpuContext {
         } else {
             wgpu::Instance::new(descriptor)
         };
-        // wgpu renders into its own framebuffer with a depth attachment.
+        // wgpu renders into its own framebuffer.
         // Presentation only blits color into the browser's default framebuffer.
         // Select its attributes before the backend acquires the same context.
         if preference == WebBackendPreference::WebGl {
             let options = js_sys::Object::new();
-            for key in ["antialias", "depth"] {
-                js_sys::Reflect::set(&options, &key.into(), &false.into())
+            // A second window can otherwise add a refresh interval to
+            // GPU queries on the first. This is a hint: backends without
+            // low-latency presentation keep the normal compositor path.
+            for (key, value) in [("antialias", false), ("depth", false), ("desynchronized", true)] {
+                js_sys::Reflect::set(&options, &key.into(), &value.into())
                     .map_err(|_| anyhow::anyhow!("Cannot set WebGL canvas options"))?;
             }
             canvas
