@@ -132,6 +132,15 @@ pub(super) fn pack(mut marks: &[Mark]) -> Option<Vec<u8>> {
 }
 
 pub(super) fn unpack(bytes: &[u8]) -> Option<Vec<Mark>> {
+    let mut marks = Vec::with_capacity(PAGE);
+    visit(bytes, |mark| {
+        marks.push(mark);
+        Some(())
+    })?;
+    Some(marks)
+}
+
+pub(super) fn visit(bytes: &[u8], mut emit: impl FnMut(Mark) -> Option<()>) -> Option<()> {
     let (size, _) = block::uncompressed_size(bytes).ok()?;
     if size > 1 + RUNS * HEADER + PAGE * POINT {
         return None;
@@ -148,7 +157,7 @@ pub(super) fn unpack(bytes: &[u8]) -> Option<Vec<Mark>> {
         return None;
     }
     let width = points.len() / POINT;
-    let mut marks = Vec::with_capacity(PAGE);
+    let mut entries = 0;
     let mut predictor = Predictor::default();
     let mut pos = 0;
     for i in 0..n {
@@ -158,11 +167,12 @@ pub(super) fn unpack(bytes: &[u8]) -> Option<Vec<Mark>> {
         let end = tag & END != 0;
         if (count == 0 && tag != END)
             || pos + count > width
-            || marks.len() + count + usize::from(end) > PAGE
+            || entries + count + usize::from(end) > PAGE
             || !Command::Point(brush, seed).valid()
         {
             return None;
         }
+        entries += count + usize::from(end);
         let mut previous = (tag & CONTINUED != 0).then_some(seed);
         let mut predicted = 0;
         for j in pos..pos + count {
@@ -183,23 +193,23 @@ pub(super) fn unpack(bytes: &[u8]) -> Option<Vec<Mark>> {
                 return None;
             }
             predicted = next_spacing(brush, previous, sample, spacing);
-            marks.push(Mark {
+            emit(Mark {
                 client,
                 stroke,
                 kind: MarkKind::Point(brush, sample, segment),
-            });
+            })?;
             previous = Some(sample);
         }
         pos += count;
         if end {
-            marks.push(Mark {
+            emit(Mark {
                 client,
                 stroke,
                 kind: MarkKind::End,
-            });
+            })?;
         }
     }
-    (marks.len() == PAGE && pos == width).then_some(marks)
+    (entries == PAGE && pos == width).then_some(())
 }
 
 #[cfg(test)]

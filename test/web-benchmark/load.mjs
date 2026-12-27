@@ -229,6 +229,13 @@ async function prepareGraphics(page, preference = graphics) {
   }, preference);
 }
 
+// V8 reports managed heap and external storage separately. The latter can
+// overlap the WASM and history counters. Never sum all four or force GC.
+async function heapUsage(session) {
+  const { usedSize, totalSize, backingStorageSize } = await session.send("Runtime.getHeapUsage");
+  return { usedSize, totalSize, backingStorageSize };
+}
+
 async function observe(browser, url, name, traceStartup = false, context = null) {
   const page = context ? await context.newPage() : await browser.newPage({ viewport: { width: 1280, height: 800 } });
   const preference = traceStartup ? joinGraphics : graphics;
@@ -249,6 +256,9 @@ async function observe(browser, url, name, traceStartup = false, context = null)
       stats.probe?.raf();
       if (last && stats.recording) stats.gaps.push(now - last);
       if (last && !stats.joined) stats.startupMaxGapMs = Math.max(stats.startupMaxGapMs ?? 0, now - last);
+      if (last && stats.bytes && !stats.joined) {
+        stats.syncMaxGapMs = Math.max(stats.syncMaxGapMs ?? 0, now - last);
+      }
       last = now;
       requestAnimationFrame(frame);
     }
@@ -267,7 +277,7 @@ async function observe(browser, url, name, traceStartup = false, context = null)
           stats.bytes += data.byteLength;
           let offset = data.getUint32(8, true);
           if (data.getUint8(12) === 17) {
-            stats.checkpoint ??= { offset, bytes: 0, decodeMs: 0, parts: 0 };
+            stats.checkpoint ??= { offset, bytes: 0, dispatchMs: 0, parts: 0 };
             handler.call(this, event);
             const elapsed = performance.now() - start;
             if (data.getUint8(13) === 0) {
@@ -276,7 +286,9 @@ async function observe(browser, url, name, traceStartup = false, context = null)
               stats.checkpoint.firstPartBytes = data.byteLength;
             }
             stats.checkpoint.bytes += data.byteLength;
-            stats.checkpoint.decodeMs += elapsed;
+            // The app can yield between parts. The handler measures only
+            // synchronous dispatch, not deferred validation and replay.
+            stats.checkpoint.dispatchMs += elapsed;
             stats.checkpoint.parts++;
             return;
           }
@@ -327,6 +339,9 @@ async function observe(browser, url, name, traceStartup = false, context = null)
     }, true);
   });
   const result = await join(page, url + "/?room=" + name, preference);
+  const session = await page.context().newCDPSession(page);
+  result.v8 = await heapUsage(session);
+  await session.detach();
   return { page, errors, ...result };
 }
 
@@ -348,7 +363,8 @@ async function join(page, address, preference = graphics) {
   await page.goto(address);
   await chooseGraphics(page, preference);
   await page.locator("#startup button").click();
-  await page.waitForFunction(() => window.stats.ready && document.body.hasAttribute("data-ready"), null, { timeout: 90000 });
+  await page.waitForFunction(() => window.stats.ready && document.body.hasAttribute("data-ready")
+    && !document.body.hasAttribute("data-catching-up"), null, { timeout: 90000 });
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await page.waitForFunction(() => !document.body.hasAttribute("data-painting"));
   const joinMs = performance.now() - start;
@@ -359,7 +375,7 @@ async function join(page, address, preference = graphics) {
       .filter(entry => new URL(entry.name).pathname.endsWith("/drawpile_bg.wasm"))
       .map(({transferSize, encodedBodySize}) => ({transferSize, encodedBodySize}));
     return { bytes, checkpoint, firstReady, offset, replay, startupMaxGapMs: window.stats.startupMaxGapMs,
-      wasmRequests,
+      wasmRequests, syncMaxGapMs: window.stats.syncMaxGapMs,
       renderer: window.benchmarkRenderer, wasmBytes: window.benchmarkMemory.buffer.byteLength,
       historyBufferBytes: window.benchmarkHistoryBytes?.(),
       ...(window.stats.clickedMs != null && { navigationEpochMs: performance.timeOrigin, clickedMs: window.stats.clickedMs }) };
@@ -441,7 +457,8 @@ async function openProject(browser, url, path, png, mode) {
   await local.locator("#startup button").first().click();
   await local.waitForSelector("body[data-ready]");
   const renderer = await local.evaluate(() => window.benchmarkRenderer);
-  if (graphics !== "auto") assert.equal(renderer, "webgl2");
+  // The app default only forces WebGL2 inside a shared room.
+  if (["select-webgl2", "webgl2"].includes(graphics)) assert.equal(renderer, "webgl2");
   const warmup = await local.evaluate(() => new Promise(resolve => {
     const start = performance.now();
     window.openGaps = [];
@@ -466,6 +483,7 @@ async function openProject(browser, url, path, png, mode) {
   await local.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await local.waitForFunction(() => !document.body.hasAttribute("data-painting"));
   const openMs = performance.now() - begin;
+  const retained = await local.evaluate(() => window.benchmarkHistoryBytes?.());
   const {openWasm, gaps} = await local.evaluate(() => ({
     openWasm: window.benchmarkMemory.buffer.byteLength, gaps: window.openGaps,
   }));
@@ -485,6 +503,8 @@ async function openProject(browser, url, path, png, mode) {
     await local.locator("#load-status").filter({ hasText: "%" }).waitFor({ state: "visible" });
     await local.locator("#cancel-load").click();
     await local.waitForFunction(() => !document.body.hasAttribute("data-loading"));
+    assert.equal(await local.evaluate(() => window.benchmarkHistoryBytes?.()), retained,
+      "cancelled import must release its temporary history");
     const kept = createHash("sha256").update(await exportPng({page: local, localMode: true})).digest("hex");
     assert.equal(kept, png, "cancel must leave the current project untouched");
     assert.deepEqual(issues, []);
@@ -543,6 +563,7 @@ async function run(browser, url, count) {
   const profile = joinProcess === "tab"
     ? await browser.newContext({ viewport: { width: 1280, height: 800 } }) : null;
   const live = await observe(browser, url, name, false, profile);
+  const memorySession = await live.page.context().newCDPSession(live.page);
   const before = resources();
   latency.length = 0;
   const schedule = [], delivery = [], windows = [];
@@ -559,6 +580,7 @@ async function run(browser, url, count) {
         painting: document.body.hasAttribute("data-painting") };
     });
     const { gaps, ...metrics } = snapshot;
+    metrics.v8 = await heapUsage(memorySession);
     const acknowledged = latency.slice(lastAck);
     lastAck = latency.length;
     const record = { writers: count, pattern, interval, elapsedMs: Math.round(performance.now() - start),
@@ -659,6 +681,8 @@ async function run(browser, url, count) {
   assert.equal(liveStats.offset, expected);
   const settledMs = performance.now() - start;
   const after = resources();
+  const v8 = await heapUsage(memorySession);
+  await memorySession.detach();
   const observer = await joining;
   if (sampleError) throw sampleError;
   if (observer) {
@@ -674,7 +698,8 @@ async function run(browser, url, count) {
   const counts = frameCounts(liveStats.gaps);
   writeFileSync(resolve(out, "live-" + count + ".json"), JSON.stringify({
     expected, elapsed, settledMs, windows, frameGapMs: summary(liveStats.gaps), frameCounts: counts,
-    wasmBytes: liveStats.wasmBytes, longTasks: liveStats.longTasks.length, server: after,
+    wasmBytes: liveStats.wasmBytes, historyBufferBytes: liveStats.historyBufferBytes, v8,
+    longTasks: liveStats.longTasks.length, server: after,
   }, null, 2));
   const late = await observe(browser, url, name);
   const joined = resources();
@@ -785,14 +810,15 @@ async function run(browser, url, count) {
     server: { cores: (after.cpu - before.cpu) * 1000 / (after.at - before.at), rssBytes: after.rss,
       peakBytes: after.peak, joinedRssBytes: joined.rss, joinedPeakBytes: joined.peak,
       deliveredBytes: peers.reduce((total,p) => total + p.bytes,0) },
-    browser: { renderer: live.renderer, syncMs: summary(liveStats.calls), frameGapMs: summary(liveStats.gaps),
+    browser: { renderer: live.renderer, v8, lateJoinV8: late.v8,
+      syncMs: summary(liveStats.calls), frameGapMs: summary(liveStats.gaps),
       frameCounts: counts,
       editMs: Object.fromEntries(Object.entries(liveStats.edits).map(([name, times]) =>
         [name, { count: times.length, ...summary(times) }])),
       longTasks: liveStats.longTasks.length, longestTaskMs: Math.max(0, ...liveStats.longTasks),
       wasmBytes: liveStats.wasmBytes, historyBufferBytes: liveStats.historyBufferBytes, lateJoinWasmBytes: late.wasmBytes,
       lateJoinHistoryBufferBytes: late.historyBufferBytes, lateJoinWasmRequests: late.wasmRequests,
-      lateJoinMaxGapMs: late.startupMaxGapMs,
+      lateJoinMaxGapMs: late.startupMaxGapMs, lateJoinSyncMaxGapMs: late.syncMaxGapMs,
       lateJoinMs: late.joinMs, lateJoinBytes: late.bytes,
       checkpoint: late.checkpoint, replay: late.replay, warm, restoredEditMs, zoom16Ms: zoom },
   };

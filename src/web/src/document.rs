@@ -74,30 +74,39 @@ struct PenIndex {
 }
 
 impl PenIndex {
-    fn build(marks: &[Mark]) -> Option<Self> {
-        let mut index = Self {
+    fn empty() -> Self {
+        Self {
             min_stroke: u64::MAX,
             max_stroke: 0,
             first: (255, 255),
             last: (0, 0),
-        };
+        }
+    }
+
+    fn build(marks: &[Mark]) -> Option<Self> {
+        let mut index = Self::empty();
         for mark in marks {
-            // Strokes may interleave. The first and last entries alone do
-            // not determine the minimum and maximum stroke in a page.
-            index.min_stroke = index.min_stroke.min(mark.stroke);
-            index.max_stroke = index.max_stroke.max(mark.stroke);
-            match mark.kind {
-                MarkKind::Point(_, _, s) => {
-                    index.first.0 = index.first.0.min(s.first.0);
-                    index.first.1 = index.first.1.min(s.first.1);
-                    index.last.0 = index.last.0.max(s.last.0);
-                    index.last.1 = index.last.1.max(s.last.1);
-                }
-                MarkKind::End => {}
-                _ => return None,
-            }
+            index.include(mark)?;
         }
         Some(index)
+    }
+
+    fn include(&mut self, mark: &Mark) -> Option<()> {
+        // Strokes may interleave. The first and last entries alone do
+        // not determine the minimum and maximum stroke in a page.
+        self.min_stroke = self.min_stroke.min(mark.stroke);
+        self.max_stroke = self.max_stroke.max(mark.stroke);
+        match mark.kind {
+            MarkKind::Point(_, _, s) => {
+                self.first.0 = self.first.0.min(s.first.0);
+                self.first.1 = self.first.1.min(s.first.1);
+                self.last.0 = self.last.0.max(s.last.0);
+                self.last.1 = self.last.1.max(s.last.1);
+            }
+            MarkKind::End => {}
+            _ => return None,
+        }
+        Some(())
     }
 
     fn intersects(&self, tiles: &BTreeSet<TileId>) -> bool {
@@ -140,10 +149,21 @@ mod sealed_marks {
         deserializer: D,
     ) -> Result<PackedMarks, D::Error> {
         let bytes: &[u8] = serde::Deserialize::deserialize(deserializer)?;
-        let marks = decode(bytes).ok_or_else(|| D::Error::custom("invalid sealed mark page"))?;
+        let pen = if let Some(data) = bytes.strip_prefix(pen_page::TAG) {
+            // Validate every point while constructing the index. Avoid a
+            // temporary Vec<Mark> and a second scan on every layer at join.
+            let mut index = PenIndex::empty();
+            pen_page::visit(data, |mark| index.include(&mark))
+                .ok_or_else(|| D::Error::custom("invalid pen page"))?;
+            Some(index)
+        } else {
+            let marks =
+                decode(bytes).ok_or_else(|| D::Error::custom("invalid sealed mark page"))?;
+            PenIndex::build(&marks)
+        };
         Ok(PackedMarks {
             bytes: bytes.to_vec().into(),
-            pen: PenIndex::build(&marks),
+            pen,
         })
     }
 }

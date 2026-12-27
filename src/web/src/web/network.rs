@@ -3,8 +3,94 @@ use super::Board;
 use crate::{checkpoint::Incoming, session::Replica, wire};
 use gpui::Context;
 use std::time::Duration;
+use std::{cell::RefCell, collections::VecDeque, rc::Rc};
 use wasm_bindgen::prelude::*;
 use web_sys::{CloseEvent, MessageEvent, UrlSearchParams, WebSocket};
+
+// Chrome can deliver the entire checkpoint and its trailing log before
+// the next animation frame. Yield after a few milliseconds of decoding.
+// Keep the queue per socket so an old connection cannot mutate a new one.
+#[derive(Default)]
+struct CatchUp {
+    frames: VecDeque<js_sys::ArrayBuffer>,
+    bytes: usize,
+    scheduled: bool,
+    live: bool,
+    spent: f64,
+}
+
+fn room_receiver(
+    ws: WebSocket,
+    apply: impl FnMut(JsValue) + 'static,
+) -> Closure<dyn FnMut(MessageEvent)> {
+    let clock = web_sys::window().unwrap().performance().unwrap();
+    let state = Rc::new(RefCell::new(CatchUp::default()));
+    let apply = Rc::new(RefCell::new(apply));
+    Closure::new(move |event: MessageEvent| {
+        let data = event.data();
+        if data.is_string() || (state.borrow().live && !state.borrow().scheduled) {
+            apply.borrow_mut()(data);
+            return;
+        }
+        let buffer: js_sys::ArrayBuffer = data.unchecked_into();
+        let mut queue = state.borrow_mut();
+        let len = buffer.byte_length() as usize;
+        if len < 13
+            || len > crate::checkpoint::MAX_BYTES + wire::MAX_LOG_BYTES - queue.bytes
+            || queue.frames.len() >= wire::MAX_BATCHES
+        {
+            let _ = ws.close();
+            return;
+        }
+        if !queue.scheduled && queue.spent < 5. {
+            let start = clock.now();
+            queue.live = js_sys::Uint8Array::new(&buffer).get_index(12) == 1;
+            apply.borrow_mut()(buffer.into());
+            queue.spent += clock.now() - start;
+            return;
+        }
+        queue.bytes += len;
+        queue.frames.push_back(buffer);
+        if queue.scheduled {
+            return;
+        }
+        queue.scheduled = true;
+        drop(queue);
+        let state = state.clone();
+        let apply = apply.clone();
+        let clock = clock.clone();
+        let ws = ws.clone();
+        wasm_bindgen_futures::spawn_local(async move {
+            let _ = wasm_bindgen_futures::JsFuture::from(super::tools::yield_to_browser()).await;
+            let mut start = clock.now();
+            while ws.ready_state() == WebSocket::OPEN {
+                let frame = {
+                    let mut queue = state.borrow_mut();
+                    let Some(frame) = queue.frames.pop_front() else {
+                        queue.scheduled = false;
+                        queue.spent = clock.now() - start;
+                        if queue.live {
+                            queue.frames = VecDeque::new();
+                        }
+                        return;
+                    };
+                    queue.bytes -= frame.byte_length() as usize;
+                    frame
+                };
+                let ready = js_sys::Uint8Array::new(&frame).get_index(12) == 1;
+                apply.borrow_mut()(frame.into());
+                if ready {
+                    state.borrow_mut().live = true;
+                }
+                if clock.now() - start >= 5. {
+                    let _ = wasm_bindgen_futures::JsFuture::from(super::tools::yield_to_browser())
+                        .await;
+                    start = clock.now();
+                }
+            }
+        });
+    })
+}
 
 pub struct Connection {
     url: String,
@@ -112,6 +198,13 @@ impl Board {
     }
 
     fn connect(&mut self, cx: &mut Context<Self>) {
+        let body = web_sys::window()
+            .unwrap()
+            .document()
+            .unwrap()
+            .body()
+            .unwrap();
+        let _ = body.set_attribute("data-catching-up", "");
         let connection = self.connection.as_mut().unwrap();
         let url = format!(
             "{}?epoch={}&offset={}&checkpoint={}&packed={}",
@@ -138,10 +231,9 @@ impl Board {
         let board = cx.weak_entity();
         let mut incoming: Option<Incoming> = None;
         let mut parts = js_sys::Array::new();
-        let message = Closure::<dyn FnMut(MessageEvent)>::new(move |event: MessageEvent| {
+        let message = room_receiver(ws.clone(), move |data: JsValue| {
             let _ = board.update(&mut app, |board, cx| {
                 let connection = board.connection.as_mut().unwrap();
-                let data = event.data();
                 if let Some(text) = data.as_string() {
                     let mut fields = text.split(':').map(str::parse::<u64>);
                     if let (Some(Ok(client)), Some(Ok(base_owner)), Some(Ok(last))) =
@@ -201,6 +293,7 @@ impl Board {
                     return;
                 };
                 if connected {
+                    let _ = body.remove_attribute("data-catching-up");
                     connection.status = "Connected";
                     connection.retry = 0;
                     board.flush(cx);
