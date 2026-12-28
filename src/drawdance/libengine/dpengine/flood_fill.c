@@ -41,7 +41,6 @@
 #include <dpcommon/conversions.h>
 #include <dpcommon/geom.h>
 #include <dpcommon/queue.h>
-#include <math.h>
 #include <helpers.h> // M_PI
 
 
@@ -1060,84 +1059,93 @@ static void expand_edges(int canvas_width, int canvas_height, int expand_min_x,
                        img_width, img_height, x_start, width);
 }
 
-static float *generate_gaussian_kernel(int radius)
+static float box_result(double sum, int k)
 {
-    // Based on Krita's Gaussian kernel generation, see license above.
-    int diameter = get_kernel_diameter(radius);
-    float *kernel = DP_malloc(DP_int_to_size(diameter) * sizeof(*kernel));
-    float r = DP_int_to_float(radius);
-    float r_squared = r * r;
-    float multiplicand = 1.0f / (2.0f * (float)M_PI * r_squared);
-    float exponent_multiplicand = 1.0f / (2.0f * r_squared);
-    float total = 0.0f;
-
-    for (int x = 0; x < diameter; ++x) {
-        int distance = abs(radius - x);
-        float d_squared = DP_int_to_float(distance * distance);
-        float k = multiplicand
-                * expf(-(d_squared + r_squared) * exponent_multiplicand);
-        kernel[x] = k;
-        total += k;
+    double value = sum / DP_int_to_double(k);
+    if (value < 1e-6f) {
+        return 0.0f;
     }
-
-    for (int i = 0; i < diameter; ++i) {
-        kernel[i] /= total;
+    else if (value > 1.0f) {
+        return 1.0f;
     }
-
-    return kernel;
+    else {
+        return DP_double_to_float(value);
+    }
 }
 
-static void blur_horizontally(float *dst, const float *src, int x0, int y0,
-                              int width, const float *kernel, int radius)
+static void box_blur_horizontal(float *dst, const float *src, int width,
+                                int height, int r, int k)
 {
-    int left = DP_max_int(x0 - radius, 0);
-    int right = DP_min_int(x0 + radius, width - 1);
-    float result = 0.0f;
-    for (int x = left; x <= right; ++x) {
-        result += src[y0 * width + x] * kernel[x - x0 + radius];
+    for (int y = 0; y < height; ++y) {
+        const float *in = src + y * width;
+        float *out = dst + (y * width);
+        double sum = 0.0;
+
+        for (int x = 0; x <= r && x < width; ++x) {
+            sum += in[x];
+        }
+
+        for (int x = 0; x < width; ++x) {
+            out[x] = box_result(sum, k);
+            if (x + r + 1 < width) {
+                sum += in[x + r + 1];
+            }
+            if (x - r >= 0) {
+                sum -= in[x - r];
+            }
+        }
     }
-    dst[y0 * width + x0] = result;
 }
 
-static void blur_vertically(float *dst, const float *src, int x0, int y0,
-                            int width, int height, const float *kernel,
-                            int radius)
+static void box_blur_vertical(float *dst, const float *src, int width,
+                              int height, int r, int k)
 {
-    int top = DP_max_int(y0 - radius, 0);
-    int bottom = DP_min_int(y0 + radius, height - 1);
-    float result = 0.0f;
-    for (int y = top; y <= bottom; ++y) {
-        result += src[y * width + x0] * kernel[y - y0 + radius];
+    for (int x = 0; x < width; ++x) {
+        double sum = 0.0;
+
+        for (int y = 0; y <= r && y < height; ++y) {
+            const float *in = src + (y * width);
+            sum += in[x];
+        }
+
+        for (int y = 0; y < height; ++y) {
+            float *out = dst + y * width;
+            out[x] = box_result(sum, k);
+            if (y + r + 1 < height) {
+                const float *in = src + ((y + r + 1) * width);
+                sum += in[x];
+            }
+            if (y - r >= 0) {
+                const float *in = src + ((y - r) * width);
+                sum -= in[x];
+            }
+        }
     }
-    dst[y0 * width + x0] = result;
 }
 
 static void feather_mask(DP_FillContext *c, float *mask, float *tmp, int width,
                          int height, int radius)
 {
-    // This is a classic two-pass gaussian blur. We create a one-dimensional
-    // gaussian kernel, then blur once horizontally to a temporary buffer and
-    // then vertically back into the original image.
-    float *kernel = generate_gaussian_kernel(radius);
-    for (int y = 0; y < height; ++y) {
-        if (is_cancelled(c)) {
-            DP_free(kernel);
-            return;
-        }
-        for (int x = 0; x < width; ++x) {
-            blur_horizontally(tmp, mask, x, y, width, kernel, radius);
-        }
+    int r1 = (radius + 1) / 2;
+    int k1 = r1 * 2 + 1;
+    box_blur_horizontal(tmp, mask, width, height, r1, k1);
+    if (is_cancelled(c)) {
+        return;
     }
-    for (int y = 0; y < height; ++y) {
-        if (is_cancelled(c)) {
-            DP_free(kernel);
-            return;
-        }
-        for (int x = 0; x < width; ++x) {
-            blur_vertically(mask, tmp, x, y, width, height, kernel, radius);
-        }
+
+    box_blur_vertical(mask, tmp, width, height, r1, k1);
+    if (is_cancelled(c)) {
+        return;
     }
-    DP_free(kernel);
+
+    int r2 = radius / 2;
+    int k2 = r2 * 2 + 1;
+    box_blur_horizontal(tmp, mask, width, height, r2, k2);
+    if (is_cancelled(c)) {
+        return;
+    }
+
+    box_blur_vertical(mask, tmp, width, height, r2, k2);
 }
 
 static float *make_mask(DP_FillContext *c,
