@@ -97,7 +97,7 @@ impl RoomLog {
         base_owner: u64,
         offset: usize,
         batches: &[Vec<u8>],
-    ) -> io::Result<Option<std::time::Instant>> {
+    ) -> io::Result<std::time::Instant> {
         let write = self.db.begin_write().map_err(io::Error::other)?;
         {
             let mut table = write.open_table(LOG).map_err(io::Error::other)?;
@@ -120,7 +120,7 @@ impl RoomLog {
                     .map_err(io::Error::other)?;
             }
         }
-        let commit = super::profile_ack().then(std::time::Instant::now);
+        let commit = std::time::Instant::now();
         write.commit().map_err(io::Error::other)?;
         Ok(commit)
     }

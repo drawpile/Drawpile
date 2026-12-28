@@ -261,6 +261,49 @@ mod server {
         }
     }
 
+    #[derive(Default)]
+    struct StoragePressure {
+        burst: Option<Instant>,
+        slow: Option<Instant>,
+    }
+
+    impl StoragePressure {
+        fn record(&mut self, stored: Instant, duration: Duration, edits: usize) {
+            if edits >= wire::SYNC_LIMIT {
+                self.burst = Some(stored);
+            }
+            if duration >= Duration::from_millis(4) {
+                self.slow = Some(stored);
+            }
+        }
+
+        fn active(&self, now: Instant) -> bool {
+            self.burst
+                .is_some_and(|at| now - at < Duration::from_secs(1))
+                && self
+                    .slow
+                    .is_some_and(|at| now - at < Duration::from_millis(100))
+        }
+    }
+
+    #[test]
+    fn only_recent_bursts_and_slow_storage_can_delay_a_write() {
+        let start = Instant::now();
+        let mut pressure = StoragePressure::default();
+        pressure.record(start, Duration::from_millis(10), 1);
+        assert!(!pressure.active(start));
+        let burst = start + Duration::from_millis(110);
+        pressure.record(burst, Duration::from_millis(1), 64);
+        assert!(!pressure.active(burst));
+        let slow = burst + Duration::from_millis(10);
+        pressure.record(slow, Duration::from_millis(5), 1);
+        assert!(pressure.active(slow));
+        assert!(!pressure.active(slow + Duration::from_millis(100)));
+        let quiet = burst + Duration::from_secs(1);
+        pressure.record(quiet, Duration::from_millis(5), 1);
+        assert!(!pressure.active(quiet));
+    }
+
     // One writer orders the room. Release the room lock while redb commits.
     async fn write_room(
         state: Arc<Mutex<Room>>,
@@ -272,7 +315,27 @@ mod server {
         let mut submissions = Vec::with_capacity(QUEUE_CAPACITY);
         let mut group = Vec::with_capacity(QUEUE_CAPACITY);
         let mut latest = HashMap::with_capacity(QUEUE_CAPACITY);
+        let mut pressure = StoragePressure::default();
         while queue.recv_many(&mut submissions, QUEUE_CAPACITY).await > 0 {
+            // A lone leader from a burst would otherwise block the remaining
+            // sockets on a second slow flush. Keep a single deadline and skip
+            // this entirely when storage is healthy or the room is quiet.
+            if submissions.len() < wire::SYNC_LIMIT && pressure.active(Instant::now()) {
+                let until = tokio::time::Instant::now() + Duration::from_millis(2);
+                while submissions.len() < QUEUE_CAPACITY / 2 && tokio::time::Instant::now() < until
+                {
+                    let remaining = QUEUE_CAPACITY - submissions.len();
+                    match tokio::time::timeout_at(
+                        until,
+                        queue.recv_many(&mut submissions, remaining),
+                    )
+                    .await
+                    {
+                        Ok(0) | Err(_) => break,
+                        Ok(_) => {}
+                    }
+                }
+            }
             let received = submissions[0].received;
             let dequeued = received.map(|_| Instant::now());
             let room = state.lock().await;
@@ -313,13 +376,14 @@ mod server {
                     return Err(std::io::Error::other("room log full"));
                 }
                 let commit = log.save(epoch, base_owner, offset, &encoded)?;
-                let stored = commit.map(|_| Instant::now());
+                let stored = Instant::now();
                 std::io::Result::Ok((group, encoded, commit, stored))
             })
             .await;
             let mut room = state.lock().await;
             match result {
                 Ok(Ok((batches, encoded, commit, stored))) => {
+                    pressure.record(stored, stored - commit, encoded.len());
                     let published = Published::live(epoch, offset, &encoded);
                     group = batches;
                     for (batch, bytes) in group.drain(..).zip(encoded) {
@@ -327,9 +391,7 @@ mod server {
                     }
                     debug_assert_eq!(published.end, room.history.len());
                     room.updated.send_replace(published);
-                    if let (Some(start), Some(dequeued), Some(commit), Some(stored)) =
-                        (received, dequeued, commit, stored)
-                    {
+                    if let (Some(start), Some(dequeued)) = (received, dequeued) {
                         let end = room.history.len();
                         drop(room);
                         // Match the echoed sequence range without logging user data.
