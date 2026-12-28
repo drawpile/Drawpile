@@ -257,3 +257,5 @@ node soak-report.mjs results/load-XXXXXX
 ```
 
 `soak-report.mjs` は WebGL 計測を外しても GPU プロセスの累積 CPU 時間差を実測経過秒で割って表示します。1000 ms/s が論理 CPU 1個分です。PID が変わった区間や欠測は「—」です。既存タブの参加前後の停止は rAF コールバックの実時刻から求め、参加ボタンのクリックをまたぐ間隔はそこで分割します。参加タブの `midJoin.startup.paintFrames` はクリックから参加完了までに `data-painting` を検出したフレーム数です。
+
+同じ `DRAWPILE_DISK_PROFILE=1` で `node join-isolation.mjs blank join prepared raw` を実行すると、条件ごとに新しいディスクプロファイルで既存タブのペン送信とフレーム間隔を測れます。`blank` は空タブの作成のみ、`join` は新しいタブで参加、`prepared` はあらかじめ開いた空タブで参加、`raw` は新しいタブで参加中に生のペン入力も発行します。この切り分け試験の入力は模擬ペン1本です。

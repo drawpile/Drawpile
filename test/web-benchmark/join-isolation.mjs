@@ -18,6 +18,7 @@ const server = spawn(process.env.DRAWPILE_SERVER ?? "target/release/server", [],
   stdio: ["ignore","pipe","inherit"], windowsHide:true,
 });
 const viewport = {width:1280, height:800};
+const diskProfile = process.env.DRAWPILE_DISK_PROFILE === "1";
 const modes = process.argv.slice(2);
 if (!modes.length) modes.push("blank", "home", "metered", "fetch", "invite", "join", "prepared", "raw");
 const results = [];
@@ -25,27 +26,45 @@ try {
   const [line] = await once(server.stdout,"data",{signal:AbortSignal.timeout(10000)});
   const url = line.toString().trim();
   for (const mode of modes) {
-    const browser = await chromium.launch({channel:"chrome",args: mode === "software" ? ["--disable-gpu"] : []});
+    const launch = {channel:"chrome",args: mode === "software" ? ["--disable-gpu"] : []};
+    const profile = diskProfile ? await chromium.launchPersistentContext("", {...launch, viewport}) : null;
+    const browser = profile?.browser() ?? await chromium.launch(launch);
     try {
-      const context = await browser.newContext({viewport});
-      const live = await context.newPage();
+      const context = profile ?? await browser.newContext({viewport});
+      const live = profile?.pages()[0] ?? await context.newPage();
+      const newPage = () => diskProfile || mode === "tab" ? context.newPage() : browser.newPage({viewport});
       const errors = [];
       live.on("pageerror", error => errors.push(error.message));
+      // wasm-bindgen can cache WebSocket methods when instantiating the module.
+      await live.addInitScript(() => {
+        window.WebSocket = class extends WebSocket {
+          constructor(...args) {
+            super(...args);
+            this.addEventListener("message", ({data}) => {
+              if (data instanceof ArrayBuffer && data.byteLength > 12 && new DataView(data).getUint8(12) === 1) {
+                window.syncReady = true;
+              }
+            });
+          }
+          send(data) {
+            if (window.stats?.probe) {
+              window.stats.probe.socket();
+              window.stats.sent.push(performance.now());
+            }
+            return super.send(data);
+          }
+        };
+      });
       await live.goto(url);
       await live.locator("#new-room").click();
-      await live.waitForSelector("body[data-ready]:not([data-catching-up])");
-      const prepared = mode === "prepared" ? await browser.newPage({viewport}) : null;
+      // A single pointerdown before the first sync loses the entire stroke.
+      await live.waitForFunction(() => window.syncReady &&
+        document.body.matches("body[data-ready]:not([data-catching-up],[data-draining])"));
+      await live.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      const prepared = mode === "prepared" ? await newPage() : null;
       await live.evaluate(raw => {
         const canvas = document.querySelector("canvas");
         window.stats = {gaps:[], sent:[]};
-        const original = WebSocket.prototype.send;
-        WebSocket.prototype.send = function(data) {
-          if (window.stats.probe) {
-            window.stats.probe.socket();
-            window.stats.sent.push(performance.now());
-          }
-          return original.call(this,data);
-        };
         let step = 0, last;
         const event = (kind,buttons) => canvas.dispatchEvent(new PointerEvent(kind,{
           pointerType:"pen",pointerId:77,button:kind==="pointerdown"?0:-1,
@@ -76,7 +95,7 @@ try {
       }
       await live.evaluate(()=>performance.mark("dp-probe"));
       await live.evaluate(startJoinProbe);
-      const page = prepared ?? (mode === "tab" ? await context.newPage() : await browser.newPage({viewport}));
+      const page = prepared ?? await newPage();
       page.on("pageerror", error => errors.push(error.message));
       if (mode === "metered" || mode === "fetch") await page.addInitScript(() => {
         Object.defineProperty(navigator, "connection", {value:{saveData:true}});
@@ -84,7 +103,7 @@ try {
       if (!["blank","tab","software"].includes(mode)) await page.goto(mode === "home" ? url : live.url());
       if (mode === "fetch") await page.evaluate(async () => (await fetch("./drawpile_bg.wasm")).arrayBuffer().then(b=>b.byteLength));
       if (["join","prepared","raw"].includes(mode)) {
-        await page.locator("#startup button").click();
+        await page.locator("#startup button").first().click();
         await page.waitForSelector("body[data-ready]:not([data-catching-up])");
       }
       await delay(650);
@@ -109,9 +128,12 @@ try {
       console.log(mode, "gap",report.maxGap.toFixed(1),"wall",ms.toFixed(1),"timer",report.maxTimerGap.ms.toFixed(1),
         "max send gap",report.maxMessageGap.ms.toFixed(1),"sends in stall",report.sentDuringGap,
         "relative to navigation", Math.round(fromMs-navigation),Math.round(toMs-navigation),"paints",timing.paints.map(Math.round));
-      results.push({mode,report,navigation,timing});
+      results.push({mode,diskProfile,report,navigation,timing});
       writeFileSync(resolve(out,"report.json"),JSON.stringify(results,null,2));
       if (errors.length) throw Error(errors.join(", "));
-    } finally {await browser.close();}
+    } finally {
+      if (profile) await profile.close();
+      else await browser.close();
+    }
   }
 } finally {server.kill();}
