@@ -260,6 +260,20 @@ node soak-report.mjs results/load-XXXXXX
 
 同じ `DRAWPILE_DISK_PROFILE=1` で `node join-isolation.mjs blank join prepared raw` を実行すると、条件ごとに新しいディスクプロファイルで既存タブのペン送信とフレーム間隔を測れます。`blank` は空タブの作成のみ、`join` は新しいタブで参加、`prepared` はあらかじめ開いた空タブで参加、`raw` は新しいタブで参加中に生のペン入力も発行します。この切り分け試験の入力は模擬ペン1本です。
 
+### 保存と描画コマンドを同時に測る
+
+上記の30分設定で `node load.mjs 128` の実行前に `DRAWPILE_PROFILE_ACK=1`、`DRAWPILE_PROFILE_GL=1`、`DRAWPILE_GL_PERIOD=31` を環境変数で指定します。短時間の比較ではサイクル数を5、参加を30秒、計測間隔を7にして、`DRAWPILE_TEST_SPILL=0` にします。計測後に次を実行します。
+
+```powershell
+node ack-report.mjs results/load-XXXXXX
+node gl-report.mjs results/load-XXXXXX
+node soak-report.mjs results/load-XXXXXX
+$env:DRAWPILE_BENCH_DBS = (Resolve-Path results/load-XXXXXX/rooms.redb).Path
+cargo test --locked --manifest-path ../../Cargo.toml --bin server room_log_stats -- --ignored --nocapture
+```
+
+`room_log_stats` は終了した試験の DB をメモリ上にコピーして調べます。複数の絶対パスは Windows ではセミコロン、Linux ではコロンで区切ります。`stored` はキーと値、`metadata` は索引など、`fragmentation` はページの未使用領域、`saved` は LZ4 で削減したバイト数です。`packed` は圧縮行数です。DB 全体のため、初期設定、ヘッダーと試験後の動作確認も含みます。
+
 ### ACK の経路を測る
 
 上のディスク保存試験と同じ設定で、サーバーも計測対応版にビルドしてから次の項目を変更します。2分間の高頻度入力で比較する例です。

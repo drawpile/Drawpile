@@ -125,6 +125,47 @@ mod tests {
     use super::*;
     use drawpile_web::session::Command;
 
+    // File sizes alone include redb's unused capacity. Inspect completed
+    // benchmark databases offline without acquiring a writer or logging edits.
+    #[test]
+    #[ignore = "requires DRAWPILE_BENCH_DBS with completed load runs"]
+    fn room_log_stats() -> Result<(), Box<dyn std::error::Error>> {
+        use redb::{ReadableTableMetadata, StorageBackend, backends::InMemoryBackend};
+        let paths = std::env::var_os("DRAWPILE_BENCH_DBS").ok_or("missing DRAWPILE_BENCH_DBS")?;
+        for path in std::env::split_paths(&paths) {
+            // The harness stops the server process after the last commit.
+            // Let redb recover its allocator on a private copy if needed.
+            let backend = InMemoryBackend::new();
+            let bytes = std::fs::read(&path)?;
+            backend.set_len(bytes.len() as u64)?;
+            backend.write(0, &bytes)?;
+            drop(bytes);
+            let db = Database::builder().create_with_backend(backend)?;
+            let read = db.begin_read()?;
+            let table = read.open_table(LOG)?;
+            let stats = table.stats()?;
+            let mut packed = 0u64;
+            let mut saved = 0u64;
+            for item in table.iter()? {
+                let (_, value) = item?;
+                if let Some(bytes) = value.value().strip_prefix(&[LZ4_FRAME]) {
+                    let (size, _) = block::uncompressed_size(bytes)?;
+                    packed += 1;
+                    saved += size.checked_sub(bytes.len()).ok_or("oversized block")? as u64;
+                }
+            }
+            println!(
+                "{} rows={} stored={} metadata={} fragmentation={} packed={packed} saved={saved}",
+                path.display(),
+                table.len()?,
+                stats.stored_bytes(),
+                stats.metadata_bytes(),
+                stats.fragmented_bytes()
+            );
+        }
+        Ok(())
+    }
+
     fn batch(id: u64) -> Batch {
         Batch {
             client: 7,
