@@ -239,3 +239,21 @@ node gl-report.mjs results/load-XXXXXX
 - `DRAWPILE_LOAD_JOIN_PROCESS=tab` で同じプロファイル内の2タブを比較できます。さらに `DRAWPILE_DISK_PROFILE=1` を指定すると Playwright の一時ディスクプロファイルを使用します。利用者の Chrome プロファイルは使用しません。このモードでは人数を1種類だけ指定します。
 - `DRAWPILE_TEST_CACHE_EXPIRY=1` で、計測終了後に途中参加側のキャッシュの有効期間だけを1 msに短縮し、期限切れ削除とその後の PNG 一致を確認します。比較用の旧版と `separate` では指定しません。
 - `DRAWPILE_PROFILE_GL=0` で WebGL の計測を解除します。ディスクプロファイルと期限切れ試験も既定では無効です。
+
+### ディスク保存プロファイルで128人・30分
+
+上の144秒試験と同じく `sketch`、Undo、ペンを有効にしてから次の設定に変更します。1サイクル60回の入力を100サイクル送り、20分時点で2タブ目が参加します。試験終了後に IndexedDB に退避した履歴を使った Undo とプロジェクトの復元を検証します。
+
+```powershell
+$env:DRAWPILE_LOAD_INTERVAL_MS = "300"
+$env:DRAWPILE_LOAD_CYCLES = "100"
+$env:DRAWPILE_LOAD_JOIN_SECONDS = "1200"
+$env:DRAWPILE_LOAD_JOIN_PROCESS = "tab"
+$env:DRAWPILE_DISK_PROFILE = "1"
+$env:DRAWPILE_PROFILE_GL = "0"
+$env:DRAWPILE_TEST_SPILL = "1"
+node load.mjs 128
+node soak-report.mjs results/load-XXXXXX
+```
+
+`soak-report.mjs` は WebGL 計測を外しても GPU プロセスの累積 CPU 時間差を実測経過秒で割って表示します。1000 ms/s が論理 CPU 1個分です。PID が変わった区間や欠測は「—」です。既存タブの参加前後の停止は rAF コールバックの実時刻から求め、参加ボタンのクリックをまたぐ間隔はそこで分割します。参加タブの `midJoin.startup.paintFrames` はクリックから参加完了までに `data-painting` を検出したフレーム数です。

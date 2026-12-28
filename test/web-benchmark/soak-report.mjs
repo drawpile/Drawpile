@@ -4,11 +4,12 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pauseSummary } from "./frame-pauses.mjs";
+import { gpuCpuRate, steadyWindows } from "./gpu-cpu.mjs";
 
 const dirs = process.argv.slice(2);
 assert(dirs.length, "Usage: node soak-report.mjs results/load-… [results/load-…]");
 const mb = bytes => (bytes / 1e6).toFixed(1);
-function browserReport(group) {
+function browserReport(group, midJoin) {
   const first = group.find(w => w.chrome?.privateBytes || w.chrome?.pssBytes);
   if (!first) return;
   const key = first.chrome.privateBytes ? "privateBytes" : "pssBytes";
@@ -20,23 +21,29 @@ function browserReport(group) {
   console.log("GPU プロセスの CPU 時間は直前の表示行からの差を経過秒で割った値。単位は CPU ミリ秒/秒。\n");
   console.log("| 経過秒 | プロセス数 | 全体 | 親 | 既存画面 | GPU プロセス | GPU プロセスの CPU ms/s | RSS 単純合計 | V8 ヒープ使用 | V8 外部 | 履歴メモリ | 退避中 |");
   console.log("|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|");
-  let previous;
+  const rateText = windows => {
+    const rate = gpuCpuRate(windows);
+    return rate == null ? "—" : (1000 * rate).toFixed(1);
+  };
+  let previous = 0;
   for (const [index, w] of group.entries()) {
     if (index && (index + 1) % 10 && index !== group.length - 1) continue;
     const c = w.chrome;
     const renderer = c?.processes.find(p => p.id === id);
     const gpu = c?.processes.find(p => p.type === "GPU");
     const parent = c?.processes.find(p => p.type === "browser");
-    const rate = gpu && previous?.gpu?.id === gpu.id && gpu.cpuTime >= previous.gpu.cpuTime
-      ? (1e6 * (gpu.cpuTime - previous.gpu.cpuTime) / (w.elapsedMs - previous.elapsedMs)).toFixed(1)
-      : "—";
-    previous = {gpu, elapsedMs: w.elapsedMs};
+    const rate = rateText(group.slice(previous, index + 1));
+    previous = index;
     const columns = [c?.[key], parent?.[key], renderer?.[key], gpu?.[key]].map(format);
     const rest = [c?.rssBytes, w.v8?.usedSize, w.v8?.backingStorageSize,
       w.historyAllocatedBytes, w.historyOffloadedBytes];
     console.log(`| ${Math.round(w.elapsedMs/1000)} | ${c?.processes.length ?? "—"} | ${[...columns, rate, ...rest.map(format)].join(" | ")} |`);
   }
   console.log();
+  if (midJoin) {
+    const {before, after} = steadyWindows(group, midJoin);
+    console.log(`参加処理を除いた GPU プロセスの CPU 時間は参加前 ${rateText(before)} ms/s、参加後 ${rateText(after)} ms/s。\n`);
+  }
 }
 function printCounts(label, counts) {
   if (!counts) return;
@@ -78,7 +85,7 @@ for (const dir of dirs) {
       console.log(`| ${Math.round(end.elapsedMs/1000)} | ${mb(end.wasmBytes)} | ${delta} | ${buffers} | ${server} | ${gap} | ${tasks} | ${lag} |`);
     }
     console.log();
-    browserReport(group);
+    browserReport(group, complete?.midJoin);
     const { sampled, affected, missing, worst, counts, fullRun } = pauseSummary(group, complete);
     console.log(`フレーム間隔が25 ms以上の区間は観測${sampled}区間中${affected}区間、欠測${missing}区間。\n`);
     if (worst) {
