@@ -260,6 +260,12 @@ node soak-report.mjs results/load-XXXXXX
 
 同じ `DRAWPILE_DISK_PROFILE=1` で `node join-isolation.mjs blank join prepared raw` を実行すると、条件ごとに新しいディスクプロファイルで既存タブのペン送信とフレーム間隔を測れます。`blank` は空タブの作成のみ、`join` は新しいタブで参加、`prepared` はあらかじめ開いた空タブで参加、`raw` は新しいタブで参加中に生のペン入力も発行します。この切り分け試験の入力は模擬ペン1本です。
 
+### タブ作成時の画面更新と入力を調べる
+
+ディスク保存プロファイルの設定で `node join-isolation.mjs blank join prepared raw` を実行すると、空タブ、通常参加、準備済みタブ、フレームに依存しないペン入力を比較できます。`node join-isolation.mjs raw raw raw raw raw` は新規プロファイルで5回測定します。`wall` はブラウザの rAF コールバック、`blit` は WebGL2 の最終コピー呼び出し、`max send gap` は WebSocket 送信の最大間隔です。コピー完了後にモニターに表示された時刻は測っていません。
+
+128人試験の `DRAWPILE_LOAD_PEN=1` に `DRAWPILE_LOAD_RAW_PEN=1` を追加すると、rAF ごとの pointermove の代わりに16 msタイマーで pointerrawupdate を送ります。既存の rAF 間隔の計測はそのままです。`soak-report.mjs` と `midJoin.incumbent.timeline.maxBlitGap` で途中参加中の既存画面の転送間隔を確認できます。描画要求がない時間も含むため、連続入力時に比較します。ブラウザ試験の `run.json` は WASM と JS バインディングのハッシュを区別します。
+
 ### 保存と描画コマンドを同時に測る
 
 上記の30分設定で `node load.mjs 128` の実行前に `DRAWPILE_PROFILE_ACK=1`、`DRAWPILE_PROFILE_GL=1`、`DRAWPILE_GL_PERIOD=31` を環境変数で指定します。短時間の比較ではサイクル数を5、参加を30秒、計測間隔を7にして、`DRAWPILE_TEST_SPILL=0` にします。計測後に次を実行します。
@@ -294,6 +300,7 @@ ACK は Node が送信する直前から同じ編集が WebSocket で送信元�
 - `ack-report.mjs` は操作位置で照合し、模擬ユーザーの編集を含むコミットごとに4区間を集計します。`queueMs` は先頭の編集のデコード後からキュー取り出しまで、`prepareMs` は権限検証・符号化・書き込み開始待ち・挿入、`commitMs` は redb コミット、`publishMs` は保存後の履歴更新と配信通知までです。ソケット書き出し、通信、Node の受信待ちは往復時間に含まれます。区間ごとの p95 は加算できません。
 - `senderLoopMaxMs` は Node のイベントループの遅れを10 ms分解能で記録した6秒ごとの最大値です。`worst` に往復時間が最長の3グループが出ます。キュー時間はグループ先頭の値なので、最長の編集自身の待ち時間とは異なることがあります。
 - `allCommitMs` は初期設定を除いた全コミットの所要時間です。`penOnlyWorst` は模擬ユーザーを含まないペン専用コミットのうち保存が最も遅いものです。
+- `afterSlow` は計測区間で8 ms以上かかったコミットの直後の1グループを集計します。`queueMs` は後続グループ先頭のキュー待ち、`ackMs` と `penMs` はそのグループ内の模擬ユーザーと Chrome ペンの往復時間です。直前の保存中に到着したかどうかは区別しません。該当サンプルがゼロの項目は null です。
 - 新しい `commits.txt` の末尾2列は redb の挿入時間（µs）と履歴行数です。`db.insertMs` は書き込み開始後のテーブル取得から挿入・テーブル解放までで、`prepareMs` の一部です。`db.burstInsertMs` は8編集以上のグループだけを集計します。`db.records` は初期設定を除いた履歴行数、`db.batches` は同じ区間の編集数です。ペンだけのグループも含みます。以前のログでは `db` を省略します。
 - ブラウザのペンも有効なら `pen-echoes.json` に操作位置と送信からエコー受信までの時間を記録します。ペンの往復時間は `pen.ackMs`、最も遅かった操作と同じコミットの所要時間は `pen.worstPen` を参照してください。画面への反映時間や実機のペン入力遅延は含みません。以前のペン往復時間のないログではこれらの欄を省きます。
 - GPU の比較で `DRAWPILE_PROFILE_GL=1` と `DRAWPILE_GL_SPLIT=1` を組み合わせると描画と最終コピーを別々に測れます。`DRAWPILE_GL_ALPHA=0` または `1` は WebGL2 の表示バッファのアルファ設定だけを上書きします。通常の設定を検証する場合はこの変数を外します。
