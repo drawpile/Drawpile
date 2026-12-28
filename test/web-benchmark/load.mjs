@@ -267,7 +267,10 @@ async function observe(browser, url, name, traceStartup = false, context = null,
   await prepareGraphics(page, preference);
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
-  await page.addInitScript(() => {
+  await page.addInitScript(collectPen => {
+    const pending = new Map();
+    let penClient;
+    if (collectPen) window.penEchoes = [];
     const stats = window.stats = { offset: 0, ready: false, calls: [], gaps: [], longTasks: [], bytes: 0,
       replay: { frames: 0, packedFrames: 0, ms: 0, maxMs: 0 } };
     const decoder = new TextDecoder();
@@ -317,6 +320,12 @@ async function observe(browser, url, name, traceStartup = false, context = null,
     requestAnimationFrame(frame);
     window.WebSocket = class extends WebSocket {
       send(data) {
+        if (collectPen && stats.recording && typeof data !== "string") {
+          const view = ArrayBuffer.isView(data)
+            ? new DataView(data.buffer, data.byteOffset, data.byteLength) : new DataView(data);
+          penClient = view.getBigUint64(0, true);
+          pending.set(view.getBigUint64(8, true), performance.now());
+        }
         super.send(data);
         if (typeof data !== "string") stats.sent++;
       }
@@ -352,6 +361,11 @@ async function observe(browser, url, name, traceStartup = false, context = null,
             offset += data.getUint16(13, true);
           }
           for (let i = 13; !packed && i < data.byteLength; i += 2 + data.getUint16(i, true)) {
+            if (pending.size && data.getBigUint64(i + 2, true) === penClient) {
+              const id = data.getBigUint64(i + 10, true);
+              const sent = pending.get(id);
+              if (pending.delete(id)) window.penEchoes.push([offset, start - sent]);
+            }
             offset++;
             if (!stats.recording || data.getUint8(i + 18) !== 0) continue;
             const commands = JSON.parse(decoder.decode(new Uint8Array(event.data, i + 19, data.getUint16(i, true) - 17)));
@@ -385,7 +399,7 @@ async function observe(browser, url, name, traceStartup = false, context = null,
         };
       }
     };
-  });
+  }, profileAck && activePen);
   if (traceStartup) await page.addInitScript(() => {
     document.addEventListener("click", event => {
       if (event.target.closest("#startup button")) window.stats.clickedMs = performance.now();
@@ -903,6 +917,12 @@ async function run(browser, url, count) {
   // Exclude the extra edits used for cache and Undo verification below.
   if (profileAck) {
     await waitFor(() => commits.at(-1)?.split(" ")[2] >= expected, "server ACK profile");
+    if (pen) {
+      const replies = await live.page.evaluate(() => window.penEchoes);
+      assert.equal(replies.length, pen.batches, "missing browser pen ACK");
+      pen.ackMs = summary(replies.map(([, ms]) => ms));
+      writeFileSync(resolve(out, "pen-echoes.json"), JSON.stringify(replies));
+    }
     writeFileSync(resolve(out, "commits.txt"), commits.join("\n"));
     writeFileSync(resolve(out, "echoes.json"), JSON.stringify(Array.from(echoes.subarray(0, expected))));
   }

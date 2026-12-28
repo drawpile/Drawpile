@@ -12,8 +12,12 @@ function stats(values) {
   return {p50: q(.5), p95: q(.95), p99: q(.99), max: q(1)};
 }
 
-export function ackReport(lines, echoes) {
-  const groups = [], samples = [];
+export function ackReport(lines, echoes, firstOffset = 0, pen = []) {
+  const groups = [], samples = [], storage = [];
+  const penByOffset = new Map(pen);
+  assert.equal(penByOffset.size, pen.length, "duplicate pen offset");
+  let worstPen = null;
+  let penOnlyWorst = null;
   let slow = 0, end = 0;
   for (const line of lines) {
     if (end === echoes.length) break;
@@ -25,6 +29,15 @@ export function ackReport(lines, echoes) {
       commitMs: commit / 1000, publishMs: publish / 1000, ackMaxMs: 0, slow: 0};
     for (; end < +to; end++) {
       const ms = echoes[end];
+      const penMs = penByOffset.get(end);
+      if (penMs != null) {
+        assert(ms === 0 && Number.isFinite(penMs) && penMs >= 0, "invalid pen echo");
+        if (!worstPen || penMs > worstPen.ackMs) {
+          worstPen = {offset: end, ackMs: penMs, firstInGroup: end === group.from,
+            queueMs: group.queueMs, commitMs: group.commitMs, publishMs: group.publishMs};
+        }
+        penByOffset.delete(end);
+      }
       if (ms === 0) continue;
       assert(Number.isFinite(ms) && ms > 0, "invalid echo time");
       samples.push(ms);
@@ -33,13 +46,24 @@ export function ackReport(lines, echoes) {
     }
     slow += group.slow;
     if (group.ackMaxMs) groups.push(group);
+    // Measure storage separately even for traces without pen echo timestamps.
+    if (group.from >= firstOffset) {
+      storage.push(group.commitMs);
+      if (!group.ackMaxMs && (!penOnlyWorst || group.commitMs > penOnlyWorst.commitMs)) {
+        const {from, to, queueMs, commitMs, publishMs} = group;
+        penOnlyWorst = {from, to, queueMs, commitMs, publishMs};
+      }
+    }
   }
-  assert(end === echoes.length && samples.length, "missing measured echoes");
+  assert(end === echoes.length && samples.length && storage.length, "missing measured echoes");
+  assert.equal(penByOffset.size, 0, "unmatched pen echoes");
   const timings = {};
   for (const key of ["queueMs", "prepareMs", "commitMs", "publishMs"]) {
     timings[key] = stats(groups.map(g => g[key]));
   }
   return {count: samples.length, slow, ackMs: stats(samples), writerGroups: groups.length,
+    ...(pen.length && {pen: {count: pen.length, ackMs: stats(pen.map(([, ms]) => ms)), worstPen}}),
+    allGroups: storage.length, allCommitMs: stats(storage), penOnlyWorst,
     ...timings, worst: groups.sort((a, b) => b.ackMaxMs - a.ackMaxMs).slice(0, 3)};
 }
 
@@ -47,8 +71,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   assert(process.argv.length > 2, "Supply one or more ACK profile directories");
   for (const dir of process.argv.slice(2)) {
     const read = name => readFileSync(resolve(dir, name), "utf8");
-    const report = ackReport(read("commits.txt").trim().split(/\r?\n/), JSON.parse(read("echoes.json")));
     const run = JSON.parse(read("report.json")).runs[0];
+    const pen = run.browserPen?.ackMs ? JSON.parse(read("pen-echoes.json")) : [];
+    if (run.browserPen?.ackMs) assert.equal(pen.length, run.browserPen.batches);
+    const report = ackReport(read("commits.txt").trim().split(/\r?\n/),
+      JSON.parse(read("echoes.json")), run.writers + 1, pen);
     // Early traces included up to three cache checks in the run summary.
     // The echo array ends at the end of the timed workload.
     assert.equal(report.count, run.batches - run.writers - 1 - (run.browserPen?.batches ?? 0));
