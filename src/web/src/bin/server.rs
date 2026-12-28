@@ -30,12 +30,13 @@ mod server {
     use std::{
         collections::HashMap,
         sync::Arc,
-        time::{Duration, SystemTime, UNIX_EPOCH},
+        time::{Duration, Instant, SystemTime, UNIX_EPOCH},
     };
     use tokio::sync::{Mutex, Semaphore, mpsc, watch};
 
     const MAX_ROOMS: usize = 128;
     const MAX_FRAME: usize = 16 * 1024;
+    const QUEUE_CAPACITY: usize = 256;
 
     type Rooms = Arc<Mutex<HashMap<String, RoomHandle>>>;
     #[derive(Clone)]
@@ -47,12 +48,67 @@ mod server {
     struct Submission {
         batch: Batch,
         reject: mpsc::Sender<()>,
+        received: Option<Instant>,
+    }
+
+    fn profile_ack() -> bool {
+        static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *ENABLED.get_or_init(|| std::env::var("DRAWPILE_PROFILE_ACK").as_deref() == Ok("1"))
     }
     #[derive(Clone)]
     struct Server {
         rooms: Rooms,
         db: Arc<redb::Database>,
         snapshots: snapshots::Budget,
+    }
+
+    // Caught-up sockets can clone a committed frame directly from the
+    // notification. Only lagging or unaligned readers need the room lock.
+    struct Published {
+        start: usize,
+        end: usize,
+        frames: Vec<Bytes>,
+    }
+
+    impl Published {
+        fn cursor(end: usize) -> Self {
+            Self {
+                start: end,
+                end,
+                frames: Vec::new(),
+            }
+        }
+
+        fn live(epoch: u64, start: usize, batches: &[Vec<u8>]) -> Self {
+            let end = start + batches.len();
+            // Keep large pastes on the bounded history read path.
+            if batches.iter().map(Vec::len).sum::<usize>() > 64 * 1024 {
+                return Self::cursor(end);
+            }
+            let frames = batches
+                .chunks(wire::SYNC_LIMIT)
+                .enumerate()
+                .map(|(i, chunk)| {
+                    let offset = start + i * wire::SYNC_LIMIT;
+                    Bytes::from(wire::encode_sync(
+                        epoch,
+                        offset,
+                        offset + chunk.len() == end,
+                        chunk.iter().map(Vec::as_slice),
+                    ))
+                })
+                .collect();
+            Self { start, end, frames }
+        }
+
+        fn frame(&self, offset: usize) -> Option<(usize, Bytes)> {
+            let index = offset.checked_sub(self.start)?;
+            if !index.is_multiple_of(wire::SYNC_LIMIT) {
+                return None;
+            }
+            let frame = self.frames.get(index / wire::SYNC_LIMIT)?;
+            Some(((offset + wire::SYNC_LIMIT).min(self.end), frame.clone()))
+        }
     }
 
     struct Room {
@@ -63,7 +119,7 @@ mod server {
         last_id: HashMap<u64, u64>,
         base_owner: u64,
         layout: Document,
-        updated: watch::Sender<usize>,
+        updated: watch::Sender<Published>,
         snapshot: Option<Arc<snapshots::Snapshot>>,
     }
 
@@ -80,7 +136,7 @@ mod server {
                 last_id: HashMap::new(),
                 base_owner: 0,
                 layout: Document::default(),
-                updated: watch::channel(0).0,
+                updated: watch::channel(Published::cursor(0)).0,
                 snapshot: None,
             }
         }
@@ -195,31 +251,34 @@ mod server {
     impl RoomHandle {
         fn start(room: Room, log: store::RoomLog, budget: snapshots::Budget) -> Self {
             // A restored history may need several frames before the next live edit.
-            room.updated.send_replace(room.history.len());
+            room.updated
+                .send_replace(Published::cursor(room.history.len()));
             let state = Arc::new(Mutex::new(room));
-            let (queue, receiver) = mpsc::channel(256);
+            let (queue, receiver) = mpsc::channel(QUEUE_CAPACITY);
             tokio::spawn(snapshots::build(state.clone(), budget));
             tokio::spawn(write_room(state.clone(), log, receiver));
             Self { state, queue }
         }
     }
 
-    // One writer orders the room. Drain only currently queued work, without a
-    // batching delay, and release the room lock while redb commits the group.
+    // One writer orders the room. Release the room lock while redb commits.
     async fn write_room(
         state: Arc<Mutex<Room>>,
         log: store::RoomLog,
         mut queue: mpsc::Receiver<Submission>,
     ) {
-        const COMMIT_LIMIT: usize = 128;
-        let mut submissions = Vec::with_capacity(COMMIT_LIMIT);
-        let mut group = Vec::with_capacity(COMMIT_LIMIT);
-        let mut latest = HashMap::with_capacity(COMMIT_LIMIT);
-        while queue.recv_many(&mut submissions, COMMIT_LIMIT).await > 0 {
+        // If a disk flush stalls, drain the entire bounded backlog on the
+        // next commit without growing the queue.
+        let mut submissions = Vec::with_capacity(QUEUE_CAPACITY);
+        let mut group = Vec::with_capacity(QUEUE_CAPACITY);
+        let mut latest = HashMap::with_capacity(QUEUE_CAPACITY);
+        while queue.recv_many(&mut submissions, QUEUE_CAPACITY).await > 0 {
+            let received = submissions[0].received;
+            let dequeued = received.map(|_| Instant::now());
             let room = state.lock().await;
             let mut layout = room.layout.clone();
             latest.clear();
-            for Submission { batch, reject } in submissions.drain(..) {
+            for Submission { batch, reject, .. } in submissions.drain(..) {
                 let id = latest
                     .entry(batch.client)
                     .or_insert_with(|| room.last_id.get(&batch.client).copied().unwrap_or(0));
@@ -240,7 +299,7 @@ mod server {
             let epoch = room.epoch;
             let base_owner = room.base_owner;
             if offset + group.len() > wire::MAX_BATCHES {
-                room.updated.send_replace(usize::MAX);
+                room.updated.send_replace(Published::cursor(usize::MAX));
                 return;
             }
             let remaining = wire::MAX_LOG_BYTES.saturating_sub(room.history_bytes);
@@ -253,22 +312,39 @@ mod server {
                 if encoded.iter().map(|b| b.len() + 2).sum::<usize>() > remaining {
                     return Err(std::io::Error::other("room log full"));
                 }
-                log.save(epoch, base_owner, offset, &encoded)?;
-                std::io::Result::Ok((group, encoded))
+                let commit = log.save(epoch, base_owner, offset, &encoded)?;
+                let stored = commit.map(|_| Instant::now());
+                std::io::Result::Ok((group, encoded, commit, stored))
             })
             .await;
             let mut room = state.lock().await;
             match result {
-                Ok(Ok((batches, encoded))) => {
+                Ok(Ok((batches, encoded, commit, stored))) => {
+                    let published = Published::live(epoch, offset, &encoded);
                     group = batches;
                     for (batch, bytes) in group.drain(..).zip(encoded) {
                         room.append_encoded(batch, bytes);
                     }
-                    room.updated.send_replace(room.history.len());
+                    debug_assert_eq!(published.end, room.history.len());
+                    room.updated.send_replace(published);
+                    if let (Some(start), Some(dequeued), Some(commit), Some(stored)) =
+                        (received, dequeued, commit, stored)
+                    {
+                        let end = room.history.len();
+                        drop(room);
+                        // Match the echoed sequence range without logging user data.
+                        println!(
+                            "ack {offset} {end} {} {} {} {}",
+                            (dequeued - start).as_micros(),
+                            (commit - dequeued).as_micros(),
+                            (stored - commit).as_micros(),
+                            stored.elapsed().as_micros()
+                        );
+                    }
                 }
                 error => {
                     eprintln!("Unable to store room history: {error:?}");
-                    room.updated.send_replace(usize::MAX);
+                    room.updated.send_replace(Published::cursor(usize::MAX));
                     return;
                 }
             }
@@ -334,6 +410,84 @@ mod server {
         ));
         assert!(layout.layer(10).is_none());
         assert!(allowed(&mut layout, 2, vec![Command::Undo, Command::Redo]));
+    }
+
+    #[test]
+    fn published_frames_match_history_and_fall_back_for_missed_updates() {
+        let mut room = Room::new();
+        let count = 2 * wire::SYNC_LIMIT + 1;
+        let mut encoded = Vec::new();
+        for i in 0..=count {
+            let batch = Batch {
+                client: 1,
+                id: (i + 1) as u64,
+                commands: vec![Command::End],
+            };
+            if i > 0 {
+                encoded.push(wire::encode_batch(&batch));
+            }
+            assert!(room.append(batch));
+        }
+        let live = Published::live(room.epoch, 1, &encoded);
+        assert_eq!(live.end, room.history.len());
+        assert!(live.frame(0).is_none());
+        assert!(live.frame(2).is_none());
+        assert!(live.frame(live.end).is_none());
+        for offset in (1..live.end).step_by(wire::SYNC_LIMIT) {
+            let (end, frame) = live.frame(offset).unwrap();
+            assert_eq!(frame.as_ptr(), live.frame(offset).unwrap().1.as_ptr());
+            assert_eq!((end, frame), room.frame(offset));
+        }
+        let large = Published::live(room.epoch, 1, &[vec![0; 65537]]);
+        assert_eq!(large.end, 2);
+        assert!(large.frame(1).is_none());
+        assert!(Published::cursor(usize::MAX).frame(0).is_none());
+    }
+
+    #[tokio::test]
+    async fn blocked_storage_never_acknowledges_early_and_drains_one_full_queue() {
+        let db = redb::Database::builder()
+            .create_with_backend(redb::backends::InMemoryBackend::new())
+            .unwrap();
+        let log = store::RoomLog {
+            name: "blocked".into(),
+            db: Arc::new(db),
+        };
+        let blocker = log.db.begin_write().unwrap();
+        let room = Room::new();
+        let updates = room.updated.subscribe();
+        let state = Arc::new(Mutex::new(room));
+        let (tx, rx) = mpsc::channel(QUEUE_CAPACITY);
+        let (reject, _rejected) = mpsc::channel(1);
+        let submit = |id| Submission {
+            batch: Batch {
+                client: 1,
+                id,
+                commands: vec![Command::End],
+            },
+            reject: reject.clone(),
+            received: None,
+        };
+        tx.try_send(submit(1)).unwrap();
+        let writer = tokio::spawn(write_room(state.clone(), log.clone(), rx));
+        // Sending the last item requires the writer to have taken the first.
+        // Let that first write block on redb before filling the backlog.
+        while tx.capacity() < QUEUE_CAPACITY {
+            tokio::task::yield_now().await;
+        }
+        for n in 0..QUEUE_CAPACITY {
+            tx.try_send(submit(n as u64 + 2)).unwrap();
+        }
+        assert!(!updates.has_changed().unwrap());
+        assert_eq!(state.lock().await.history.len(), 0);
+        drop(tx);
+        blocker.abort().unwrap();
+        writer.await.unwrap();
+        let end = QUEUE_CAPACITY + 1;
+        assert_eq!((updates.borrow().start, updates.borrow().end), (1, end));
+        let restored = log.load().unwrap();
+        assert_eq!(restored.history.len(), end);
+        assert_eq!(restored.last_id[&1], end as u64);
     }
 
     #[test]
@@ -536,17 +690,27 @@ mod server {
             }
         }
         let mut initial = true;
-        let catchup_to = if cursor.packed { *updates.borrow() } else { 0 };
+        let catchup_to = if cursor.packed {
+            updates.borrow().end
+        } else {
+            0
+        };
         let mut ping = tokio::time::interval(Duration::from_secs(20));
         ping.tick().await;
         let mut last_seen = tokio::time::Instant::now();
         loop {
-            let latest = *updates.borrow_and_update();
+            let (latest, shared) = {
+                let update = updates.borrow_and_update();
+                (update.end, update.frame(offset))
+            };
             if latest == usize::MAX {
                 break;
             }
             if initial || latest > offset {
-                let (end, frame) = outgoing(&room.state, offset, catchup_to).await;
+                let (end, frame) = match shared {
+                    Some(frame) => frame,
+                    None => outgoing(&room.state, offset, catchup_to).await,
+                };
                 let message = Message::Binary(frame);
                 offset = end;
                 initial = false;
@@ -572,7 +736,8 @@ mod server {
                         Some(Ok(Message::Binary(bytes))) => {
                             let Some(batch) = wire::decode_batch(&bytes) else { break };
                             if batch.client != client { break; }
-                            if room.queue.send(Submission { batch, reject: reject.clone() }).await.is_err() { break; }
+                            let received = profile_ack().then(Instant::now);
+                            if room.queue.send(Submission { batch, reject: reject.clone(), received }).await.is_err() { break; }
                         }
                         Some(Ok(Message::Pong(_) | Message::Ping(_))) => {}
                         Some(Ok(Message::Text(_))) => break,
