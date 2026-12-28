@@ -259,3 +259,24 @@ node soak-report.mjs results/load-XXXXXX
 `soak-report.mjs` は WebGL 計測を外しても GPU プロセスの累積 CPU 時間差を実測経過秒で割って表示します。1000 ms/s が論理 CPU 1個分です。PID が変わった区間や欠測は「—」です。既存タブの参加前後の停止は rAF コールバックの実時刻から求め、参加ボタンのクリックをまたぐ間隔はそこで分割します。参加タブの `midJoin.startup.paintFrames` はクリックから参加完了までに `data-painting` を検出したフレーム数です。
 
 同じ `DRAWPILE_DISK_PROFILE=1` で `node join-isolation.mjs blank join prepared raw` を実行すると、条件ごとに新しいディスクプロファイルで既存タブのペン送信とフレーム間隔を測れます。`blank` は空タブの作成のみ、`join` は新しいタブで参加、`prepared` はあらかじめ開いた空タブで参加、`raw` は新しいタブで参加中に生のペン入力も発行します。この切り分け試験の入力は模擬ペン1本です。
+
+### ACK の経路を測る
+
+上のディスク保存試験と同じ設定で、サーバーも計測対応版にビルドしてから次の項目を変更します。2分間の高頻度入力で比較する例です。
+
+```powershell
+$env:DRAWPILE_PROFILE_ACK = "1"
+$env:DRAWPILE_LOAD_INTERVAL_MS = "100"
+$env:DRAWPILE_LOAD_CYCLES = "20"
+$env:DRAWPILE_LOAD_JOIN_SECONDS = "36"
+$env:DRAWPILE_TEST_SPILL = "0"
+node load.mjs 128
+node ack-report.mjs results/load-XXXXXX
+```
+
+ACK は Node が送信する直前から同じ編集が WebSocket で送信元に戻るまでを測ります。初期設定、Chrome のペン、試験後のキャッシュ確認は集計から外します。計測は人数1種類のライブ試験用です。通常運用では `DRAWPILE_PROFILE_ACK` を外します。
+
+- `commits.txt` はサーバーが保存した操作の範囲（先頭を含み末尾を含まない）と各工程のマイクロ秒、`echoes.json` は操作位置ごとの往復ミリ秒です。描画データやクライアントIDは記録しません。
+- `ack-report.mjs` は操作位置で照合し、模擬ユーザーの編集を含むコミットごとに4区間を集計します。`queueMs` は先頭の編集のデコード後からキュー取り出しまで、`prepareMs` は権限検証・符号化・書き込み開始待ち・挿入、`commitMs` は redb コミット、`publishMs` は保存後の履歴更新と配信通知までです。ソケット書き出し、通信、Node の受信待ちは往復時間に含まれます。区間ごとの p95 は加算できません。
+- `senderLoopMaxMs` は Node のイベントループの遅れを10 ms分解能で記録した6秒ごとの最大値です。`worst` に往復時間が最長の3グループが出ます。キュー時間はグループ先頭の値なので、最長の編集自身の待ち時間とは異なることがあります。
+- GPU の比較で `DRAWPILE_PROFILE_GL=1` と `DRAWPILE_GL_SPLIT=1` を組み合わせると描画と最終コピーを別々に測れます。`DRAWPILE_GL_ALPHA=0` または `1` は WebGL2 の表示バッファのアルファ設定だけを上書きします。通常の設定を検証する場合はこの変数を外します。

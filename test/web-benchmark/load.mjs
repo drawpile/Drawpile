@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { spawn, execFileSync } from "node:child_process";
 import { createHash, randomUUID, randomBytes } from "node:crypto";
 import { once } from "node:events";
+import { monitorEventLoopDelay } from "node:perf_hooks";
+import { createInterface } from "node:readline";
 import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { availableParallelism, cpus } from "node:os";
 import { resolve } from "node:path";
@@ -17,12 +19,17 @@ import { startJoinProbe, joinTimeline } from "./join-probe.mjs";
 import { frameCounts } from "./frame-pauses.mjs";
 
 const glProfile = process.env.DRAWPILE_PROFILE_GL === "1";
+const profileAck = process.env.DRAWPILE_PROFILE_ACK === "1";
+const commits = [];
+const echoes = profileAck ? new Float64Array(1048576) : null;
 const glOptions = {split: process.env.DRAWPILE_GL_SPLIT === "1",
+  ...(process.env.DRAWPILE_GL_ALPHA != null && {alpha: process.env.DRAWPILE_GL_ALPHA === "1"}),
   period: Number(process.env.DRAWPILE_GL_PERIOD ?? 31)};
 assert(Number.isSafeInteger(glOptions.period) && glOptions.period > 0);
 const diskProfile = process.env.DRAWPILE_DISK_PROFILE === "1";
 const testCacheExpiry = process.env.DRAWPILE_TEST_CACHE_EXPIRY === "1";
 const sizes = process.argv.slice(2).map(Number);
+assert(!profileAck || sizes.length === 1, "ACK profiling needs a single writer count");
 if (!sizes.length) sizes.push(8, 32, 64, 128);
 const cycles = Number(process.env.DRAWPILE_LOAD_CYCLES ?? 1);
 const stressUndo = process.env.DRAWPILE_LOAD_UNDO === "1";
@@ -87,7 +94,7 @@ function fingerprint(path) {
   }
 }
 const metadata = {
-  glProfile, glOptions, diskProfile, testCacheExpiry,
+  glProfile, glOptions, diskProfile, testCacheExpiry, profileAck,
   started: new Date().toISOString(), node: process.version, platform: process.platform,
   serverSha256: fingerprint(binary), wasmSha256: fingerprint("dist/drawpile_bg.wasm"),
   indexSha256: fingerprint("dist/index.html"), workerSha256: fingerprint("dist/export-worker.js"),
@@ -211,6 +218,7 @@ async function connect(url, name, sent, latency) {
       if (sender === client) {
         const key = client + ":" + id;
         latency.push(now - sent.get(key));
+        if (echoes) echoes[peer.offset] = latency.at(-1);
         sent.delete(key);
       }
       peer.offset++;
@@ -752,6 +760,9 @@ async function run(browser, url, count) {
   const chromeStart = await chromeMemory.sample();
   const before = resources();
   latency.length = 0;
+  const loop = profileAck ? monitorEventLoopDelay({resolution: 10}) : null;
+  loop?.enable();
+  echoes?.fill(0);
   const schedule = [], delivery = [], windows = [];
   let sampling, sampleError, joining, observerPage, lastAck = 0;
   const sample = async target => {
@@ -781,11 +792,13 @@ async function run(browser, url, count) {
     const acknowledged = latency.slice(lastAck);
     lastAck = latency.length;
     const record = { writers: count, pattern, interval, elapsedMs: Math.round(performance.now() - start),
+      senderLoopMaxMs: loop ? loop.max / 1e6 : undefined,
       serverMemory: memory.read(),
       ackMs: acknowledged.length ? summary(acknowledged) : null,
       slowAcks: acknowledged.filter(ms => ms >= 100).length,
       target: target + metrics.sent, ...metrics, frames: gaps.length, frameCounts: frameCounts(gaps),
       frameGapMs: gaps.length ? summary(gaps) : null };
+    loop?.reset();
     windows.push(record);
     appendFileSync(resolve(out, "windows.jsonl"), JSON.stringify(record) + "\n");
   };
@@ -863,6 +876,7 @@ async function run(browser, url, count) {
   await sampling;
   if (sampleError) throw sampleError;
   assert.equal(sent.size, 0);
+  loop?.disable();
   assert.equal(latency.length, nodeBatches - 1 - count);
   assert.equal(new Set(peers.map(p => p.hash.copy().digest("hex"))).size, 1, "different histories");
   const liveStats = await live.page.evaluate(async expected => {
@@ -885,6 +899,15 @@ async function run(browser, url, count) {
   const v8 = await heapUsage(memorySession);
   const chromeEnd = await chromeMemory.sample();
   await memorySession.detach();
+  // Keep trace serialization outside the settling and memory measurements.
+  // Exclude the extra edits used for cache and Undo verification below.
+  if (profileAck) {
+    await waitFor(() => commits.at(-1)?.split(" ")[2] >= expected, "server ACK profile");
+    writeFileSync(resolve(out, "commits.txt"), commits.join("\n"));
+    writeFileSync(resolve(out, "echoes.json"), JSON.stringify(Array.from(echoes.subarray(0, expected))));
+  }
+  const measuredAcks = {ackMs: summary(latency),
+    slowAcks: latency.filter(ms => ms >= 100).length, totalAcks: latency.length};
   const observer = await joining;
   if (sampleError) throw sampleError;
   if (observer) {
@@ -1048,8 +1071,7 @@ async function run(browser, url, count) {
     samples: (count * ticks - (stressUndo ? 4 * cycles : 0)) * 6,
     elapsedMs: elapsed, settledMs, pattern, windows, senderDelayMs: summary(schedule),
     replay: { png, maxDiff, meanDiff },
-    maxBufferedBytes: Math.max(...delivery), ackMs: summary(latency),
-    slowAcks: latency.filter(ms => ms >= 100).length, totalAcks: latency.length,
+    maxBufferedBytes: Math.max(...delivery), ...measuredAcks,
     server: { cores: (after.cpu - before.cpu) * 1000 / (after.at - before.at), rssBytes: after.rss,
       peakBytes: after.peak, joinedRssBytes: joined.rss, joinedPeakBytes: joined.peak,
       deliveredBytes: peers.reduce((total,p) => total + p.bytes,0) },
@@ -1077,6 +1099,11 @@ let browser, joinBrowser, memory, chromeMemory, persistent;
 try {
   const [data] = await once(server.stdout, "data", { signal: AbortSignal.timeout(10000) });
   const url = data.toString().trim();
+  if (profileAck) {
+    createInterface({input: server.stdout}).on("line", line => {
+      if (line.startsWith("ack ")) commits.push(line);
+    });
+  }
   if (!projectSource && !fixture) memory = monitorMemory(server.pid);
   const launch = { channel: "chrome" };
   // An empty path asks Playwright for a fresh temporary on-disk profile.

@@ -2,7 +2,14 @@
 // Install before WASM. Count submitted GL work without readbacks, gl.finish
 // or retaining any additional texture handles. Byte estimates exclude the
 // browser compositor, driver padding and staging copies.
-export function profileWebGL({ period = 31, split = false } = {}) {
+export function profileWebGL({ period = 31, split = false, alpha } = {}) {
+  // Hold the WASM, scene and workload fixed while isolating presentation.
+  if (alpha != null) {
+    const get = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function(type, options) {
+      return get.call(this, type, type === "webgl2" ? {...options, alpha} : options);
+    };
+  }
   const proto = WebGL2RenderingContext.prototype;
   const totals = { allocations: {}, uploads: {}, calls: {}, allocated: 0,
     live: 0, peak: 0, uploaded: 0, draws: 0, instances: 0, blitPixels: 0,
