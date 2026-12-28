@@ -24,6 +24,18 @@ test("incomplete timing logs cannot be mistaken for a fast run", () => {
   assert.throws(() => ackReport(["ack 0 2 0 0"], [1, 2]));
 });
 
+test("measure only direct followers of slow measured commits, including pen-only commits", () => {
+  const groups = ["ack 0 1 0 0 50000 0", "ack 1 2 9000 0 8000 0", "ack 2 4 4000 0 7999 0",
+    "ack 4 5 18000 0 60000 0"];
+  const data = ackReport(groups, [0, 0, 12, 0, 100], 1, [[1, 18], [3, 14]]);
+  assert.equal(data.afterSlow.groups, 1);
+  assert.equal(data.afterSlow.queueMs.max, 4);
+  assert.equal(data.afterSlow.ackMs.max, 12);
+  assert.equal(data.afterSlow.penMs.max, 14);
+  assert.equal(data.afterSlow.writers, 1);
+  assert.equal(data.afterSlow.pen, 1);
+});
+
 test("count redb rows per commit excluding setup and including pen-only groups", () => {
   const lines = ["ack 0 1 1 2 3 4 999 1", "ack 1 9 1 2 3 4 50 1", "ack 9 10 1 2 3 4 77 1"];
   const echoes = [0, ...Array(8).fill(3), 0];

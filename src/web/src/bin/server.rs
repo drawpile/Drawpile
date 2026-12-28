@@ -48,7 +48,7 @@ mod server {
     struct Submission {
         batch: Batch,
         reject: mpsc::Sender<()>,
-        received: Option<Instant>,
+        received: Instant,
     }
 
     fn profile_ack() -> bool {
@@ -286,6 +286,17 @@ mod server {
                     .slow
                     .is_some_and(|at| now - at < Duration::from_millis(100))
         }
+
+        // Time behind the preceding disk flush already counts toward the
+        // collection window. Give confirmed bursts a little more time to
+        // arrive, without making a solitary pen pay for the whole burst.
+        fn deadline(&self, first: Instant, count: usize, now: Instant) -> Option<Instant> {
+            if count >= QUEUE_CAPACITY / 2 || !self.active(now) {
+                return None;
+            }
+            let until = first + Duration::from_millis(if count == 1 { 1 } else { 4 });
+            (now < until).then_some(until)
+        }
     }
 
     #[test]
@@ -300,6 +311,17 @@ mod server {
         let slow = burst + Duration::from_millis(10);
         pressure.record(slow, Duration::from_millis(5), 1);
         assert!(pressure.active(slow));
+        assert_eq!(
+            pressure.deadline(slow, 1, slow),
+            Some(slow + Duration::from_millis(1))
+        );
+        assert_eq!(
+            pressure.deadline(slow, 32, slow),
+            Some(slow + Duration::from_millis(4))
+        );
+        assert_eq!(pressure.deadline(slow, 128, slow), None);
+        assert_eq!(pressure.deadline(burst, 1, slow), None);
+        assert_eq!(pressure.deadline(burst, 32, slow), None);
         assert!(!pressure.active(slow + Duration::from_millis(100)));
         let quiet = burst + Duration::from_secs(1);
         pressure.record(quiet, Duration::from_millis(5), 1);
@@ -319,27 +341,20 @@ mod server {
         let mut latest = HashMap::with_capacity(QUEUE_CAPACITY);
         let mut pressure = StoragePressure::default();
         while queue.recv_many(&mut submissions, QUEUE_CAPACITY).await > 0 {
-            // A lone leader from a burst would otherwise block the remaining
-            // sockets on a second slow flush. Keep a single deadline and skip
-            // this entirely when storage is healthy or the room is quiet.
-            if submissions.len() < wire::SYNC_LIMIT && pressure.active(Instant::now()) {
-                let until = tokio::time::Instant::now() + Duration::from_millis(2);
-                while submissions.len() < QUEUE_CAPACITY / 2 && tokio::time::Instant::now() < until
+            let received = submissions[0].received;
+            while let Some(until) = pressure.deadline(received, submissions.len(), Instant::now()) {
+                let remaining = QUEUE_CAPACITY - submissions.len();
+                match tokio::time::timeout_at(
+                    until.into(),
+                    queue.recv_many(&mut submissions, remaining),
+                )
+                .await
                 {
-                    let remaining = QUEUE_CAPACITY - submissions.len();
-                    match tokio::time::timeout_at(
-                        until,
-                        queue.recv_many(&mut submissions, remaining),
-                    )
-                    .await
-                    {
-                        Ok(0) | Err(_) => break,
-                        Ok(_) => {}
-                    }
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {}
                 }
             }
-            let received = submissions[0].received;
-            let dequeued = received.map(|_| Instant::now());
+            let dequeued = profile_ack().then(Instant::now);
             let room = state.lock().await;
             let mut layout = room.layout.clone();
             latest.clear();
@@ -400,13 +415,13 @@ mod server {
                     }
                     debug_assert_eq!(published.end, room.history.len());
                     room.updated.send_replace(published);
-                    if let (Some(start), Some(dequeued)) = (received, dequeued) {
+                    if let Some(dequeued) = dequeued {
                         let end = room.history.len();
                         drop(room);
                         // Match the echoed sequence range without logging user data.
                         println!(
                             "ack {offset} {end} {} {} {} {} {insert_us} {records}",
-                            (dequeued - start).as_micros(),
+                            dequeued.saturating_duration_since(received).as_micros(),
                             (commit - dequeued).as_micros(),
                             (stored - commit).as_micros(),
                             stored.elapsed().as_micros()
@@ -537,7 +552,7 @@ mod server {
                 commands: vec![Command::End],
             },
             reject: reject.clone(),
-            received: None,
+            received: Instant::now(),
         };
         tx.try_send(submit(1)).unwrap();
         let writer = tokio::spawn(write_room(state.clone(), log.clone(), rx));
@@ -807,7 +822,7 @@ mod server {
                         Some(Ok(Message::Binary(bytes))) => {
                             let Some(batch) = wire::decode_batch(&bytes) else { break };
                             if batch.client != client { break; }
-                            let received = profile_ack().then(Instant::now);
+                            let received = Instant::now();
                             if room.queue.send(Submission { batch, reject: reject.clone(), received }).await.is_err() { break; }
                         }
                         Some(Ok(Message::Pong(_) | Message::Ping(_))) => {}

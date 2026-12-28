@@ -15,6 +15,8 @@ function stats(values) {
 export function ackReport(lines, echoes, firstOffset = 0, pen = []) {
   const groups = [], samples = [], storage = [];
   const inserts = [], burstInserts = [];
+  const followers = [], followAcks = [], followPen = [];
+  let previousCommit = 0;
   let records = 0;
   const penByOffset = new Map(pen);
   assert.equal(penByOffset.size, pen.length, "duplicate pen offset");
@@ -29,11 +31,15 @@ export function ackReport(lines, echoes, firstOffset = 0, pen = []) {
     assert([queue, prepare, commit, publish].every(t => /^\d+$/.test(t)), "invalid timing");
     const group = {from: end, to: +to, queueMs: queue / 1000, prepareMs: prepare / 1000,
       commitMs: commit / 1000, publishMs: publish / 1000, ackMaxMs: 0, slow: 0};
+    const followsSlow = previousCommit >= 8;
+    if (followsSlow) followers.push(group.queueMs);
+    previousCommit = group.from >= firstOffset ? group.commitMs : 0;
     for (; end < +to; end++) {
       const ms = echoes[end];
       const penMs = penByOffset.get(end);
       if (penMs != null) {
         assert(ms === 0 && Number.isFinite(penMs) && penMs >= 0, "invalid pen echo");
+        if (followsSlow) followPen.push(penMs);
         if (!worstPen || penMs > worstPen.ackMs) {
           worstPen = {offset: end, ackMs: penMs, firstInGroup: end === group.from,
             queueMs: group.queueMs, commitMs: group.commitMs, publishMs: group.publishMs};
@@ -43,6 +49,7 @@ export function ackReport(lines, echoes, firstOffset = 0, pen = []) {
       if (ms === 0) continue;
       assert(Number.isFinite(ms) && ms > 0, "invalid echo time");
       samples.push(ms);
+      if (followsSlow) followAcks.push(ms);
       group.ackMaxMs = Math.max(group.ackMaxMs, ms);
       if (ms >= 100) group.slow++;
     }
@@ -74,6 +81,9 @@ export function ackReport(lines, echoes, firstOffset = 0, pen = []) {
   return {count: samples.length, slow, ackMs: stats(samples), writerGroups: groups.length,
     ...(pen.length && {pen: {count: pen.length, ackMs: stats(pen.map(([, ms]) => ms)), worstPen}}),
     allGroups: storage.length, allCommitMs: stats(storage), penOnlyWorst,
+    afterSlow: {groups: followers.length, queueMs: followers.length ? stats(followers) : null,
+      writers: followAcks.length, ackMs: followAcks.length ? stats(followAcks) : null,
+      pen: followPen.length, penMs: followPen.length ? stats(followPen) : null},
     ...(inserts.length && {db: {records, batches: end - firstOffset, insertMs: stats(inserts),
       burstInsertMs: burstInserts.length ? stats(burstInserts) : null}}),
     ...timings, worst: groups.sort((a, b) => b.ackMaxMs - a.ackMaxMs).slice(0, 3)};
