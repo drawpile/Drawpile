@@ -424,6 +424,13 @@ impl Board {
             let start = clock.now();
             move || clock.now() - start
         };
+        // A large initial snapshot otherwise needs many partial presents.
+        // Keep the smaller slice for active input and incremental edits.
+        let budget_ms = if self.pointer.is_none() && changed.len() >= 16 {
+            6.
+        } else {
+            4.
+        };
         let mut changed = changed.into_iter();
         for ((_, block), ids) in changed.by_ref() {
             self.last_block = Some(block);
@@ -469,7 +476,7 @@ impl Board {
             }
             // Bound the time spent recompositing large edits on the UI thread.
             // Keep the previous block visible until its replacement is ready.
-            if elapsed_ms() >= 4. {
+            if elapsed_ms() >= budget_ms {
                 break;
             }
         }

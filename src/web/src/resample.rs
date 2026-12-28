@@ -8,7 +8,6 @@ const STRIDE: usize = SIDE * 4;
 #[derive(Default)]
 pub struct TileFilter {
     weights: Vec<(usize, Vec<f32>)>,
-    scratch: Vec<f32>,
 }
 
 impl TileFilter {
@@ -30,9 +29,13 @@ impl TileFilter {
             for weight in &mut weights {
                 *weight /= sum;
             }
-            self.weights.push((left, weights));
+            // The triangular kernel has zero-weight taps at the endpoints.
+            // Never visit those entire rows during a zoomed-out repaint.
+            let start = weights.iter().position(|w| *w != 0.).unwrap();
+            let end = weights.iter().rposition(|w| *w != 0.).unwrap() + 1;
+            self.weights
+                .push((left + start, weights[start..end].to_vec()));
         }
-        self.scratch.resize(size * STRIDE, 0.);
     }
 
     // Input is an opaque RGBA composite. Write into the BGRA upload block.
@@ -54,24 +57,28 @@ impl TileFilter {
                 }
             } else {
                 let (first, vertical) = &self.weights[row];
-                let temp = &mut self.scratch[row * STRIDE..(row + 1) * STRIDE];
-                temp.fill(0.);
+                // Only RGB is sampled. The output block is already opaque.
+                // Consume each row immediately instead of retaining a tile.
+                let mut temp = [[0.0f32; 3]; SIDE];
                 for (i, weight) in vertical.iter().enumerate() {
                     let src = &rgba[(first + i) * STRIDE..][..STRIDE];
-                    for (dst, &value) in temp.iter_mut().zip(src) {
-                        *dst += value as f32 * weight;
+                    for (dst, pixel) in temp.iter_mut().zip(src.chunks_exact(4)) {
+                        dst[0] += pixel[0] as f32 * weight;
+                        dst[1] += pixel[1] as f32 * weight;
+                        dst[2] += pixel[2] as f32 * weight;
                     }
                 }
                 for (pixel, (left, horizontal)) in line.chunks_exact_mut(4).zip(&self.weights) {
                     let mut value = [0.; 3];
-                    let src = &temp[left * 4..];
-                    for (p, weight) in src.chunks_exact(4).zip(horizontal) {
+                    for (p, weight) in temp[*left..].iter().zip(horizontal) {
                         for i in 0..3 {
                             value[i] += p[i] * weight;
                         }
                     }
                     for i in 0..3 {
-                        pixel[2 - i] = value[i].round() as u8;
+                        // Positive, bounded inputs. Widen before adding 0.5
+                        // so the f32 just below a tie still rounds down.
+                        pixel[2 - i] = (f64::from(value[i]) + 0.5) as u8;
                     }
                 }
             }
@@ -95,6 +102,54 @@ pub fn pad(output: &mut [u8], stride: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn matches_full_triangle_kernel_at_every_size() {
+        let mut input = vec![255; SIDE * STRIDE];
+        for (i, pixel) in input.chunks_exact_mut(4).enumerate() {
+            let n = (i as u32).wrapping_mul(2654435761).to_le_bytes();
+            pixel[..3].copy_from_slice(&n[..3]);
+        }
+        let mut filter = TileFilter::default();
+        for size in 1..=SIDE {
+            filter.resize(size as u32);
+            let stride = 4 * (size + 1);
+            let mut out = vec![255; size * stride];
+            for row in out.chunks_exact_mut(stride) {
+                row[stride - 4..].fill(0);
+            }
+            filter.write(&input, &mut out, stride);
+            // Reference: untrimmed vertical then horizontal convolution.
+            let ratio = SIDE as f32 / size as f32;
+            let sample = |index: usize, read: &dyn Fn(usize) -> f32| {
+                let center = (index as f32 + 0.5) * ratio - 0.5;
+                let weight = |i: usize| (1. - ((i as f32 - center) / ratio).abs()).max(0.);
+                let sum: f32 = (0..SIDE).map(weight).sum();
+                (0..SIDE)
+                    .filter(|&i| weight(i) > 0.)
+                    .map(|i| read(i) * (weight(i) / sum))
+                    .sum::<f32>()
+            };
+            for y in 0..size {
+                for x in 0..size {
+                    let offset = y * stride + x * 4;
+                    for c in 0..3 {
+                        let value = sample(x, &|col| {
+                            sample(y, &|row| input[row * STRIDE + col * 4 + c] as f32)
+                        });
+                        assert_eq!(
+                            out[offset + 2 - c],
+                            value.round() as u8,
+                            "{size} {x} {y} {c}"
+                        );
+                    }
+                    assert_eq!(out[offset + 3], 255);
+                }
+                assert_eq!(&out[(y + 1) * stride - 4..(y + 1) * stride], &[0; 4]);
+            }
+        }
+    }
+
     #[test]
     fn keeps_thin_strokes_and_pads_edges_at_each_zoom() {
         let mut filter = TileFilter::default();

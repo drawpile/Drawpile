@@ -23,6 +23,14 @@ pub(super) fn blend_tile(pixels: &mut [u8], source: &[u8], opacity: u8, blend: B
     debug_assert_eq!(source.len(), pixels.len());
     debug_assert_eq!(source.len() % 32, 0);
     if opacity == 100 && blend == Blend::Normal {
+        // Full opaque fills are common in a new participant's snapshot.
+        // Copy them in one operation. Sparse brush spans are only 32 bytes.
+        if source.len() == crate::drawing::TILE_BYTES
+            && source.chunks_exact(4).all(|pixel| pixel[3] == 255)
+        {
+            pixels.copy_from_slice(source);
+            return;
+        }
         // Personal layers are often sparse. Skip whole transparent runs
         // before doing per-pixel blending across the layer stack.
         for (dst, src) in pixels.chunks_exact_mut(32).zip(source.chunks_exact(32)) {
@@ -188,6 +196,19 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn dense_copy_requires_every_pixel_to_be_opaque() {
+        let mut src = vec![255; crate::drawing::TILE_BYTES];
+        let mut dst = vec![0; src.len()];
+        blend_tile(&mut dst, &src, 100, Blend::Normal);
+        assert_eq!(dst, src);
+
+        let last = src.len() - 4;
+        src[last..].copy_from_slice(&[0, 64, 128, 128]);
+        blend_tile(&mut dst, &src, 100, Blend::Normal);
+        assert_eq!(&dst[last..], &[127, 191, 255, 255]);
     }
 
     #[test]
