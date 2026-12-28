@@ -24,6 +24,19 @@ test("incomplete timing logs cannot be mistaken for a fast run", () => {
   assert.throws(() => ackReport(["ack 0 2 0 0"], [1, 2]));
 });
 
+test("count redb rows per commit excluding setup and including pen-only groups", () => {
+  const lines = ["ack 0 1 1 2 3 4 999 1", "ack 1 9 1 2 3 4 50 1", "ack 9 10 1 2 3 4 77 1"];
+  const echoes = [0, ...Array(8).fill(3), 0];
+  const {db} = ackReport(lines, echoes, 1);
+  assert.equal(db.records, 2);
+  assert.equal(db.batches, 9);
+  assert.equal(db.insertMs.max, .077);
+  assert.equal(db.burstInsertMs.max, .05);
+  for (const suffix of ["", " 10", " 10 0", " 10 2"]) {
+    assert.throws(() => ackReport([...lines.slice(0, 2), "ack 9 10 1 2 3 4" + suffix], echoes, 1));
+  }
+});
+
 test("browser echoes stay separate even when writers share their commit", () => {
   const lines = ["ack 0 2 500 300 1000 120", "ack 2 3 30 40 900 10"];
   const report = ackReport(lines, [4, 0, 0], 0, [[1, 13], [2, 3]]);

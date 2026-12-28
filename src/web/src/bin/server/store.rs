@@ -1,11 +1,76 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-use super::Room;
+use super::{Published, Room};
 use drawpile_web::{session::Batch, wire};
+use lz4_flex::block;
 use redb::{Database, ReadableDatabase, ReadableTable, TableDefinition};
 use std::{io, path::Path, sync::Arc};
 
 const LOG: TableDefinition<(&str, u64), &[u8]> = TableDefinition::new("room_log");
 const BINARY: u8 = 1;
+// A normal (uncompressed) sync frame, keyed by the first edit's index.
+const FRAME: u8 = 2;
+const LZ4_FRAME: u8 = 3;
+// Header, lengths and payload of one live frame.
+const MAX_FRAME_BYTES: usize = 13 + 2 * wire::SYNC_LIMIT + Published::LIVE_BYTES;
+
+fn pack(frame: &[u8]) -> Option<Vec<u8>> {
+    if frame.len() < 512 {
+        return None;
+    }
+    let packed = block::compress_prepend_size(frame);
+    (packed.len() + 64 <= frame.len()).then_some(packed)
+}
+
+pub struct Saved {
+    pub published: Published,
+    pub commit: std::time::Instant,
+    pub insert_us: u128,
+    pub records: usize,
+}
+
+fn restore(room: &mut Room, index: u64, value: &[u8]) -> io::Result<()> {
+    let invalid = || io::Error::new(io::ErrorKind::InvalidData, "invalid room log");
+    let offset = room.history.len();
+    if index != offset as u64 + 1 {
+        return Err(invalid());
+    }
+    let decoded;
+    if matches!(value.first(), Some(&FRAME | &LZ4_FRAME)) {
+        let mut data = &value[1..];
+        if data.len() > MAX_FRAME_BYTES {
+            return Err(invalid());
+        }
+        if value[0] == LZ4_FRAME {
+            let (size, _) = block::uncompressed_size(data).map_err(|_| invalid())?;
+            if size > MAX_FRAME_BYTES {
+                return Err(invalid());
+            }
+            decoded = block::decompress_size_prepended(data).map_err(|_| invalid())?;
+            if decoded.len() != size {
+                return Err(invalid());
+            }
+            data = &decoded;
+        }
+        // Keep disk decoding independent of replay compression. An empty
+        // frame or a repeated edit would leave a hole in the persisted log.
+        if !matches!(data.get(12), Some(0 | 1)) {
+            return Err(invalid());
+        }
+        let sync = wire::decode_sync(data).ok_or_else(invalid)?;
+        let count = sync.batches.len();
+        if sync.epoch != room.epoch
+            || sync.offset != offset
+            || count == 0
+            || !sync.batches.into_iter().all(|batch| room.append(batch))
+            || room.history.len() != offset + count
+        {
+            return Err(invalid());
+        }
+    } else if !room.append(decode_record(value)?) || room.history.len() != offset + 1 {
+        return Err(invalid());
+    }
+    Ok(())
+}
 
 fn decode_record(value: &[u8]) -> io::Result<Batch> {
     if let Some(data) = value.strip_prefix(&[BINARY]) {
@@ -55,6 +120,97 @@ pub struct RoomLog {
     pub db: Arc<Database>,
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use drawpile_web::session::Command;
+
+    fn batch(id: u64) -> Batch {
+        Batch {
+            client: 7,
+            id,
+            commands: vec![Command::End],
+        }
+    }
+
+    #[test]
+    fn mixed_log_keeps_indexes_across_frames_and_restart() {
+        let log = RoomLog {
+            name: "mixed".into(),
+            db: Arc::new(
+                Database::builder()
+                    .create_with_backend(redb::backends::InMemoryBackend::new())
+                    .unwrap(),
+            ),
+        };
+        let write = log.db.begin_write().unwrap();
+        {
+            let mut table = write.open_table(LOG).unwrap();
+            table.insert(("mixed", 0), b"[42,7]".as_slice()).unwrap();
+            table
+                .insert(
+                    ("mixed", 1),
+                    serde_json::to_vec(&batch(1)).unwrap().as_slice(),
+                )
+                .unwrap();
+        }
+        write.commit().unwrap();
+        let edits: Vec<_> = (2..=68).map(|id| wire::encode_batch(&batch(id))).collect();
+        assert_eq!(log.save(42, 7, 1, &edits[..1]).unwrap().records, 1);
+        assert_eq!(log.save(42, 7, 2, &edits[1..66]).unwrap().records, 3);
+        {
+            let read = log.db.begin_read().unwrap();
+            let table = read.open_table(LOG).unwrap();
+            for (key, tag) in [(2, BINARY), (3, LZ4_FRAME), (35, LZ4_FRAME), (67, FRAME)] {
+                assert_eq!(table.get(("mixed", key)).unwrap().unwrap().value()[0], tag);
+            }
+        }
+        let room = log.load().unwrap();
+        assert_eq!(
+            (room.epoch, room.base_owner, room.history.len()),
+            (42, 7, 67)
+        );
+        log.save(
+            room.epoch,
+            room.base_owner,
+            room.history.len(),
+            &edits[66..],
+        )
+        .unwrap();
+        let mut restored = log.load().unwrap();
+        assert_eq!(restored.last_id[&7], 68);
+        for (i, bytes) in restored.history.window(0..68).iter().enumerate() {
+            assert_eq!(bytes, wire::encode_batch(&batch(i as u64 + 1)));
+        }
+    }
+
+    #[test]
+    fn invalid_frame_never_restores_as_a_partial_room() {
+        let mut room = Room::new();
+        let edit = wire::encode_batch(&batch(1));
+        let frame = |epoch, offset, count| {
+            let mut bytes = vec![FRAME];
+            bytes.extend(wire::encode_sync(
+                epoch,
+                offset,
+                true,
+                std::iter::repeat_n(edit.as_slice(), count),
+            ));
+            bytes
+        };
+        let epoch = room.epoch;
+        let valid = frame(epoch, 0, 1);
+        assert!(restore(&mut room, 2, &valid).is_err());
+        assert!(restore(&mut room, 1, &frame(epoch + 1, 0, 1)).is_err());
+        assert!(restore(&mut room, 1, &frame(epoch, 1, 1)).is_err());
+        assert!(restore(&mut room, 1, &frame(epoch, 0, 0)).is_err());
+        assert!(restore(&mut room, 1, &valid[..valid.len() - 1]).is_err());
+        assert!(restore(&mut room, 1, &[LZ4_FRAME, 255, 255, 255, 255]).is_err());
+        assert!(restore(&mut room, 1, &[LZ4_FRAME, 20, 0, 0, 0, 10]).is_err());
+        assert!(restore(&mut room, 1, &frame(epoch, 0, 2)).is_err());
+    }
+}
+
 impl RoomLog {
     pub fn load(&self) -> io::Result<Room> {
         let mut room = Room::new();
@@ -77,16 +233,7 @@ impl RoomLog {
                 }
                 continue;
             }
-            let batch = decode_record(value.value())?;
-            if index != room.history.len() as u64 + 1
-                || !room.append(batch)
-                || room.history.len() as u64 != index
-            {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    "invalid room log",
-                ));
-            }
+            restore(&mut room, index, value.value())?;
         }
         Ok(room)
     }
@@ -97,8 +244,22 @@ impl RoomLog {
         base_owner: u64,
         offset: usize,
         batches: &[Vec<u8>],
-    ) -> io::Result<std::time::Instant> {
+    ) -> io::Result<Saved> {
+        let published = Published::live(epoch, offset, batches);
+        let grouped = batches.len() > 1 && !published.frames.is_empty();
+        // Compression must not hold redb's single writer across rooms.
+        let packed: Vec<_> = if grouped {
+            published.frames.iter().map(|frame| pack(frame)).collect()
+        } else {
+            Vec::new()
+        };
+        let records = if grouped {
+            published.frames.len()
+        } else {
+            batches.len()
+        };
         let write = self.db.begin_write().map_err(io::Error::other)?;
+        let opened = super::profile_ack().then(std::time::Instant::now);
         {
             let mut table = write.open_table(LOG).map_err(io::Error::other)?;
             let name = self.name.as_str();
@@ -110,18 +271,33 @@ impl RoomLog {
                     )
                     .map_err(io::Error::other)?;
             }
-            let mut bytes = Vec::new();
-            for (index, batch) in batches.iter().enumerate() {
-                bytes.clear();
-                bytes.push(BINARY);
-                bytes.extend_from_slice(batch);
-                table
-                    .insert((name, (offset + index + 1) as u64), bytes.as_slice())
+            // Reuse the exact broadcast bytes. Single edits and oversize
+            // groups retain the old binary representation.
+            for i in 0..records {
+                let (index, tag, data) = if grouped {
+                    let (tag, bytes) = match packed[i].as_deref() {
+                        Some(bytes) => (LZ4_FRAME, bytes),
+                        None => (FRAME, published.frames[i].as_ref()),
+                    };
+                    (i * wire::SYNC_LIMIT, tag, bytes)
+                } else {
+                    (i, BINARY, batches[i].as_slice())
+                };
+                let mut slot = table
+                    .insert_reserve((name, (offset + index + 1) as u64), 1 + data.len())
                     .map_err(io::Error::other)?;
+                let bytes = slot.as_mut();
+                bytes[0] = tag;
+                bytes[1..].copy_from_slice(data);
             }
         }
         let commit = std::time::Instant::now();
         write.commit().map_err(io::Error::other)?;
-        Ok(commit)
+        Ok(Saved {
+            published,
+            commit,
+            insert_us: opened.map_or(0, |t| (commit - t).as_micros()),
+            records,
+        })
     }
 }

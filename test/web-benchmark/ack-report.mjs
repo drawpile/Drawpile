@@ -14,6 +14,8 @@ function stats(values) {
 
 export function ackReport(lines, echoes, firstOffset = 0, pen = []) {
   const groups = [], samples = [], storage = [];
+  const inserts = [], burstInserts = [];
+  let records = 0;
   const penByOffset = new Map(pen);
   assert.equal(penByOffset.size, pen.length, "duplicate pen offset");
   let worstPen = null;
@@ -21,7 +23,7 @@ export function ackReport(lines, echoes, firstOffset = 0, pen = []) {
   let slow = 0, end = 0;
   for (const line of lines) {
     if (end === echoes.length) break;
-    const [tag, from, to, queue, prepare, commit, publish] = line.split(" ");
+    const [tag, from, to, queue, prepare, commit, publish, insert, rows] = line.split(" ");
     assert(tag === "ack" && +from === end && Number.isSafeInteger(+to) && +to > end &&
       +to <= echoes.length, "invalid log range");
     assert([queue, prepare, commit, publish].every(t => /^\d+$/.test(t)), "invalid timing");
@@ -49,6 +51,13 @@ export function ackReport(lines, echoes, firstOffset = 0, pen = []) {
     // Measure storage separately even for traces without pen echo timestamps.
     if (group.from >= firstOffset) {
       storage.push(group.commitMs);
+      if (insert != null) {
+        assert(/^\d+$/.test(insert) && Number.isSafeInteger(+rows) &&
+          +rows >= 1 && +rows <= group.to - group.from, "invalid database counters");
+        records += +rows;
+        inserts.push(insert / 1000);
+        if (group.to - group.from >= 8) burstInserts.push(insert / 1000);
+      }
       if (!group.ackMaxMs && (!penOnlyWorst || group.commitMs > penOnlyWorst.commitMs)) {
         const {from, to, queueMs, commitMs, publishMs} = group;
         penOnlyWorst = {from, to, queueMs, commitMs, publishMs};
@@ -57,6 +66,7 @@ export function ackReport(lines, echoes, firstOffset = 0, pen = []) {
   }
   assert(end === echoes.length && samples.length && storage.length, "missing measured echoes");
   assert.equal(penByOffset.size, 0, "unmatched pen echoes");
+  assert(!inserts.length || inserts.length === storage.length, "incomplete database counters");
   const timings = {};
   for (const key of ["queueMs", "prepareMs", "commitMs", "publishMs"]) {
     timings[key] = stats(groups.map(g => g[key]));
@@ -64,6 +74,8 @@ export function ackReport(lines, echoes, firstOffset = 0, pen = []) {
   return {count: samples.length, slow, ackMs: stats(samples), writerGroups: groups.length,
     ...(pen.length && {pen: {count: pen.length, ackMs: stats(pen.map(([, ms]) => ms)), worstPen}}),
     allGroups: storage.length, allCommitMs: stats(storage), penOnlyWorst,
+    ...(inserts.length && {db: {records, batches: end - firstOffset, insertMs: stats(inserts),
+      burstInsertMs: burstInserts.length ? stats(burstInserts) : null}}),
     ...timings, worst: groups.sort((a, b) => b.ackMaxMs - a.ackMaxMs).slice(0, 3)};
 }
 

@@ -71,6 +71,8 @@ mod server {
     }
 
     impl Published {
+        const LIVE_BYTES: usize = 64 * 1024;
+
         fn cursor(end: usize) -> Self {
             Self {
                 start: end,
@@ -82,7 +84,7 @@ mod server {
         fn live(epoch: u64, start: usize, batches: &[Vec<u8>]) -> Self {
             let end = start + batches.len();
             // Keep large pastes on the bounded history read path.
-            if batches.iter().map(Vec::len).sum::<usize>() > 64 * 1024 {
+            if batches.iter().map(Vec::len).sum::<usize>() > Self::LIVE_BYTES {
                 return Self::cursor(end);
             }
             let frames = batches
@@ -375,16 +377,23 @@ mod server {
                 if encoded.iter().map(|b| b.len() + 2).sum::<usize>() > remaining {
                     return Err(std::io::Error::other("room log full"));
                 }
-                let commit = log.save(epoch, base_owner, offset, &encoded)?;
+                let saved = log.save(epoch, base_owner, offset, &encoded)?;
                 let stored = Instant::now();
-                std::io::Result::Ok((group, encoded, commit, stored))
+                std::io::Result::Ok((group, encoded, saved, stored))
             })
-            .await;
+            .await
+            .map_err(std::io::Error::other)
+            .and_then(|result| result);
             let mut room = state.lock().await;
             match result {
-                Ok(Ok((batches, encoded, commit, stored))) => {
+                Ok((batches, encoded, saved, stored)) => {
+                    let store::Saved {
+                        published,
+                        commit,
+                        insert_us,
+                        records,
+                    } = saved;
                     pressure.record(stored, stored - commit, encoded.len());
-                    let published = Published::live(epoch, offset, &encoded);
                     group = batches;
                     for (batch, bytes) in group.drain(..).zip(encoded) {
                         room.append_encoded(batch, bytes);
@@ -396,7 +405,7 @@ mod server {
                         drop(room);
                         // Match the echoed sequence range without logging user data.
                         println!(
-                            "ack {offset} {end} {} {} {} {}",
+                            "ack {offset} {end} {} {} {} {} {insert_us} {records}",
                             (dequeued - start).as_micros(),
                             (commit - dequeued).as_micros(),
                             (stored - commit).as_micros(),
@@ -404,8 +413,8 @@ mod server {
                         );
                     }
                 }
-                error => {
-                    eprintln!("Unable to store room history: {error:?}");
+                Err(error) => {
+                    eprintln!("Unable to store room history: {error}");
                     room.updated.send_replace(Published::cursor(usize::MAX));
                     return;
                 }
