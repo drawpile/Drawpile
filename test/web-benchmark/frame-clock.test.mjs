@@ -12,7 +12,7 @@ function fixture() {
     performance: {now: () => 27},
     requestAnimationFrame(fn) { frames.set(++next, fn); return next; },
     cancelAnimationFrame(id) { frames.delete(id); },
-    setTimeout(fn, ms) { assert.equal(ms, 26); timers.set(++next, fn); return next; },
+    setTimeout(fn, ms) { fn.delay = ms; timers.set(++next, fn); return next; },
     clearTimeout(id) { timers.delete(id); },
   };
   const request = () => clock.request(view, time => times.push(time));
@@ -22,6 +22,7 @@ function fixture() {
 test("a delayed app frame is submitted once, even when the old callback fires", () => {
   const {frames, timers, times, request} = fixture();
   const id = request(), stale = frames.get(id);
+  assert.equal([...timers.values()][0].delay, 26);
   [...timers.values()][0]();
   assert.equal(frames.size, 0);
   assert.equal(timers.size, 0);
@@ -30,6 +31,34 @@ test("a delayed app frame is submitted once, even when the old callback fires", 
   frames.get(next)(50);
   assert.deepEqual(times, [27, 50]);
   assert.equal(timers.size, 0);
+});
+
+test("fast ink can draw early without holding up a native frame or double drawing", () => {
+  const {view, frames, timers, times, clock, request} = fixture();
+  view.document.body.hasAttribute = () => true;
+  let now = 10;
+  view.performance.now = () => now;
+  request();
+  const first = [...timers.values()][0];
+  assert.equal(first.delay, 0);
+  first();
+  now = 16;
+  const id = request();
+  const deferred = [...timers.values()][0];
+  assert.equal(deferred.delay, 8);
+  now = 18;
+  frames.get(id)(18);
+  deferred();
+  now = 42;
+  const cancelled = request();
+  const draw = [...timers.values()][0];
+  assert.equal(draw.delay, 0);
+  clock.cancel(view, cancelled);
+  draw();
+  assert.deepEqual(times, [10, 18]);
+  view.document.body.hasAttribute = name => name === "data-ready";
+  request();
+  assert.equal([...timers.values()][0].delay, 26);
 });
 
 test("normal frames and explicit cancellation disarm their own timers", () => {

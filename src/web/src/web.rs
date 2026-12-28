@@ -38,7 +38,8 @@ struct Board {
     gradient: gradient::Settings,
     export: ExportOptions,
     pointer: Option<i32>,
-    raw_pen: bool,
+    raw_pen: Option<f64>,
+    fast_ink: bool,
     dirty: BTreeSet<TileId>,
     images: BTreeMap<TileId, (u16, gpui_renderer_wgpu::CanvasImage)>,
     thumbnails: BTreeMap<u64, thumbnails::Thumbnail>,
@@ -242,6 +243,23 @@ impl Board {
         true
     }
 
+    fn set_fast_ink(&mut self, fast: bool) {
+        if self.fast_ink == fast {
+            return;
+        }
+        self.fast_ink = fast;
+        if let Some(body) = web_sys::window()
+            .and_then(|w| w.document())
+            .and_then(|d| d.body())
+        {
+            if fast {
+                let _ = body.set_attribute("data-fast-ink", "");
+            } else {
+                let _ = body.remove_attribute("data-fast-ink");
+            }
+        }
+    }
+
     fn pointer(&mut self, event: PointerEvent, window: &Window, cx: &mut Context<Self>) {
         if self.export.open {
             return;
@@ -257,9 +275,12 @@ impl Board {
             }
             // Chrome can delay pointermove until the next frame. Once raw
             // samples arrive they already cover its coalesced ink positions.
-            self.raw_pen = true;
+            let now = event.time_stamp();
+            if let Some(previous) = self.raw_pen.replace(now) {
+                self.set_fast_ink((0.0..12.0).contains(&(now - previous)));
+            }
         } else if kind == "pointermove"
-            && self.raw_pen
+            && self.raw_pen.is_some()
             && self.pointer == Some(event.pointer_id())
             && event.buttons() != 0
         {
@@ -322,7 +343,8 @@ impl Board {
             || event.buttons() == 0
         {
             self.pointer = None;
-            self.raw_pen = false;
+            self.raw_pen = None;
+            self.set_fast_ink(false);
             if event.pointer_type() == "pen"
                 && let (Some(canvas), Some(input)) = (event.current_target(), &self.input)
             {
