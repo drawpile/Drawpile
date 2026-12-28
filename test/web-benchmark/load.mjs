@@ -16,6 +16,7 @@ import { monitorMemory } from "./server-memory.mjs";
 import { browserMemory } from "./browser-memory.mjs";
 import { profileWebGL } from "./gl-profile.mjs";
 import { startJoinProbe, joinTimeline } from "./join-probe.mjs";
+import { startPresentation } from "./presentation.mjs";
 import { frameCounts } from "./frame-pauses.mjs";
 
 const glProfile = process.env.DRAWPILE_PROFILE_GL === "1";
@@ -63,6 +64,8 @@ assert(Number.isSafeInteger(joinSeconds) && joinSeconds >= 0
 // The default pen stays on the frame clock. A timer-driven raw pen can
 // exercise browser input while a new tab suppresses frame callbacks.
 const rawPen = process.env.DRAWPILE_LOAD_RAW_PEN === "1";
+const rawInterval = Number(process.env.DRAWPILE_RAW_INTERVAL_MS ?? 16);
+assert([8,16].includes(rawInterval), "Choose 8 or 16 ms for raw pen sampling");
 assert(!rawPen || activePen, "Raw input requires DRAWPILE_LOAD_PEN=1");
 const penBudget = activePen ? 1 + Math.ceil(ticks * interval * 80 / 1000) : 0;
 assert(sizes.every(n => n * (ticks + 1) + 13 * cycles + 3 + penBudget <= 1048576), "Workload exceeds the room history limit");
@@ -103,7 +106,8 @@ const metadata = {
   glueSha256: fingerprint("dist/drawpile.js"),
   indexSha256: fingerprint("dist/index.html"), workerSha256: fingerprint("dist/export-worker.js"),
   historySha256: fingerprint("dist/history.js"),
-  sizes, pattern, cycles, interval, stressUndo, activePen, rawPen, joinSeconds, joinProcess, graphics, joinGraphics, replaySource, projectSource,
+  sizes, pattern, cycles, interval, stressUndo, activePen, rawPen, rawInterval,
+  present: process.env.DRAWPILE_PRESENT === "1", joinSeconds, joinProcess, graphics, joinGraphics, replaySource, projectSource,
 };
 writeFileSync(resolve(out, "run.json"), JSON.stringify(metadata, null, 2));
 const server = spawn(executable, [], {
@@ -474,6 +478,7 @@ async function join(page, address, preference = graphics) {
 // The sending loop must continue on its own schedule while the additional
 // browser starts, catches up, and renders its first complete canvas.
 async function joinWhileDrawing(browser, url, name, live, latency, start, prepared) {
+  const finish = await startPresentation(live.page);
   const beganMs = performance.now() - start;
   await live.page.evaluate(startJoinProbe);
   const from = await live.page.evaluate(() => {
@@ -508,7 +513,7 @@ async function joinWhileDrawing(browser, url, name, live, latency, start, prepar
         .map(([name, v]) => [name, { count: v.length, ...summary(v) }])),
       acknowledgements: acks.length, ackMs: summary(acks) } };
   if (activePen) assert(during.sent > 0, "incumbent pen stopped sending during join");
-  return { page, errors, report };
+  return { page, errors, report, decode: finish && await finish() };
 }
 
 async function exportPng({page, localMode = false}) {
@@ -820,7 +825,7 @@ async function run(browser, url, count) {
     windows.push(record);
     appendFileSync(resolve(out, "windows.jsonl"), JSON.stringify(record) + "\n");
   };
-  await live.page.evaluate(({active, raw}) => {
+  await live.page.evaluate(({active, raw, rawInterval}) => {
     window.stats.longTasks = [];
     window.stats.recording = true;
     if (!active) return;
@@ -846,7 +851,7 @@ async function run(browser, url, count) {
       step++;
       if (!raw) request = requestAnimationFrame(draw);
     }
-    request = raw ? setInterval(draw, 16) : requestAnimationFrame(draw);
+    request = raw ? setInterval(draw, rawInterval) : requestAnimationFrame(draw);
     window.finishPen = () => {
       if (raw) clearInterval(request);
       else cancelAnimationFrame(request);
@@ -856,12 +861,25 @@ async function run(browser, url, count) {
       window.penCosts = costs;
       return { samples: step, batches: window.stats.sent };
     };
-  }, {active: activePen, raw: rawPen});
+  }, {active: activePen, raw: rawPen, rawInterval});
+  const captures = [];
+  const captureTicks = new Set(process.env.DRAWPILE_PRESENT === "1" && ticks*interval >= 60000
+    ? [.25,.85].map(f=>Math.floor(ticks*f)).filter(t=>Math.abs(t-joinTick)*interval>8000) : []);
+  async function capture(seconds) {
+    const finish = await startPresentation(live.page);
+    await live.page.evaluate(startJoinProbe);
+    await sleep(1200);
+    const probe = await live.page.evaluate(() => window.stats.probe.finish());
+    return {seconds, probe, decode:await finish()};
+  }
   const start = performance.now();
   for (let tick = 0; tick < ticks; tick++) {
     const due = start + tick * interval;
     await sleep(Math.max(0, due - performance.now()));
     schedule.push(performance.now() - due);
+    if (captureTicks.has(tick)) {
+      captures.push(capture(tick*interval/1000).catch(error => { sampleError = error; }));
+    }
     if (joinSeconds && tick === joinTick) {
       joining = joinWhileDrawing(joinBrowser ?? browser, url, name, live, latency, start, prepared)
         .then(observer => { observerPage = observer.page; return observer; })
@@ -934,7 +952,9 @@ async function run(browser, url, count) {
   const measuredAcks = {ackMs: summary(latency),
     slowAcks: latency.filter(ms => ms >= 100).length, totalAcks: latency.length};
   const observer = await joining;
+  const snapshots = await Promise.all(captures);
   if (sampleError) throw sampleError;
+  if (observer?.decode) observer.report.incumbent.presentation = observer.decode();
   if (observer) {
     // Inspect only after the last memory sample. Materializing a cached
     // response during the run can perturb the browser process being measured.
@@ -1092,6 +1112,7 @@ async function run(browser, url, count) {
   const result = {
     room: name, writers: count, editors: 1, observers: (activePen ? 0 : 1) + Number(!!observer),
     midJoin: observer?.report, batches: expected,
+    presentation: snapshots.map(({seconds,probe,decode}) => ({seconds, probe, ...decode()})),
     browserPen: pen && { ...pen, dispatchMs: summary(liveStats.penCosts) },
     samples: (count * ticks - (stressUndo ? 4 * cycles : 0)) * 6,
     elapsedMs: elapsed, settledMs, pattern, windows, senderDelayMs: summary(schedule),

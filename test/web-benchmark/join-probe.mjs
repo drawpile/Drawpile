@@ -4,6 +4,21 @@
 // run at all (e.g. when a tab becomes hidden).
 export function startJoinProbe() {
   const start = performance.now();
+  const tracing = window.stats.present;
+  let raw = false;
+  const samples = [], pens = [];
+  const pen = e => {
+    if (e.pointerType !== "pen" || !e.buttons) return;
+    if (e.type === "pointerdown") raw = false;
+    if (e.type === "pointerrawupdate") raw = true;
+    if (raw && e.type === "pointermove") return;
+    pens.push(performance.now()-start);
+  };
+  const inputs = ["pointerdown","pointermove","pointerrawupdate"];
+  if (tracing) {
+    performance.mark("dp-present-start");
+    for (const name of inputs) window.addEventListener(name, pen, true);
+  }
   const visibility = [{ ms: 0, state: document.visibilityState }];
   const changed = () => visibility.push({ ms: performance.now() - start, state: document.visibilityState });
   document.addEventListener("visibilitychange", changed);
@@ -23,10 +38,38 @@ export function startJoinProbe() {
   const blit = track();
   const gl = window.WebGL2RenderingContext?.prototype;
   const original = gl?.blitFramebuffer;
+  // Snapshot state once. Synchronous GL queries on every copy can turn
+  // a GPU stall into a main-thread stall. Track changes until finish().
+  let box, active;
+  const saved = {};
+  if (tracing && original) for (const name of ["scissor", "enable", "disable"]) {
+    saved[name] = gl[name];
+    gl[name] = function(...args) {
+      if (name === "scissor") box = args;
+      else if (args[0] === this.SCISSOR_TEST) active = name === "enable";
+      return saved[name].apply(this,args);
+    };
+  }
   let copies = 0;
   if (original) gl.blitFramebuffer = function(...args) {
     const result = original.apply(this, args);
     copies++;
+    if (tracing && copies < 4096) {
+      // Tag the actual WebGL buffer, never a separate DOM layer. Two
+      // 24px squares encode a 12-bit serial on the benchmark toolbar.
+      const ctx = this;
+      box ??= ctx.getParameter(ctx.SCISSOR_BOX);
+      active ??= ctx.isEnabled(ctx.SCISSOR_TEST);
+      saved.enable.call(ctx,ctx.SCISSOR_TEST);
+      for (let i=0; i<2; i++) {
+        const n = copies >> (6*i);
+        saved.scissor.call(ctx,24*i, ctx.drawingBufferHeight-24, 24, 24);
+        ctx.clearBufferfv(ctx.COLOR, 0, [(n&3)/3, (n>>2&3)/3, (n>>4&3)/3, 1]);
+      }
+      saved.scissor.apply(ctx,box);
+      if (!active) saved.disable.call(ctx,ctx.SCISSOR_TEST);
+      samples.push({copy:performance.now()-start, pens:pens.splice(0)});
+    }
     blit();
     return result;
   };
@@ -39,6 +82,13 @@ export function startJoinProbe() {
     }, socket,
     finish() {
       const end = performance.now();
+      if (tracing) {
+        if (original) Object.assign(gl, saved);
+        performance.mark("dp-present-end");
+        for (const name of inputs) window.removeEventListener(name, pen, true);
+        delete window.stats.present;
+        window.stats.presentationSamples = {start:performance.timeOrigin+start, samples, trailing:pens.length};
+      }
       document.removeEventListener("visibilitychange", changed);
       clearInterval(interval);
       if (original) gl.blitFramebuffer = original;

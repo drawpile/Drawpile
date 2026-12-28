@@ -266,6 +266,28 @@ node soak-report.mjs results/load-XXXXXX
 
 128人試験の `DRAWPILE_LOAD_PEN=1` に `DRAWPILE_LOAD_RAW_PEN=1` を追加すると、rAF ごとの pointermove の代わりに16 msタイマーで pointerrawupdate を送ります。既存の rAF 間隔の計測はそのままです。`soak-report.mjs` と `midJoin.incumbent.timeline.maxBlitGap` で途中参加中の既存画面の転送間隔を確認できます。描画要求がない時間も含むため、連続入力時に比較します。ブラウザ試験の `run.json` は WASM と JS バインディングのハッシュを区別します。
 
+### Chrome の合成画像とペン入力を照合する
+
+ディスク保存プロファイルでの30分試験に次の設定を追加します。72秒の比較では `DRAWPILE_LOAD_CYCLES=4`、`DRAWPILE_LOAD_JOIN_SECONDS=30`、`DRAWPILE_TEST_SPILL=0` にします。
+
+```powershell
+$env:DRAWPILE_LOAD_PEN = "1"
+$env:DRAWPILE_LOAD_RAW_PEN = "1"
+$env:DRAWPILE_RAW_INTERVAL_MS = "8"
+$env:DRAWPILE_PRESENT = "1"
+$env:DRAWPILE_PROFILE_ACK = "1"
+$env:DRAWPILE_PROFILE_GL = "1"
+$env:DRAWPILE_GL_PERIOD = "31"
+node load.mjs 128
+node soak-report.mjs results/load-XXXXXX
+```
+
+WebGL2、1280×800、倍率1の専用 Chrome を使います。raw 入力間隔は8 msまたは16 ms（既定）。`DRAWPILE_PRESENT=1` で参加中の既存タブを計測します。60秒以上の試験では全体の25%と85%でも各1.2秒測ります。参加開始の前後8秒と重なる定常計測は省きます。`node join-isolation.mjs raw raw raw` でも利用できます。`DRAWPILE_TRACE_JOIN` とは併用できません。
+
+- 試験中だけ、WebGL の最終コピー後にツールバー左上の24 px四方2か所へ12ビットの連番を描きます。CDP で取得した320×200の PNG から番号を読み、Chrome のフレーム時刻と照合します。サーバーの履歴や作品の PNG には含めません。画像自体は保存しません。
+- `report.json` の `presentation` と `midJoin.incumbent.presentation` に結果を記録します。`tagged` は確認した固有の番号、`copies` は番号を付けた転送数です。`gapMs` は確認した番号の間隔、`penToCaptureMs` はその転送の直前のペンイベントから合成画像まで、`allPenToCaptureMs` はそれ以前の入力も含めて、同じか後の番号が最初に見えるまでの時間です。最後まで確認できない入力は `unobservedPens` に分離します。取得できなかったフレームが実際に落ちたかは判別できません。
+- `rasterFlushMs` はトレース区間中の Chrome 全体の `RasterDecoderImpl::DoEndRasterCHROMIUM::Flush` です。ページごとの値ではありません。画面取得とトレースにも負荷があるため、同一設定同士で比較してください。ペンの物理的な入力時刻やモニターが発光した時刻は対象外です。
+
 ### 保存と描画コマンドを同時に測る
 
 上記の30分設定で `node load.mjs 128` の実行前に `DRAWPILE_PROFILE_ACK=1`、`DRAWPILE_PROFILE_GL=1`、`DRAWPILE_GL_PERIOD=31` を環境変数で指定します。短時間の比較ではサイクル数を5、参加を30秒、計測間隔を7にして、`DRAWPILE_TEST_SPILL=0` にします。計測後に次を実行します。

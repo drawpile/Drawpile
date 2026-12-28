@@ -128,6 +128,19 @@ for (const dir of dirs) {
       console.log(`- 約${Math.round(row.elapsedMs / 1000)}秒までの計測区間で ACK 100 ms以上が${row.slowAcks}件、最大${row.ackMs.max} ms`);
     }
     if (group.some(r => r.slowAcks)) console.log();
+    const captures = [...(complete?.presentation ?? [])];
+    const joinCapture = complete?.midJoin?.incumbent?.presentation;
+    if (joinCapture) captures.push({...joinCapture, seconds: complete.midJoin.beganMs/1000, join:true});
+    for (const p of captures.sort((a,b) => a.seconds-b.seconds)) {
+      const label = p.join ? "途中参加" : `${p.seconds.toFixed(1)}秒`;
+      const fmt = s => s ? [s.median,s.p95,s.max].join(" / ") : "計測なし";
+      console.log(`${label}の合成画像で転送${p.copies}件中${p.tagged}件の番号を確認。中央値 / p95 / 最大（ms）。\n`
+        + `- 合成画像の間隔 ${fmt(p.gapMs)}\n`
+        + `- 最後のペン入力から合成画像まで ${fmt(p.penToCaptureMs)}\n`
+        + `- 転送から合成画像まで ${fmt(p.blitToCaptureMs)}\n`
+        + `- 全入力から次に確認した合成画像まで ${fmt(p.allPenToCaptureMs)}（末尾の未確認入力${p.unobservedPens}件）\n`
+        + `- Chrome のラスタライズ終了時の Flush ${fmt(p.rasterFlushMs)}\n`);
+    }
     if (complete?.midJoin) {
       const { beganMs, joinMs, firstReady, wasmBytes, incumbent, finalOffset, png } = complete.midJoin;
       assert.equal(complete.batches, finalOffset);

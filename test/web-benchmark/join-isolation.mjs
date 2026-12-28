@@ -8,6 +8,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { startJoinProbe } from "./join-probe.mjs";
+import { startPresentation } from "./presentation.mjs";
 
 mkdirSync("results", {recursive:true});
 const out = resolve(mkdtempSync("results/isolate-"));
@@ -32,6 +33,9 @@ try {
     try {
       const context = profile ?? await browser.newContext({viewport});
       const live = profile?.pages()[0] ?? await context.newPage();
+      if (process.env.DRAWPILE_TRACE_JOIN && process.env.DRAWPILE_PRESENT === "1") {
+        throw Error("Use one Chrome trace per run");
+      }
       const newPage = () => diskProfile || mode === "tab" ? context.newPage() : browser.newPage({viewport});
       const errors = [];
       live.on("pageerror", error => errors.push(error.message));
@@ -93,6 +97,7 @@ try {
         trace.on("Tracing.dataCollected", e=>events.push(...e.value));
         await trace.send("Tracing.start",{categories:"blink,cc,viz,gpu,toplevel,devtools.timeline,blink.user_timing,loading,benchmark"});
       }
+      const finish = await startPresentation(live);
       await live.evaluate(()=>performance.mark("dp-probe"));
       await live.evaluate(startJoinProbe);
       const page = prepared ?? await newPage();
@@ -115,6 +120,7 @@ try {
         return {...r, sentDuringGap, sends:window.stats.sent.length,maxGap:Math.max(...window.stats.gaps)};
       });
       if (!report.sends) throw Error("Pen sent no updates");
+      if (finish) report.presentation = (await finish())();
       if (process.env.DRAWPILE_TRACE_JOIN) {
         const done = new Promise(r=>trace.once("Tracing.tracingComplete",r));
         await trace.send("Tracing.end");
