@@ -21,6 +21,23 @@ const MAX_INSTANCE_BUFFER_SIZE: u64 = 256 * 1024 * 1024;
 
 const INSTANCE_TEXTURE_TEXEL_SIZE: u64 = 16;
 
+// The benchmark installs the callback before WASM startup. Normal rooms
+// resolve its absence once and never cross into JS for timing.
+#[cfg(target_family = "wasm")]
+fn command_phase(phase: u32) {
+    use wasm_bindgen::{JsCast, JsValue};
+    thread_local! {
+        static PROBE: Option<js_sys::Function> =
+            js_sys::Reflect::get(&js_sys::global(), &"drawpileCommandPhase".into())
+                .ok().and_then(|value| value.dyn_into().ok());
+    }
+    PROBE.with(|hook| {
+        if let Some(hook) = hook {
+            let _ = hook.call1(&JsValue::UNDEFINED, &phase.into());
+        }
+    });
+}
+
 /// Shader variant for backends with storage buffer support.
 const STORAGE_BUFFER_SHADERS: &str = concat!(
     include_str!("shaders.wgsl"),
@@ -245,6 +262,8 @@ enum InstanceData {
     Texture {
         texture: wgpu::Texture,
         view: wgpu::TextureView,
+        instances: std::cell::OnceCell<wgpu::BindGroup>,
+        paths: std::cell::OnceCell<wgpu::BindGroup>,
         width: u32,
         height: u32,
         #[cfg(target_family = "wasm")]
@@ -780,6 +799,8 @@ impl WgpuRendererCore {
             InstanceData::Texture {
                 texture,
                 view,
+                instances: std::cell::OnceCell::new(),
+                paths: std::cell::OnceCell::new(),
                 width,
                 height,
                 #[cfg(target_family = "wasm")]
@@ -1519,6 +1540,8 @@ impl WgpuRendererCore {
         clear_color: wgpu::Color,
         mut queries: Option<&mut (dyn FrameQueries + 'static)>,
     ) -> Result<()> {
+        #[cfg(target_family = "wasm")]
+        command_phase(0);
         let mut instance_offset = 0;
         let instance_bindings = self
             .write_instances(scene, &mut instance_offset)
@@ -1559,7 +1582,11 @@ impl WgpuRendererCore {
             );
             resources.last_globals = Some(globals);
         }
-        self.prepare_texture_bind_groups(scene);
+        // Reuse the ordered ranges for atlas discovery and drawing.
+        let batches: SmallVec<[_; 16]> = scene.batches().collect();
+        self.prepare_texture_bind_groups(&batches);
+        #[cfg(target_family = "wasm")]
+        command_phase(1);
         if USE_DEPTH {
             self.ensure_depth_texture(size);
         }
@@ -1620,7 +1647,7 @@ impl WgpuRendererCore {
             let viewport_height = size.height.0 as f32;
             let mut quad_cursor: u32 = 0;
             let mut path_tile_cursor = 0;
-            for batch in scene.batches() {
+            for batch in batches {
                 // Quad shaders assign each quad its own depth.
                 // In every other batch type, the depth is fixed to the position of the quad cursor.
                 if USE_DEPTH {
@@ -1720,9 +1747,12 @@ impl WgpuRendererCore {
             }
         }
 
-        self.resources()
-            .queue
-            .submit(std::iter::once(encoder.finish()));
+        let commands = encoder.finish();
+        #[cfg(target_family = "wasm")]
+        command_phase(2);
+        self.resources().queue.submit(std::iter::once(commands));
+        #[cfg(target_family = "wasm")]
+        command_phase(3);
         Ok(())
     }
 
@@ -1826,13 +1856,13 @@ impl WgpuRendererCore {
             })
     }
 
-    fn prepare_texture_bind_groups(&mut self, scene: &Scene) {
+    fn prepare_texture_bind_groups(&mut self, batches: &[PrimitiveBatch]) {
         let mut texture_ids = SmallVec::<[AtlasTextureId; 8]>::new();
-        for batch in scene.batches() {
+        for batch in batches {
             let texture_id = match batch {
                 PrimitiveBatch::MonochromeSprites { texture_id, .. }
                 | PrimitiveBatch::SubpixelSprites { texture_id, .. }
-                | PrimitiveBatch::PolychromeSprites { texture_id, .. } => texture_id,
+                | PrimitiveBatch::PolychromeSprites { texture_id, .. } => *texture_id,
                 _ => continue,
             };
             if !texture_ids.contains(&texture_id) {
@@ -2026,16 +2056,25 @@ impl WgpuRendererCore {
     ) -> Result<InstanceBinding> {
         let allocation = self.write_instance_data(instance_offset, instances)?;
         let resources = self.resources();
-        let bind_group = resources
-            .device
-            .create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some(label),
-                layout: &resources.bind_group_layouts.instances,
-                entries: &[wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: self.instance_binding_resource(&allocation),
-                }],
-            });
+        let create = || {
+            resources
+                .device
+                .create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some(label),
+                    layout: &resources.bind_group_layouts.instances,
+                    entries: &[wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: self.instance_binding_resource(&allocation),
+                    }],
+                })
+        };
+        // Texture indices are absolute. All ordinary primitive types bind
+        // the same view, independent of their count or byte offset. A grow
+        // creates a new texture and new cells; older draws retain their view.
+        let bind_group = match &resources.instance_data {
+            InstanceData::Texture { instances, .. } => instances.get_or_init(create).clone(),
+            InstanceData::Storage(_) => create(),
+        };
         Ok(InstanceBinding {
             bind_group,
             first_instance: allocation.first_instance,
@@ -2066,17 +2105,21 @@ impl WgpuRendererCore {
         let tiles = self.write_instance_data(instance_offset, &tile_data)?;
 
         let resources = self.resources();
-        let bind_group = if self.uses_texture_instance_data {
-            resources
-                .device
-                .create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("path_tiles_bind_group"),
-                    layout: &resources.bind_group_layouts.path_tiles,
-                    entries: &[wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: self.instance_binding_resource(&tiles),
-                    }],
+        let bind_group = if let InstanceData::Texture { paths, .. } = &resources.instance_data {
+            paths
+                .get_or_init(|| {
+                    resources
+                        .device
+                        .create_bind_group(&wgpu::BindGroupDescriptor {
+                            label: Some("path_tiles_bind_group"),
+                            layout: &resources.bind_group_layouts.path_tiles,
+                            entries: &[wgpu::BindGroupEntry {
+                                binding: 0,
+                                resource: self.instance_binding_resource(&tiles),
+                            }],
+                        })
                 })
+                .clone()
         } else {
             resources
                 .device

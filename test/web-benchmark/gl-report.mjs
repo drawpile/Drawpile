@@ -16,11 +16,14 @@ function timing(profiles) {
   const samples = profiles.flatMap(gl => gl.drawToBlitMs ?? []);
   const queries = profiles.flatMap(gl => gl.timings ?? []);
   const phase = name => distribution(queries.filter(q => q.phase === name).map(q => q.ms));
+  const commands = profiles.flatMap(gl => gl.commands ?? []);
   return {
     drawToBlitMs: distribution(samples),
     over8ms: samples.length ? samples.filter(ms => ms > 8).length : null,
     drawOnlyMs: phase("draw"), blitOnlyMs: phase("blit"),
     submitMs: distribution(queries.map(q => q.submitMs)),
+    commandMs: Object.fromEntries(["bind", "encode", "submit", "total"].map(key =>
+      [key, distribution(commands.map(sample => sample[key]))])),
   };
 }
 

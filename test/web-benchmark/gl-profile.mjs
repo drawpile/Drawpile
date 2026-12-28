@@ -16,6 +16,18 @@ export function profileWebGL({ period = 31, split = false, alpha } = {}) {
     unchangedUploads: 0, smallUploads: 0 };
   const textures = new WeakMap(), states = new WeakMap();
   const times = [], timings = [];
+  let frames = 0, start, bound, encoded;
+  const commands = [];
+  window.drawpileCommandPhase = phase => {
+    if (phase === 0) frames++;
+    if (frames % period) return;
+    const now = performance.now();
+    if (phase === 0) start = now;
+    if (phase === 1) bound = now;
+    if (phase === 2) encoded = now;
+    if (phase === 3) commands.push({bind: bound - start, encode: encoded - bound,
+      submit: now - encoded, total: now - start});
+  };
   function begin(gl, s) {
     const ext = s.timer;
     if (!ext || s.frame) return;
@@ -116,5 +128,6 @@ export function profileWebGL({ period = 31, split = false, alpha } = {}) {
   });
   for (const op of ["drawArrays","drawElements","drawElementsInstanced","texImage2D",
     "useProgram","bufferSubData","clear","flush","finish","readPixels"]) wrap(op);
-  window.glProfile = () => ({...totals, drawToBlitMs: times.splice(0), timings: timings.splice(0)});
+  window.glProfile = () => ({...totals, drawToBlitMs: times.splice(0),
+    timings: timings.splice(0), commands: commands.splice(0)});
 }
