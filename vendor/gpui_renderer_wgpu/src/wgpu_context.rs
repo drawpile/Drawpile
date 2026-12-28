@@ -392,7 +392,14 @@ impl WgpuContext {
             // A second window can otherwise add a refresh interval to
             // GPU queries on the first. This is a hint: backends without
             // low-latency presentation keep the normal compositor path.
-            for (key, value) in [("antialias", false), ("depth", false), ("desynchronized", true)] {
+            // The board fills the presentation surface. Layer transparency
+            // is composited offscreen, before this final opaque blit.
+            for (key, value) in [
+                ("alpha", false),
+                ("antialias", false),
+                ("depth", false),
+                ("desynchronized", true),
+            ] {
                 js_sys::Reflect::set(&options, &key.into(), &value.into())
                     .map_err(|_| anyhow::anyhow!("Cannot set WebGL canvas options"))?;
             }

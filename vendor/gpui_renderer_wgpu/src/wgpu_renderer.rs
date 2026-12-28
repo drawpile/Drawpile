@@ -261,6 +261,8 @@ struct WgpuResources {
     atlas_sampler: wgpu::Sampler,
     atlas_texture_bind_groups: FxHashMap<AtlasTextureId, CachedTextureBindGroup>,
     globals_buffer: wgpu::Buffer,
+    last_gamma: Option<GammaParams>,
+    last_globals: Option<GlobalParams>,
     globals_bind_group: wgpu::BindGroup,
     instance_data: InstanceData,
 }
@@ -1411,6 +1413,8 @@ impl WgpuRendererCore {
                 atlas_sampler,
                 atlas_texture_bind_groups: FxHashMap::default(),
                 globals_buffer,
+                last_gamma: None,
+                last_globals: None,
                 globals_bind_group,
                 instance_data,
             },
@@ -1486,11 +1490,19 @@ impl WgpuRendererCore {
             is_bgr: self.is_bgr as u32,
             _pad: 0,
         };
-        self.resources.queue.write_buffer(
-            &self.resources.globals_buffer,
-            self.gamma_offset,
-            bytemuck::bytes_of(&gamma_params),
-        );
+        // A pen frame normally changes atlas pixels only. Keep the shadow
+        // with its buffer so device recovery always submits the first write.
+        let resources = &mut self.resources;
+        if resources.last_gamma.as_ref().map(bytemuck::bytes_of)
+            != Some(bytemuck::bytes_of(&gamma_params))
+        {
+            resources.queue.write_buffer(
+                &resources.globals_buffer,
+                self.gamma_offset,
+                bytemuck::bytes_of(&gamma_params),
+            );
+            resources.last_gamma = Some(gamma_params);
+        }
 
         self.record_frame(scene, target_view, size, clear_color, queries)
             .inspect_err(|_| {
@@ -1536,11 +1548,17 @@ impl WgpuRendererCore {
             premultiplied_alpha: self.resources().pipelines.premultiplied_alpha as u32,
             pad: 0,
         };
-        self.resources().queue.write_buffer(
-            &self.resources().globals_buffer,
-            0,
-            bytemuck::bytes_of(&globals),
-        );
+        let resources = &mut self.resources;
+        if resources.last_globals.as_ref().map(bytemuck::bytes_of)
+            != Some(bytemuck::bytes_of(&globals))
+        {
+            resources.queue.write_buffer(
+                &resources.globals_buffer,
+                0,
+                bytemuck::bytes_of(&globals),
+            );
+            resources.last_globals = Some(globals);
+        }
         self.prepare_texture_bind_groups(scene);
         if USE_DEPTH {
             self.ensure_depth_texture(size);
