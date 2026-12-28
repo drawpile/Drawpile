@@ -16,16 +16,21 @@ export function startJoinProbe() {
       return max;
     };
   }
+  const frameTimes = [];
   const raf = track(), timer = track(), socket = track();
   const interval = setInterval(timer, 20);
   window.stats.probe = {
-    raf, socket,
+    raf() {
+      const now = performance.now();
+      frameTimes.push(now - start);
+      raf(now);
+    }, socket,
     finish() {
       const end = performance.now();
       document.removeEventListener("visibilitychange", changed);
       clearInterval(interval);
       delete window.stats.probe;
-      return { startEpochMs: performance.timeOrigin + start, elapsedMs: end - start, visibility,
+      return { startEpochMs: performance.timeOrigin + start, elapsedMs: end - start, visibility, frameTimes,
         maxFrameCallbackGap: raf(end), maxTimerGap: timer(end), maxMessageGap: socket(end) };
     },
   };
@@ -34,8 +39,21 @@ export function startJoinProbe() {
 // Use the two pages' performance time origins to compare Chrome events on the
 // same machine without including Playwright round trips in their timestamps.
 export function joinTimeline(probe, navigationEpochMs, clickedMs, firstReadyMs) {
-  const { startEpochMs, ...trace } = probe;
+  const { startEpochMs, frameTimes, ...trace } = probe;
   const navigationMs = navigationEpochMs - startEpochMs;
-  return { ...trace, navigationMs, startClickMs: navigationMs + clickedMs,
+  const startClickMs = navigationMs + clickedMs;
+  // Split a callback gap straddling the click at the actual event time.
+  const maxGap = (begin, end) => {
+    let last = begin, max = 0;
+    for (const t of frameTimes) {
+      if (t <= begin || t >= end) continue;
+      max = Math.max(max, t - last);
+      last = t;
+    }
+    return Math.max(max, end - last);
+  };
+  return { ...trace, navigationMs, startClickMs,
+    beforeClickMaxMs: maxGap(0, startClickMs),
+    afterClickMaxMs: maxGap(startClickMs, trace.elapsedMs),
     firstReadyMs: navigationMs + firstReadyMs };
 }

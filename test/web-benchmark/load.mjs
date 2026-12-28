@@ -292,6 +292,10 @@ async function observe(browser, url, name, traceStartup = false, context = null,
     function frame(now) {
       stats.probe?.raf();
       if (last && stats.recording) stats.gaps.push(now - last);
+      if (last && !stats.joined && stats.clickedMs != null && now > stats.clickedMs) {
+        stats.afterClickMaxGapMs = Math.max(stats.afterClickMaxGapMs ?? 0, now - Math.max(last, stats.clickedMs));
+        if (document.body.hasAttribute("data-painting")) stats.paintFrames = (stats.paintFrames ?? 0) + 1;
+      }
       if (last && !stats.joined && now - last > (stats.startupMaxGapMs ?? 0)) {
         stats.startupMaxGapMs = now - last;
         stats.longestStartupGap = [last, now];
@@ -427,6 +431,8 @@ async function join(page, address, preference = graphics) {
           .map(e => [e.name.slice("drawpile-pipeline-".length), e.startTime]),
         windowMs: performance.getEntriesByName("drawpile-window-ready")[0]?.startTime,
         firstBinaryMs: window.stats.firstBinaryMs,
+        afterClickMaxGapMs: window.stats.afterClickMaxGapMs,
+        paintFrames: window.stats.paintFrames ?? 0,
         longestGap: window.stats.longestStartupGap,
       },
       renderer: window.benchmarkRenderer, wasmBytes: window.benchmarkMemory.buffer.byteLength,

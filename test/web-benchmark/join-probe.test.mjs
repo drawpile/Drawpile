@@ -28,6 +28,8 @@ test("measure callbacks through the end of a stalled join and remove listeners",
   assert.equal(trace.visibility.length, 2);
   assert.equal(trace.visibility[1].ms, 40);
   assert.equal(trace.startClickMs, 35);
+  assert.equal(trace.beforeClickMaxMs, 19);
+  assert.equal(trace.afterClickMaxMs, 165);
   assert.equal(trace.firstReadyMs, 185);
   assert.equal(trace.maxTimerGap.ms, 20);
   assert.equal(trace.maxFrameCallbackGap.ms, 184);

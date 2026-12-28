@@ -5,7 +5,8 @@
 export function profileWebGL({ period = 31, split = false } = {}) {
   const proto = WebGL2RenderingContext.prototype;
   const totals = { allocations: {}, uploads: {}, calls: {}, allocated: 0,
-    live: 0, peak: 0, uploaded: 0, draws: 0, instances: 0, blitPixels: 0 };
+    live: 0, peak: 0, uploaded: 0, draws: 0, instances: 0, blitPixels: 0,
+    unchangedUploads: 0, smallUploads: 0 };
   const textures = new WeakMap(), states = new WeakMap();
   const times = [], timings = [];
   function begin(gl, s) {
@@ -53,6 +54,10 @@ export function profileWebGL({ period = 31, split = false } = {}) {
       }
       const value = fn.apply(this, args);
       if (name === "blitFramebuffer") {
+        const bytes = totals.uploaded - (state.lastBytes ?? 0);
+        if (!bytes) totals.unchangedUploads++;
+        else if (bytes <= 4096) totals.smallUploads++;
+        state.lastBytes = totals.uploaded;
         state.frame = false;
         if (state.active) {
           if (state.phase !== "draw") this.endQuery(state.timer.TIME_ELAPSED_EXT);

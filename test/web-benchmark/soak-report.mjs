@@ -17,16 +17,24 @@ function browserReport(group) {
     .sort((a, b) => b.cpuTime - a.cpuTime)[0]?.id;
   const format = n => n == null ? "—" : mb(n);
   console.log(`Chrome の ${label}。既存画面は初回の累積 CPU 時間が最大の renderer（PID ${id}）で推定。単位 MB。\n`);
-  console.log("| 経過秒 | プロセス数 | 全体 | 既存画面 | GPU プロセス | RSS 単純合計 | V8 ヒープ使用 | V8 外部 | 履歴メモリ | 退避中 |");
-  console.log("|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|");
+  console.log("GPU プロセスの CPU 時間は直前の表示行からの差を経過秒で割った値。単位は CPU ミリ秒/秒。\n");
+  console.log("| 経過秒 | プロセス数 | 全体 | 親 | 既存画面 | GPU プロセス | GPU プロセスの CPU ms/s | RSS 単純合計 | V8 ヒープ使用 | V8 外部 | 履歴メモリ | 退避中 |");
+  console.log("|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|");
+  let previous;
   for (const [index, w] of group.entries()) {
     if (index && (index + 1) % 10 && index !== group.length - 1) continue;
     const c = w.chrome;
     const renderer = c?.processes.find(p => p.id === id);
     const gpu = c?.processes.find(p => p.type === "GPU");
-    const columns = [c?.[key], renderer?.[key], gpu?.[key], c?.rssBytes, w.v8?.usedSize, w.v8?.backingStorageSize,
+    const parent = c?.processes.find(p => p.type === "browser");
+    const rate = gpu && previous?.gpu?.id === gpu.id && gpu.cpuTime >= previous.gpu.cpuTime
+      ? (1e6 * (gpu.cpuTime - previous.gpu.cpuTime) / (w.elapsedMs - previous.elapsedMs)).toFixed(1)
+      : "—";
+    previous = {gpu, elapsedMs: w.elapsedMs};
+    const columns = [c?.[key], parent?.[key], renderer?.[key], gpu?.[key]].map(format);
+    const rest = [c?.rssBytes, w.v8?.usedSize, w.v8?.backingStorageSize,
       w.historyAllocatedBytes, w.historyOffloadedBytes];
-    console.log(`| ${Math.round(w.elapsedMs/1000)} | ${c?.processes.length ?? "—"} | ${columns.map(format).join(" | ")} |`);
+    console.log(`| ${Math.round(w.elapsedMs/1000)} | ${c?.processes.length ?? "—"} | ${[...columns, rate, ...rest.map(format)].join(" | ")} |`);
   }
   console.log();
 }
@@ -128,6 +136,9 @@ for (const dir of dirs) {
       printCounts("追加参加中の既存画面", incumbent.frameCounts);
       const t = incumbent.timeline;
       if (t) {
+        if (t.beforeClickMaxMs != null && t.afterClickMaxMs != null) {
+          console.log(`既存画面の rAF 呼び出し最大間隔は参加クリック前 ${t.beforeClickMaxMs.toFixed(2)} ms、クリック後 ${t.afterClickMaxMs.toFixed(2)} ms。\n`);
+        }
         const gap = g => `${g.ms.toFixed(1)} ms（${g.fromMs.toFixed(1)}〜${g.toMs.toFixed(1)}）`;
         const visibility = t.visibility.map(v => `${v.state} @ ${v.ms.toFixed(1)}`).join(" → ");
         console.log(`既存ページの観測開始からの時刻（ms）。表示状態 ${visibility}。`
