@@ -392,10 +392,9 @@ impl WgpuContext {
             // A second window can otherwise add a refresh interval to
             // GPU queries on the first. This is a hint: backends without
             // low-latency presentation keep the normal compositor path.
-            // The board fills the presentation surface. Layer transparency
-            // is composited offscreen, before this final opaque blit.
+            // Keep the native RGBA backbuffer. Forcing an opaque WebGL
+            // context raised draw latency even with the same opaque scene.
             for (key, value) in [
-                ("alpha", false),
                 ("antialias", false),
                 ("depth", false),
                 ("desynchronized", true),
