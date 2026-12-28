@@ -60,7 +60,10 @@ const joinTick = Math.ceil(joinSeconds * 1000 / interval);
 assert(Number.isSafeInteger(joinSeconds) && joinSeconds >= 0
   && (!joinSeconds || joinTick + windowTicks <= ticks),
   "Choose an integer join time in seconds leaving at least 6 s of drawing");
-// The browser pen stays on the frame clock as simulated writers slow down.
+// The default pen stays on the frame clock. A timer-driven raw pen can
+// exercise browser input while a new tab suppresses frame callbacks.
+const rawPen = process.env.DRAWPILE_LOAD_RAW_PEN === "1";
+assert(!rawPen || activePen, "Raw input requires DRAWPILE_LOAD_PEN=1");
 const penBudget = activePen ? 1 + Math.ceil(ticks * interval * 80 / 1000) : 0;
 assert(sizes.every(n => n * (ticks + 1) + 13 * cycles + 3 + penBudget <= 1048576), "Workload exceeds the room history limit");
 const dir = process.env.DRAWPILE_WEB_ROOT ? resolve(process.env.DRAWPILE_WEB_ROOT)
@@ -97,9 +100,10 @@ const metadata = {
   glProfile, glOptions, diskProfile, testCacheExpiry, profileAck,
   started: new Date().toISOString(), node: process.version, platform: process.platform,
   serverSha256: fingerprint(binary), wasmSha256: fingerprint("dist/drawpile_bg.wasm"),
+  glueSha256: fingerprint("dist/drawpile.js"),
   indexSha256: fingerprint("dist/index.html"), workerSha256: fingerprint("dist/export-worker.js"),
   historySha256: fingerprint("dist/history.js"),
-  sizes, pattern, cycles, interval, stressUndo, activePen, joinSeconds, joinProcess, graphics, joinGraphics, replaySource, projectSource,
+  sizes, pattern, cycles, interval, stressUndo, activePen, rawPen, joinSeconds, joinProcess, graphics, joinGraphics, replaySource, projectSource,
 };
 writeFileSync(resolve(out, "run.json"), JSON.stringify(metadata, null, 2));
 const server = spawn(executable, [], {
@@ -816,12 +820,12 @@ async function run(browser, url, count) {
     windows.push(record);
     appendFileSync(resolve(out, "windows.jsonl"), JSON.stringify(record) + "\n");
   };
-  await live.page.evaluate(active => {
+  await live.page.evaluate(({active, raw}) => {
     window.stats.longTasks = [];
     window.stats.recording = true;
     if (!active) return;
-    // Exercise the real pointer and optimistic local edit paths. Drive
-    // them on the browser's frame clock, independently of Node writers.
+    // Exercise the real pointer and optimistic local edit paths,
+    // independently of Node writers.
     const canvas = document.querySelector("canvas");
     const costs = [];
     let request, step = 0;
@@ -830,28 +834,29 @@ async function run(browser, url, count) {
       const up = type === "pointerup";
       canvas.dispatchEvent(new PointerEvent(type, {
         bubbles: true, cancelable: true, pointerId: 77, pointerType: "pen",
-        isPrimary: true, button: type === "pointermove" ? -1 : 0,
+        isPrimary: true, button: type === "pointermove" || type === "pointerrawupdate" ? -1 : 0,
         buttons: up ? 0 : 1, pressure: up ? 0 : .7,
         clientX: 370 + (step % 30) * 5, clientY: 360 + 61 * Math.sin(step / 17),
       }));
       costs.push(performance.now() - start);
     }
     function draw() {
-      dispatch(step % 30 ? "pointermove" : "pointerdown");
+      dispatch(step % 30 === 0 ? "pointerdown" : raw ? "pointerrawupdate" : "pointermove");
       if (step % 30 === 29) dispatch("pointerup");
       step++;
-      request = requestAnimationFrame(draw);
+      if (!raw) request = requestAnimationFrame(draw);
     }
-    request = requestAnimationFrame(draw);
+    request = raw ? setInterval(draw, 16) : requestAnimationFrame(draw);
     window.finishPen = () => {
-      cancelAnimationFrame(request);
+      if (raw) clearInterval(request);
+      else cancelAnimationFrame(request);
       if (step % 30) dispatch("pointerup");
       // Keep the full timing array in Chrome until all ACKs arrive.
       // Serializing a long pen trace here can stall the sender clock.
       window.penCosts = costs;
       return { samples: step, batches: window.stats.sent };
     };
-  }, activePen);
+  }, {active: activePen, raw: rawPen});
   const start = performance.now();
   for (let tick = 0; tick < ticks; tick++) {
     const due = start + tick * interval;

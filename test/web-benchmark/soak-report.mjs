@@ -150,6 +150,9 @@ for (const dir of dirs) {
         const visibility = t.visibility.map(v => `${v.state} @ ${v.ms.toFixed(1)}`).join(" → ");
         console.log(`既存ページの観測開始からの時刻（ms）。表示状態 ${visibility}。`
           + `追加ページの遷移 ${t.navigationMs.toFixed(1)}、開始クリック ${t.startClickMs.toFixed(1)}、初回同期 ${t.firstReadyMs.toFixed(1)}。\n`);
+        if (t.maxBlitGap) {
+          console.log(`既存画面の WebGL 転送 ${t.copies} 回、最大間隔 ${gap(t.maxBlitGap)}。画面への表示時刻は含まない。\n`);
+        }
         console.log(`最大間隔と発生区間は rAF 呼び出し ${gap(t.maxFrameCallbackGap)}、`
           + `20 ms タイマー ${gap(t.maxTimerGap)}、バイナリ受信 ${gap(t.maxMessageGap)}。\n`);
       }

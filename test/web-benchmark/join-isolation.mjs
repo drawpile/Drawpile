@@ -126,7 +126,7 @@ try {
       const navigation = timing.origin-report.startEpochMs;
       const {ms,fromMs,toMs}=report.maxFrameCallbackGap;
       console.log(mode, "gap",report.maxGap.toFixed(1),"wall",ms.toFixed(1),"timer",report.maxTimerGap.ms.toFixed(1),
-        "max send gap",report.maxMessageGap.ms.toFixed(1),"sends in stall",report.sentDuringGap,
+        "blit",report.maxBlitGap?.ms.toFixed(1),"max send gap",report.maxMessageGap.ms.toFixed(1),"sends in stall",report.sentDuringGap,
         "relative to navigation", Math.round(fromMs-navigation),Math.round(toMs-navigation),"paints",timing.paints.map(Math.round));
       results.push({mode,diskProfile,report,navigation,timing});
       writeFileSync(resolve(out,"report.json"),JSON.stringify(results,null,2));

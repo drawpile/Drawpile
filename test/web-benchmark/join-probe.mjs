@@ -18,6 +18,18 @@ export function startJoinProbe() {
   }
   const frameTimes = [];
   const raf = track(), timer = track(), socket = track();
+  // Observe the final canvas copy independently of rAF. A submitted copy
+  // does not guarantee that Chrome's compositor displayed that frame.
+  const blit = track();
+  const gl = window.WebGL2RenderingContext?.prototype;
+  const original = gl?.blitFramebuffer;
+  let copies = 0;
+  if (original) gl.blitFramebuffer = function(...args) {
+    const result = original.apply(this, args);
+    copies++;
+    blit();
+    return result;
+  };
   const interval = setInterval(timer, 20);
   window.stats.probe = {
     raf() {
@@ -29,8 +41,10 @@ export function startJoinProbe() {
       const end = performance.now();
       document.removeEventListener("visibilitychange", changed);
       clearInterval(interval);
+      if (original) gl.blitFramebuffer = original;
       delete window.stats.probe;
       return { startEpochMs: performance.timeOrigin + start, elapsedMs: end - start, visibility, frameTimes,
+        copies, maxBlitGap: copies ? blit(end) : null,
         maxFrameCallbackGap: raf(end), maxTimerGap: timer(end), maxMessageGap: socket(end) };
     },
   };

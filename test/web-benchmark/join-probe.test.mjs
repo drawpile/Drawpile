@@ -8,8 +8,11 @@ test("measure callbacks through the end of a stalled join and remove listeners",
   let now = 200, timer;
   const document = Object.assign(new EventTarget(), { visibilityState: "visible" });
   const stats = {};
+  class WebGL2RenderingContext { blitFramebuffer(n) { return n; } }
+  const gl = new WebGL2RenderingContext();
+  const original = gl.blitFramebuffer;
   runInNewContext(`(${startJoinProbe})()`, {
-    window: { stats }, document, performance: { now: () => now, timeOrigin: 1000 },
+    window: { stats, WebGL2RenderingContext }, document, performance: { now: () => now, timeOrigin: 1000 },
     setInterval(callback, ms) { assert.equal(ms, 20); timer = callback; return 1; },
     clearInterval(id) { assert.equal(id, 1); timer = undefined; },
   });
@@ -18,6 +21,7 @@ test("measure callbacks through the end of a stalled join and remove listeners",
   for (let i = 1; i <= 10; i++) {
     now = 200 + 20 * i;
     timer();
+    if (i % 2 === 1) assert.equal(gl.blitFramebuffer(i), i);
     if (i === 2) {
       document.visibilityState = "hidden";
       document.dispatchEvent(new Event("visibilitychange"));
@@ -33,6 +37,9 @@ test("measure callbacks through the end of a stalled join and remove listeners",
   assert.equal(trace.firstReadyMs, 185);
   assert.equal(trace.maxTimerGap.ms, 20);
   assert.equal(trace.maxFrameCallbackGap.ms, 184);
+  assert.equal(trace.copies, 5);
+  assert.equal(trace.maxBlitGap.ms, 40);
+  assert.equal(gl.blitFramebuffer, original);
   assert.equal(trace.maxFrameCallbackGap.fromMs, 16);
   assert.equal(trace.maxMessageGap.ms, 200);
   assert.equal(stats.probe, undefined);

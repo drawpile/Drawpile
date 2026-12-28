@@ -6,6 +6,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
+import { createFrameClock } from "./frame-clock.mjs";
 
 const cwd = fileURLToPath(new URL(".", import.meta.url));
 if (process.argv.includes("--sources")) {
@@ -88,6 +89,8 @@ assert.deepEqual(binaries, ["drawpile_bg.wasm", "drawpile_bg.wasm.gz"]);
 const wasm = readFileSync(new URL("drawpile_bg.wasm", dist));
 assert(wasm.equals(gunzipSync(readFileSync(new URL("drawpile_bg.wasm.gz", dist)))));
 const glue = readFileSync(new URL("drawpile.js", dist));
+assert(glue.includes(createFrameClock.toString()) && glue.includes("drawpileFrames.request(")
+  && glue.includes("drawpileFrames.cancel("), "Rebuild the WASM bindings with the current frame clock");
 assert(glue.equals(gunzipSync(readFileSync(new URL("drawpile.js.gz", dist)))));
 const mod = new WebAssembly.Module(wasm);
 assert.deepEqual([...new Set(WebAssembly.Module.imports(mod).map(entry => entry.module))], ["./drawpile_bg.js"]);
