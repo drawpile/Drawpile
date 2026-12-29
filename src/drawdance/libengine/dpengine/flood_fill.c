@@ -870,95 +870,154 @@ static void tighten_output_bounds(DP_FloodFillContext *c)
     }
 }
 
-static int get_kernel_diameter(int radius)
+static float *vhgv_alloc(int dimension, int radius)
 {
-    return radius * 2 + 1;
+    return DP_malloc(DP_int_to_size(dimension + (radius * 2)) * (size_t)2
+                     * sizeof(float));
 }
 
-static unsigned char *generate_expansion_kernel(DP_FloodFillKernel kernel_shape,
-                                                int expand)
+static void vhgw_maximum(const float *in, float *line, int n, int stride,
+                         int radius, float *scratch)
+{
+    // Van Herk/Gil-Werman algorithm for a sliding maximum.
+    // Note that in and line may alias!
+    int k = radius * 2 + 1;
+    int m = n + radius * 2;
+    float *g = scratch;
+    float *h = scratch + m;
+
+    for (int j = 0; j < m; ++j) {
+        int i = j - radius;
+        float v = i >= 0 && i < n ? in[i * stride] : 0.0f;
+        g[j] = j % k == 0 || v > g[j - 1] ? v : g[j - 1];
+    }
+
+    for (int j = m - 1; j >= 0; --j) {
+        int i = j - radius;
+        float v = i >= 0 && i < n ? in[i * stride] : 0.0f;
+        h[j] = j == m - 1 || j % k == k - 1 || v > h[j + 1] ? v : h[j + 1];
+    }
+
+    for (int i = 0; i < n; ++i) {
+        float a = h[i];
+        float b = g[i + radius * 2];
+        line[i * stride] = a > b ? a : b;
+    }
+}
+
+static void dilate_square(DP_FillContext *c, const float *DP_RESTRICT src,
+                          float *DP_RESTRICT dst, int width, int height,
+                          int radius)
+{
+    float *scratch = vhgv_alloc(DP_max_int(width, height), radius);
+
+    for (int y = 0; y < height && !is_cancelled(c); ++y) {
+        vhgw_maximum(src + (y * width), dst + (y * width), width, 1, radius,
+                     scratch);
+    }
+
+    for (int x = 0; x < width && !is_cancelled(c); ++x) {
+        float *column = dst + x;
+        vhgw_maximum(column, column, height, width, radius, scratch);
+    }
+
+    DP_free(scratch);
+}
+
+static int *make_half_widths(int radius)
+{
+    int *half_widths =
+        DP_malloc(DP_int_to_size(radius + 1) * sizeof(*half_widths));
+    int radius_squared = DP_square_int(radius);
+    int h = radius;
+
+    for (int d = 0; d <= radius; ++d) {
+        while (DP_square_int(h) + DP_square_int(d) > radius_squared) {
+            --h;
+        }
+        half_widths[d] = h;
+    }
+
+    return half_widths;
+}
+
+static void dilate_round(DP_FillContext *c, const float *DP_RESTRICT src,
+                         float *DP_RESTRICT dst, int width, int height,
+                         int radius)
+{
+    int count = width * height;
+    for (int i = 0; i < count; ++i) {
+        // Fill the destination with values that will be smaller than any inputs
+        // so that the if checks below will always clobber it on the first hit.
+        dst[i] = -99999.0f;
+    }
+
+    int *half_widths = make_half_widths(radius);
+    float *line = DP_malloc(DP_int_to_size(width) * sizeof(*line));
+    float *scratch = vhgv_alloc(width, radius);
+
+    for (int sy = 0; sy < height && !is_cancelled(c); ++sy) {
+        int prev = -1;
+        for (int dy = 0; dy <= radius; ++dy) {
+            if (half_widths[dy] != prev) {
+                prev = half_widths[dy];
+                vhgw_maximum(src + (sy * width), line, width, 1, prev, scratch);
+            }
+
+            int y1 = sy - dy;
+            if (y1 >= 0 && y1 < height) {
+                float *out = dst + (y1 * width);
+                for (int x = 0; x < width; ++x) {
+                    if (line[x] > out[x]) {
+                        out[x] = line[x];
+                    }
+                }
+            }
+
+            int y2 = sy + dy;
+            if (y2 >= 0 && y2 < height) {
+                float *out = dst + (y2 * width);
+                for (int x = 0; x < width; ++x) {
+                    if (line[x] > out[x]) {
+                        out[x] = line[x];
+                    }
+                }
+            }
+        }
+    }
+
+    DP_free(scratch);
+    DP_free(line);
+    DP_free(half_widths);
+}
+
+static void dilate(DP_FillContext *c, const float *src, float *dst, int width,
+                   int height, int radius, DP_FloodFillKernel kernel_shape)
 {
     if (kernel_shape == DP_FLOOD_FILL_KERNEL_SQUARE) {
-        return NULL;
+        dilate_square(c, src, dst, width, height, radius);
     }
     else {
-        int diameter = get_kernel_diameter(expand);
-        size_t kernel_size = DP_square_size(DP_int_to_size(diameter));
-        unsigned char *kernel = DP_malloc(kernel_size);
-        int rr = DP_square_int(expand);
-        for (int y = 0; y < diameter; ++y) {
-            for (int x = 0; x < diameter; ++x) {
-                kernel[y * diameter + x] =
-                    DP_square_int(x - expand) + DP_square_int(y - expand) <= rr;
-            }
-        }
-        return kernel;
+        dilate_round(c, src, dst, width, height, radius);
     }
 }
 
-static void apply_expansion_kernel(float *mask, int mask_width, float value,
-                                   const unsigned char *kernel, int width,
-                                   int height, int expand, int feather_radius,
-                                   int expand_min_x, int expand_min_y, int x0,
-                                   int y0)
+static void erode(DP_FillContext *c, float *dst, int width, int height,
+                  int radius, DP_FloodFillKernel kernel_shape)
 {
-    int start_x0 = x0 - expand;
-    int start_y0 = y0 - expand;
-    int start_x = DP_max_int(start_x0, 0);
-    int start_y = DP_max_int(start_y0, 0);
-    int end_x = DP_min_int(x0 + expand, width - 1);
-    int end_y = DP_min_int(y0 + expand, height - 1);
-    int diameter = kernel ? get_kernel_diameter(expand) : 0;
-    for (int y = start_y; y <= end_y; ++y) {
-        for (int x = start_x; x <= end_x; ++x) {
-            if (!kernel || kernel[(y - start_y0) * diameter + (x - start_x0)]) {
-                int mx = x - expand_min_x + feather_radius;
-                int my = y - expand_min_y + feather_radius;
-                int index = my * mask_width + mx;
-                if (value == 1.0f || mask[index] < value) {
-                    mask[index] = value;
-                }
-            }
-        }
+    // Dilation is inverted erosion, so invert, dilate and invert again.
+    size_t size = DP_int_to_size(width) * DP_int_to_size(height);
+    float *src = DP_malloc(size * sizeof(*src));
+    for (size_t i = 0; i < size; ++i) {
+        src[i] = -dst[i];
     }
-}
 
-static float erode_mask_pixel(const float *in_mask, int mask_width,
-                              const unsigned char *kernel, int shrink,
-                              int diameter, int x0, int y0)
-{
-    int start_x = x0 - shrink;
-    int start_y = y0 - shrink;
-    int end_x = x0 + shrink;
-    int end_y = y0 + shrink;
-    float value = 1.0f;
-    for (int y = start_y; y <= end_y; ++y) {
-        for (int x = start_x; x <= end_x; ++x) {
-            if (!kernel || kernel[(y - start_y) * diameter + (x - start_x)]) {
-                value = DP_min_float(value, in_mask[y * mask_width + x]);
-                if (value == 0.0f) {
-                    return 0.0f;
-                }
-            }
-        }
-    }
-    return value;
-}
+    dilate(c, src, dst, width, height, radius, kernel_shape);
 
-static void erode_mask(DP_FillContext *c, const float *in_mask, int in_width,
-                       int in_height, float *out_mask, int out_width,
-                       int feather_radius, int shrink,
-                       const unsigned char *kernel)
-{
-    int diameter = kernel ? get_kernel_diameter(shrink) : 0;
-    for (int y = shrink; y < in_height - shrink && !is_cancelled(c); ++y) {
-        int out_y = y - shrink + feather_radius;
-        for (int x = shrink; x < in_width - shrink; ++x) {
-            int out_x = x - shrink + feather_radius;
-            out_mask[out_y * out_width + out_x] = erode_mask_pixel(
-                in_mask, in_width, kernel, shrink, diameter, x, y);
-        }
+    for (size_t i = 0; i < size; ++i) {
+        dst[i] = -dst[i];
     }
+    DP_free(src);
 }
 
 static bool expand_left_edge(int expand_min_x, int feather_radius, float *mask,
@@ -1187,35 +1246,57 @@ static float *make_mask(DP_FillContext *c,
         }
     }
     else if (expand > 0) {
-        unsigned char *kernel = generate_expansion_kernel(kernel_shape, expand);
-        for (int y = min_y; y <= max_y; ++y) {
-            if (is_cancelled(c)) {
-                DP_free(kernel);
-                return mask;
-            }
+        int expand_buffer_width = expand_max_x - expand_min_x + 1;
+        int expand_buffer_height = expand_max_y - expand_min_y + 1;
+        size_t expand_buffer_stride =
+            DP_int_to_size(expand_buffer_width) * sizeof(float);
+        size_t expand_buffer_size =
+            expand_buffer_stride * DP_int_to_size(expand_buffer_height);
+
+        float *src = DP_malloc_zeroed(expand_buffer_size);
+        for (int y = min_y; y <= max_y && !is_cancelled(c); ++y) {
             for (int x = min_x; x <= max_x; ++x) {
                 float value = get_output ? get_output(c, x, y) : 1.0f;
                 if (value > 0.0f) {
-                    apply_expansion_kernel(mask, img_width, value, kernel,
-                                           c->width, c->height, expand,
-                                           feather_radius, expand_min_x,
-                                           expand_min_y, x, y);
+                    int src_index = ((y - expand_min_y) * expand_buffer_width)
+                                  + (x - expand_min_x);
+                    src[src_index] = value;
                 }
             }
         }
-        DP_free(kernel);
+
+        if (!is_cancelled(c)) {
+            float *dst = DP_malloc(expand_buffer_size);
+            dilate(c, src, dst, expand_buffer_width, expand_buffer_height,
+                   expand, kernel_shape);
+
+            if (!is_cancelled(c)) {
+                for (int y = 0; y < expand_buffer_height; ++y) {
+                    int mask_index =
+                        ((y + feather_radius) * img_width) + feather_radius;
+                    int dst_index = y * expand_buffer_width;
+                    memcpy(&mask[mask_index], &dst[dst_index],
+                           expand_buffer_stride);
+                }
+            }
+
+            DP_free(dst);
+        }
+
+        DP_free(src);
     }
     else {
         int shrink = -expand;
-        int tmp_width = expand_max_x - expand_min_x + shrink * 2 + 1;
-        int tmp_height = expand_max_y - expand_min_y + shrink * 2 + 1;
-        size_t tmp_size =
-            DP_int_to_size(tmp_width) * DP_int_to_size(tmp_height);
-        float *tmp = DP_malloc_zeroed(tmp_size * sizeof(float));
+        int shrink_buffer_width = expand_max_x - expand_min_x + shrink * 2 + 1;
+        int shrink_buffer_height = expand_max_y - expand_min_y + shrink * 2 + 1;
+        size_t shrink_buffer_stride =
+            DP_int_to_size(shrink_buffer_width) * sizeof(float);
+        float *dst = DP_malloc_zeroed(shrink_buffer_stride
+                                      * DP_int_to_size(shrink_buffer_height));
 
         for (int y = min_y; y <= max_y; ++y) {
             if (is_cancelled(c)) {
-                DP_free(tmp);
+                DP_free(dst);
                 return mask;
             }
             for (int x = min_x; x <= max_x; ++x) {
@@ -1223,22 +1304,33 @@ static float *make_mask(DP_FillContext *c,
                 if (value > 0.0f) {
                     int mx = x - min_x + shrink;
                     int my = y - min_y + shrink;
-                    tmp[my * tmp_width + mx] = value;
+                    dst[(my * shrink_buffer_width) + mx] = value;
                 }
             }
         }
 
         if (!from_edge) {
             expand_edges(c->width, c->height, expand_min_x, expand_min_y,
-                         expand_max_x, expand_max_y, shrink, tmp, tmp_width,
-                         tmp_height);
+                         expand_max_x, expand_max_y, shrink, dst,
+                         shrink_buffer_width, shrink_buffer_height);
         }
 
-        unsigned char *kernel = generate_expansion_kernel(kernel_shape, shrink);
-        erode_mask(c, tmp, tmp_width, tmp_height, mask, img_width,
-                   feather_radius, shrink, kernel);
-        DP_free(kernel);
-        DP_free(tmp);
+        erode(c, dst, shrink_buffer_width, shrink_buffer_height, shrink,
+              kernel_shape);
+
+        if (!is_cancelled(c)) {
+            size_t mask_stride =
+                DP_int_to_size(shrink_buffer_width - shrink * 2)
+                * sizeof(float);
+            for (int y = shrink; y < shrink_buffer_height - shrink; ++y) {
+                int mask_index = ((y - shrink + feather_radius) * img_width)
+                               + feather_radius;
+                int dst_index = (y * shrink_buffer_width) + shrink;
+                memcpy(&mask[mask_index], &dst[dst_index], mask_stride);
+            }
+        }
+
+        DP_free(dst);
     }
 
     if (!is_cancelled(c) && feather_radius != 0) {

@@ -29,6 +29,7 @@ Unreleased Version 2.3.2-pre
  * Feature: Make undos and redos apply immediately locally, instead of waiting for a round-trip to the server.
  * Feature: Allow directly editing position, scaling, rotation and pivot in the transform tool. Scaling has a toggle to keep the aspect ratio. Thanks Bluestrings, dAVePAGE, Hermanni and mauv for suggesting.
  * Fix: Make fill and selection feathering look less discontinuous. This was especially visible at larger feather values. The new way should also be significantly faster.
+ * Feature: Selection and fill expansion and shrinking by using a smarter algorithm. The results should be the same as before. Thanks TGS for suggesting.
 
 2026-10-21 Version 2.3.1
  * Fix: Make dock tab icons show up properly on Qt 6.11, they could end up blank there.
