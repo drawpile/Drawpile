@@ -232,7 +232,7 @@
         <location line="-58"/>
         <location filename="../dialogs/settingsdialog/touch.cpp" line="+89"/>
         <source>Choose an action</source>
-        <translation type="unfinished"></translation>
+        <translation>Виберіть дію</translation>
     </message>
     <message>
         <location line="+7"/>
@@ -266,7 +266,7 @@
     <message>
         <location filename="../dialogs/canvasshortcutsdialog.cpp" line="+38"/>
         <source>Pan Canvas</source>
-        <translation type="unfinished">Хлібне полотно</translation>
+        <translation>Панорамне полотно</translation>
     </message>
     <message>
         <location line="+3"/>
@@ -281,12 +281,12 @@
     <message>
         <location line="+4"/>
         <source>Ratchet Rotate Canvas</source>
-        <translation type="unfinished">Ratchet Обернути полотно</translation>
+        <translation>Покрокове обертання полотно</translation>
     </message>
     <message>
         <location line="+4"/>
         <source>Zoom Canvas</source>
-        <translation type="unfinished">Збільшити Canvas</translation>
+        <translation>Збільшити полотно</translation>
     </message>
     <message>
         <location line="+3"/>
@@ -622,7 +622,7 @@
     <message>
         <location line="+14"/>
         <source>Open Playback</source>
-        <translation type="unfinished"></translation>
+        <translation>Відкрити відтворення</translation>
     </message>
     <message>
         <location line="+7"/>
@@ -693,12 +693,12 @@
     <message>
         <location line="+9"/>
         <source>Project Information</source>
-        <translation type="unfinished"></translation>
+        <translation>Інформація про проект</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Drawpile Project Files</source>
-        <translation type="unfinished"></translation>
+        <translation>Файли проекту Drawpile</translation>
     </message>
     <message>
         <location line="+6"/>
@@ -718,17 +718,17 @@
     <message>
         <location line="+8"/>
         <source>Recordings</source>
-        <translation type="unfinished"></translation>
+        <translation>Запис</translation>
     </message>
     <message>
         <location line="+7"/>
         <source>Save Project</source>
-        <translation type="unfinished"></translation>
+        <translation>Зберегти проект</translation>
     </message>
     <message>
         <location line="+7"/>
         <source>Repairable Files</source>
-        <translation type="unfinished"></translation>
+        <translation>Відновлювані файли</translation>
     </message>
     <message>
         <location line="+197"/>
@@ -748,7 +748,7 @@
     <message>
         <location line="+7"/>
         <source>Export Animated PNG</source>
-        <translation type="unfinished"></translation>
+        <translation>Експорт анімованого PNG</translation>
     </message>
     <message>
         <location line="+106"/>
@@ -758,17 +758,17 @@
     <message>
         <location line="+1"/>
         <source>Drawpile Project</source>
-        <translation type="unfinished"></translation>
+        <translation>Проект Drawpile</translation>
     </message>
     <message>
         <location line="+15"/>
         <source>Save Repaired File</source>
-        <translation type="unfinished"></translation>
+        <translation>Зберегти відновлювані файли</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Repaired File</source>
-        <translation type="unfinished"></translation>
+        <translation>Відновлений файл</translation>
     </message>
     <message>
         <location line="+12"/>

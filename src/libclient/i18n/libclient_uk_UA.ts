@@ -444,42 +444,42 @@
     <message>
         <location line="+8"/>
         <source>Pan Canvas</source>
-        <translation>Рухати полотно</translation>
+        <translation>Панорамне полотно</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Rotate Canvas</source>
-        <translation>Обертати полотно</translation>
+        <translation type="unfinished">Обернути полотно</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Zoom Canvas</source>
-        <translation>Збільшити Canvas</translation>
+        <translation>Збільшити полотно</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Pick Color</source>
-        <translation>Обрати колір</translation>
+        <translation type="unfinished">Виберіть колір</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Pick Layer</source>
-        <translation>Обрати шар</translation>
+        <translation type="unfinished">Виберіть шар</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Change Brush Size</source>
-        <translation>Змінити розмір пензля</translation>
+        <translation type="unfinished">Змінити розмір пензля</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Change Brush Opacity</source>
-        <translation>Зміна непрозорості пензля</translation>
+        <translation type="unfinished">Зміна непрозорості пензля</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Change Brush Hardness</source>
-        <translation>Зміна твердості пензля</translation>
+        <translation type="unfinished">Зміна твердості пензля</translation>
     </message>
     <message>
         <location line="+4"/>
@@ -505,23 +505,23 @@
         <location line="+4"/>
         <source>Ratchet Rotate Canvas</source>
         <extracomment>This refers to rotating the canvas in 15° steps.</extracomment>
-        <translation>Ratchet Обертати Canvas</translation>
+        <translation>Покрокове обертання полотно</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Free Rotate Canvas</source>
         <extracomment>This refers to rotating the canvas without snapping around 0°.</extracomment>
-        <translation>Вільне обертання полотна</translation>
+        <translation type="unfinished">Вільне обертання полотна</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Change Color Hue</source>
-        <translation>Змінити відтінок кольору</translation>
+        <translation type="unfinished">Змінити відтінок кольору</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Change Color Saturation</source>
-        <translation>Зміна насиченості кольору</translation>
+        <translation type="unfinished">Зміна насиченості кольору</translation>
     </message>
     <message>
         <location line="+2"/>

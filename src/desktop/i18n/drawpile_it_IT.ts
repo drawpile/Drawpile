@@ -16,7 +16,7 @@
     <message>
         <location line="+1"/>
         <source>Move Down</source>
-        <translation>Sposta sotto</translation>
+        <translation>Sposta giù</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -93,7 +93,7 @@
     <message>
         <location line="+14"/>
         <source>Anti-overflow</source>
-        <translation type="unfinished"></translation>
+        <translation>Anti-debordamento</translation>
     </message>
     <message>
         <location line="+14"/>
@@ -113,22 +113,22 @@
     <message>
         <location line="+47"/>
         <source>Anti-Overflow:</source>
-        <translation type="unfinished"></translation>
+        <translation>Anti-debordamento:</translation>
     </message>
     <message>
         <location line="+26"/>
         <source>Tolerance: </source>
-        <translation type="unfinished">Tolleranza: </translation>
+        <translation>Tolleranza: </translation>
     </message>
     <message>
         <location line="+13"/>
         <source>Expand: </source>
-        <translation type="unfinished">Espandere: </translation>
+        <translation>Espansione: </translation>
     </message>
     <message>
         <location line="+26"/>
         <source>Set fill source</source>
-        <translation type="unfinished"></translation>
+        <translation>Imposta sorgente di riempimento</translation>
     </message>
     <message>
         <location line="-326"/>
@@ -149,7 +149,7 @@
         <location filename="../toolwidgets/lassofillsettings.cpp" line="+102"/>
         <location filename="../toolwidgets/transformsettings.cpp" line="+337"/>
         <source>Preserve alpha</source>
-        <translation type="unfinished"></translation>
+        <translation>Preserva alfa</translation>
     </message>
     <message>
         <location line="+213"/>
@@ -191,7 +191,7 @@
         <location filename="../toolwidgets/lassofillsettings.cpp" line="+12"/>
         <location filename="../toolwidgets/selectionsettings.cpp" line="+13"/>
         <source>Smoothing: </source>
-        <translation>Lisciatura: </translation>
+        <translation>Levigatura: </translation>
     </message>
     <message>
         <location line="+105"/>
@@ -202,7 +202,7 @@
     <message>
         <location filename="../toolwidgets/lassofillsettings.cpp" line="-23"/>
         <source>%</source>
-        <translation type="unfinished">%</translation>
+        <translation>%</translation>
     </message>
 </context>
 <context>
@@ -232,13 +232,13 @@
         <location line="-58"/>
         <location filename="../dialogs/settingsdialog/touch.cpp" line="+89"/>
         <source>Choose an action</source>
-        <translation type="unfinished"></translation>
+        <translation>Scegli un’azione</translation>
     </message>
     <message>
         <location line="+7"/>
         <location filename="../dialogs/settingsdialog/touch.cpp" line="+6"/>
         <source>Change…</source>
-        <translation type="unfinished">Cambia…</translation>
+        <translation>Cambia…</translation>
     </message>
     <message>
         <location line="+25"/>
@@ -266,117 +266,117 @@
     <message>
         <location filename="../dialogs/canvasshortcutsdialog.cpp" line="+38"/>
         <source>Pan Canvas</source>
-        <translation type="unfinished">Panoramica della Tela</translation>
+        <translation>Panoramica della Tela</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Rotate Canvas</source>
-        <translation type="unfinished">Ruota la Tela</translation>
+        <translation>Ruota la Tela</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Free Rotate Canvas</source>
-        <translation type="unfinished">Rotazione libera della tela</translation>
+        <translation>Rotazione libera della tela</translation>
     </message>
     <message>
         <location line="+4"/>
         <source>Ratchet Rotate Canvas</source>
-        <translation type="unfinished">Ruota la Tela di 15°</translation>
+        <translation>Ruota la Tela di 15°</translation>
     </message>
     <message>
         <location line="+4"/>
         <source>Zoom Canvas</source>
-        <translation type="unfinished">Ingrandisci Tela</translation>
+        <translation>Zoom della tela</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Pick Color</source>
-        <translation type="unfinished">Seleziona Colore</translation>
+        <translation>Seleziona Colore</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Pick Layer</source>
-        <translation type="unfinished">Seleziona Livello</translation>
+        <translation>Seleziona Livello</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Change Brush Size</source>
-        <translation type="unfinished">Modifica Dimensione del Pennello</translation>
+        <translation>Modifica Dimensione del Pennello</translation>
     </message>
     <message>
         <location line="+4"/>
         <source>Change Brush Opacity</source>
-        <translation type="unfinished"></translation>
+        <translation>Cambia l&apos;opacità del pennello</translation>
     </message>
     <message>
         <location line="+4"/>
         <source>Change Brush Hardness</source>
-        <translation type="unfinished"></translation>
+        <translation>Cambia la durezza del pennello</translation>
     </message>
     <message>
         <location line="+4"/>
         <source>Change Color Hue</source>
-        <translation type="unfinished">Cambia tonalità di colore</translation>
+        <translation>Cambia tonalità di colore</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Change Color Saturation</source>
-        <translation type="unfinished">Cambia la saturazione del colore</translation>
+        <translation>Cambia la saturazione del colore</translation>
     </message>
     <message>
         <location line="+4"/>
         <source>Change Color Value</source>
-        <translation type="unfinished">Cambia il valore del colore</translation>
+        <translation>Cambia il valore del colore</translation>
     </message>
     <message>
         <location line="+4"/>
         <source>Toggle Eraser Tool</source>
-        <translation type="unfinished"></translation>
+        <translation>Attiva/disattiva lo strumento gomma</translation>
     </message>
     <message>
         <location line="+4"/>
         <source>Toggle Eraser Mode</source>
-        <translation type="unfinished">Attiva/Disattiva Modalità Gomma</translation>
+        <translation>Attiva/disattiva la modalità gomma</translation>
     </message>
     <message>
         <location line="+4"/>
         <source>Toggle Alpha Preserve</source>
-        <translation type="unfinished"></translation>
+        <translation>Attiva/disattiva la preservazione dell’alfa</translation>
     </message>
     <message>
         <location line="+4"/>
         <source>Undo</source>
-        <translation type="unfinished">Annulla</translation>
+        <translation>Annulla</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Redo</source>
-        <translation type="unfinished"></translation>
+        <translation>Ripristina</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Hide Docks</source>
-        <translation type="unfinished">Nascondi I Dock</translation>
+        <translation>Nascondi i pannelli</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Trigger Action</source>
-        <translation type="unfinished"></translation>
+        <translation>Esegui azione</translation>
     </message>
     <message>
         <location line="+5"/>
         <source>Constrain Tool</source>
-        <translation type="unfinished">Strumento di Vincolo</translation>
+        <translation>Strumento Vincola</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Center Tool</source>
-        <translation type="unfinished">Strumento Centrale</translation>
+        <translation>Strumento Centra</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Constrain and Center Tool</source>
-        <translation type="unfinished">Strumento Vincola e Centra</translation>
+        <translation>Strumento Vincola e Centra</translation>
     </message>
 </context>
 <context>
@@ -495,7 +495,7 @@
     <message>
         <location line="+7"/>
         <source>Alpha</source>
-        <translation>Аlpha</translation>
+        <translation>Alpha</translation>
     </message>
     <message>
         <location line="+7"/>
@@ -587,7 +587,7 @@
     <message>
         <location line="+42"/>
         <source>Export PNG Spritesheet</source>
-        <translation type="unfinished"></translation>
+        <translation>Esporta spritesheet PNG</translation>
     </message>
     <message>
         <location line="+7"/>
@@ -622,7 +622,7 @@
     <message>
         <location line="+14"/>
         <source>Open Playback</source>
-        <translation type="unfinished"></translation>
+        <translation>Apri riproduzione</translation>
     </message>
     <message>
         <location line="+7"/>
@@ -693,12 +693,12 @@
     <message>
         <location line="+9"/>
         <source>Project Information</source>
-        <translation type="unfinished"></translation>
+        <translation>Informazioni sul progetto</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Drawpile Project Files</source>
-        <translation type="unfinished"></translation>
+        <translation>File di progetto Drawpile</translation>
     </message>
     <message>
         <location line="+6"/>
@@ -718,17 +718,17 @@
     <message>
         <location line="+8"/>
         <source>Recordings</source>
-        <translation type="unfinished"></translation>
+        <translation>Registrazioni</translation>
     </message>
     <message>
         <location line="+7"/>
         <source>Save Project</source>
-        <translation type="unfinished"></translation>
+        <translation>Salva progetto</translation>
     </message>
     <message>
         <location line="+7"/>
         <source>Repairable Files</source>
-        <translation type="unfinished"></translation>
+        <translation>File riparabili</translation>
     </message>
     <message>
         <location line="+197"/>
@@ -748,27 +748,27 @@
     <message>
         <location line="+7"/>
         <source>Export Animated PNG</source>
-        <translation type="unfinished"></translation>
+        <translation>Esporta PNG animato</translation>
     </message>
     <message>
         <location line="+106"/>
         <source>Export Autorecovery File</source>
-        <translation type="unfinished"></translation>
+        <translation>Esporta file di recupero automatico</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Drawpile Project</source>
-        <translation type="unfinished"></translation>
+        <translation>Progetto Drawpile</translation>
     </message>
     <message>
         <location line="+15"/>
         <source>Save Repaired File</source>
-        <translation type="unfinished"></translation>
+        <translation>Salva il file riparato</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Repaired File</source>
-        <translation type="unfinished"></translation>
+        <translation>File riparato</translation>
     </message>
     <message>
         <location line="+12"/>
@@ -793,12 +793,12 @@
     <message>
         <location line="+40"/>
         <source>The PSD format lacks support for annotations, the animation timeline and some blend modes. If you want those to be retained properly, you must save a different format.</source>
-        <translation type="unfinished"></translation>
+        <translation>Il formato PSD non supporta le annotazioni, la linea temporale dell’animazione e alcune modalità di fusione. Se vuoi conservarle correttamente, devi salvare in un formato diverso.</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>The selected format will save a merged image. If you want to retain layers, annotations and the animation timeline, you must save a different format.</source>
-        <translation type="unfinished"></translation>
+        <translation>Il formato selezionato salverà un’immagine unita. Se vuoi conservare livelli, annotazioni e linea temporale dell’animazione, devi salvare in un formato diverso.</translation>
     </message>
     <message>
         <location line="+30"/>
@@ -814,47 +814,47 @@
     <message>
         <location line="+25"/>
         <source>Replace Project</source>
-        <translation type="unfinished"></translation>
+        <translation>Sostituisci progetto</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>The project file %1 already exists. Do you want to append to it or replace it?</source>
-        <translation type="unfinished"></translation>
+        <translation>Il file di progetto %1 esiste già. Vuoi aggiungere dati in coda o sostituirlo?</translation>
     </message>
     <message>
         <location line="+6"/>
         <source>If you replace the file, any data it contains from past sessions will be lost.</source>
-        <translation type="unfinished"></translation>
+        <translation>Se sostituisci il file, tutti i dati delle sessioni passate che contiene andranno persi.</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Append</source>
-        <translation type="unfinished"></translation>
+        <translation>Aggiungi in coda</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Replace</source>
-        <translation type="unfinished"></translation>
+        <translation>Sostituisci</translation>
     </message>
     <message>
         <location line="+13"/>
         <source>Replace Image</source>
-        <translation type="unfinished"></translation>
+        <translation>Sostituisci immagine</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>The file %1 already exists, do you want to replace it?</source>
-        <translation type="unfinished"></translation>
+        <translation>Il file %1 esiste già, vuoi sostituirlo?</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Yes, replace</source>
-        <translation type="unfinished">Sì, sostituisci</translation>
+        <translation>Sì, sostituisci</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>No, keep</source>
-        <translation type="unfinished">No, tieni</translation>
+        <translation>No, mantieni</translation>
     </message>
     <message>
         <location line="+815"/>
@@ -1016,7 +1016,7 @@
     <message>
         <location line="+17"/>
         <source>More…</source>
-        <translation type="unfinished">Altro…</translation>
+        <translation>Altro…</translation>
     </message>
     <message>
         <location line="+39"/>
@@ -1026,7 +1026,7 @@
     <message>
         <location line="+23"/>
         <source>Play</source>
-        <translation>Avvia</translation>
+        <translation>Riproduci</translation>
     </message>
     <message>
         <location line="+30"/>
@@ -1049,17 +1049,17 @@
     <message>
         <location filename="../scene/hudhandler.cpp" line="+63"/>
         <source>More…</source>
-        <translation type="unfinished">Altro…</translation>
+        <translation>Altro…</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Selection</source>
-        <translation type="unfinished"></translation>
+        <translation>Selezione</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Transform</source>
-        <translation type="unfinished">Trasformazione</translation>
+        <translation>Trasformazione</translation>
     </message>
 </context>
 <context>
@@ -1145,7 +1145,7 @@
     <message>
         <location line="+24"/>
         <source>Session Settings</source>
-        <translation type="unfinished">Impostazioni della Sessione</translation>
+        <translation>Impostazioni della Sessione</translation>
     </message>
 </context>
 <context>
@@ -1302,22 +1302,22 @@ Sottogamma: [%3, %4]</translation>
     <message>
         <location line="+13"/>
         <source>Inherit alpha</source>
-        <translation type="unfinished"></translation>
+        <translation>Eredita alfa</translation>
     </message>
     <message>
         <location line="+14"/>
         <source>Clip to layer below</source>
-        <translation type="unfinished"></translation>
+        <translation>Ritaglia sul livello sottostante</translation>
     </message>
     <message>
         <location line="+14"/>
         <source>Blend alpha</source>
-        <translation type="unfinished"></translation>
+        <translation>Fondi alfa</translation>
     </message>
     <message>
         <location line="+21"/>
         <source>Block content (censor for you)</source>
-        <translation type="unfinished"></translation>
+        <translation>Blocca contenuto (censura per te)</translation>
     </message>
 </context>
 <context>
@@ -1484,7 +1484,9 @@ Sottogamma: [%3, %4]</translation>
         <source>This session is hosted on another server, you will be redirected.
 
 To avoid this extra step in the future, use the Browse page or a direct link to a session instead.</source>
-        <translation type="unfinished"></translation>
+        <translation>Questa sessione è ospitata su un altro server, verrai reindirizzato.
+
+Per evitare questo passaggio in futuro, usa la pagina Sfoglia o un link diretto a una sessione.</translation>
     </message>
     <message>
         <location line="-612"/>
@@ -1535,12 +1537,12 @@ To avoid this extra step in the future, use the Browse page or a direct link to 
     <message>
         <location line="+4"/>
         <source>If you don&apos;t review your documents, all changes will be lost.</source>
-        <translation type="unfinished"></translation>
+        <translation>Se non controlli i tuoi documenti, tutte le modifiche andranno perse.</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Review changes…</source>
-        <translation type="unfinished"></translation>
+        <translation>Controlla le modifiche…</translation>
     </message>
     <message>
         <location line="+2"/>
@@ -1582,7 +1584,7 @@ To avoid this extra step in the future, use the Browse page or a direct link to 
         <location line="+31"/>
         <location line="+1176"/>
         <source>Cancel</source>
-        <translation>Сancella</translation>
+        <translation>Cancella</translation>
     </message>
     <message>
         <location line="-1187"/>
@@ -1637,7 +1639,7 @@ To avoid this extra step in the future, use the Browse page or a direct link to 
     <message>
         <location line="-841"/>
         <source>Play</source>
-        <translation>Avvia</translation>
+        <translation>Riproduci</translation>
     </message>
     <message>
         <location line="+977"/>
@@ -1734,7 +1736,7 @@ To avoid this extra step in the future, use the Browse page or a direct link to 
     <message>
         <location line="+231"/>
         <source>Hide Docks</source>
-        <translation>Nascondi I Dock</translation>
+        <translation>Nascondi i pannelli</translation>
     </message>
     <message>
         <location line="+16"/>
@@ -1771,62 +1773,62 @@ To avoid this extra step in the future, use the Browse page or a direct link to 
     <message>
         <location line="-1433"/>
         <source>The requested brush does not allow others to use it.</source>
-        <translation type="unfinished"></translation>
+        <translation>Il pennello richiesto non consente ad altri di usarlo.</translation>
     </message>
     <message>
         <location line="+485"/>
         <source>Canvas loaded in %1:%2.%3</source>
         <extracomment>%1 is minutes, %2 is seconds, %3 is milliseconds.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>Tela caricata in %1:%2.%3</translation>
     </message>
     <message>
         <location line="+644"/>
         <source>Image saved in %1:%2.%3</source>
         <extracomment>%1 is minutes, %2 is seconds, %3 is milliseconds.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>Immagine salvata in %1:%2.%3</translation>
     </message>
     <message>
         <location line="+23"/>
         <source>Animation export failed</source>
-        <translation type="unfinished"></translation>
+        <translation>Esportazione dell’animazione non riuscita</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Couldn&apos;t export animation</source>
-        <translation type="unfinished"></translation>
+        <translation>Impossibile esportare l’animazione</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Animation exported</source>
-        <translation type="unfinished"></translation>
+        <translation>Animazione esportata</translation>
     </message>
     <message>
         <location line="+4"/>
         <source>Animation exported in %1:%2.%3</source>
         <extracomment>%1 is minutes, %2 is seconds, %3 is milliseconds.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>Animazione esportata in %1:%2.%3</translation>
     </message>
     <message>
         <location line="+14"/>
         <location line="+17"/>
         <location line="+11"/>
         <source>File is empty.</source>
-        <translation type="unfinished"></translation>
+        <translation>Il file è vuoto.</translation>
     </message>
     <message>
         <location line="-11"/>
         <source>Error setting up download.</source>
-        <translation type="unfinished"></translation>
+        <translation>Errore nella preparazione dello scaricamento.</translation>
     </message>
     <message>
         <location line="+11"/>
         <source>Error performing download.</source>
-        <translation type="unfinished"></translation>
+        <translation>Errore durante lo scaricamento.</translation>
     </message>
     <message>
         <location line="+137"/>
         <source>This session was hosted with an older version of Drawpile. Several features – such as layer clipping, some blend modes and drawing within a selection mask – will be unavailable.</source>
-        <translation type="unfinished"></translation>
+        <translation>Questa sessione è ospitata con una versione precedente di Drawpile. Diverse funzioni – come il ritaglio dei livelli, alcune modalità di fusione e il disegno all’interno di una maschera di selezione – non saranno disponibili.</translation>
     </message>
     <message>
         <location line="+649"/>
@@ -1836,7 +1838,7 @@ To avoid this extra step in the future, use the Browse page or a direct link to 
     <message>
         <location line="+5"/>
         <source>Canvas size too large to host.</source>
-        <translation type="unfinished"></translation>
+        <translation>La tela è troppo grande per essere ospitata.</translation>
     </message>
     <message>
         <location line="+2312"/>
@@ -1865,7 +1867,7 @@ To avoid this extra step in the future, use the Browse page or a direct link to 
     <message>
         <location line="+39"/>
         <source>&amp;Export</source>
-        <translation>&amp;Еsporta</translation>
+        <translation>&amp;Esporta</translation>
     </message>
     <message>
         <location line="+39"/>
@@ -2078,7 +2080,7 @@ To avoid this extra step in the future, use the Browse page or a direct link to 
     <message>
         <location line="+29"/>
         <source>Selection Action Bar Location</source>
-        <translation type="unfinished"></translation>
+        <translation>Posizione della barra azioni della selezione</translation>
     </message>
     <message>
         <location line="+56"/>
@@ -2088,17 +2090,17 @@ To avoid this extra step in the future, use the Browse page or a direct link to 
     <message>
         <location line="+42"/>
         <source>Block layer (censor for you)</source>
-        <translation type="unfinished"></translation>
+        <translation>Blocca livello (censura per te)</translation>
     </message>
     <message>
         <location line="+22"/>
         <source>Select Layer Above</source>
-        <translation type="unfinished"></translation>
+        <translation>Seleziona il livello superiore</translation>
     </message>
     <message>
         <location line="+6"/>
         <source>Select Layer Below</source>
-        <translation type="unfinished"></translation>
+        <translation>Seleziona il livello inferiore</translation>
     </message>
     <message>
         <location line="+4"/>
@@ -2118,7 +2120,7 @@ To avoid this extra step in the future, use the Browse page or a direct link to 
     <message>
         <location line="+7"/>
         <source>Layer</source>
-        <translation type="unfinished">Livello</translation>
+        <translation>Livello</translation>
     </message>
     <message>
         <location line="+51"/>
@@ -2218,12 +2220,12 @@ To avoid this extra step in the future, use the Browse page or a direct link to 
     <message>
         <location line="+249"/>
         <source>Mas&amp;k Strokes/Shape Fills by Selection</source>
-        <translation type="unfinished"></translation>
+        <translation>&amp;Maschera tratti/riempimenti di forme con la selezione</translation>
     </message>
     <message>
         <location line="+83"/>
         <source>Selection</source>
-        <translation type="unfinished"></translation>
+        <translation>Selezione</translation>
     </message>
     <message>
         <location line="+40"/>
@@ -2408,12 +2410,12 @@ To avoid this extra step in the future, use the Browse page or a direct link to 
     <message>
         <location line="+1"/>
         <source>Next Frame Within Range</source>
-        <translation type="unfinished"></translation>
+        <translation>Fotogramma successivo nell’intervallo</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Previous Frame Within Range</source>
-        <translation type="unfinished"></translation>
+        <translation>Fotogramma precedente nell’intervallo</translation>
     </message>
     <message>
         <location line="+16"/>
@@ -2429,15 +2431,15 @@ To avoid this extra step in the future, use the Browse page or a direct link to 
         <location line="+5"/>
         <location filename="../widgets/timelinewidget.cpp" line="+3904"/>
         <source>Create Layer Group(s) on Current Key Frame(s)</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>Crea gruppo di livelli sul fotogramma chiave attuale</numerusform>
+            <numerusform>Crea gruppi di livelli sui fotogrammi chiave attuali</numerusform>
         </translation>
     </message>
     <message>
         <location line="+24"/>
         <source>Animation</source>
-        <translation type="unfinished"></translation>
+        <translation>Animazione</translation>
     </message>
     <message>
         <location line="+27"/>
@@ -2487,7 +2489,7 @@ To avoid this extra step in the future, use the Browse page or a direct link to 
     <message>
         <location line="+32"/>
         <source>Session</source>
-        <translation type="unfinished">Sessione</translation>
+        <translation>Sessione</translation>
     </message>
     <message>
         <location line="+38"/>
@@ -2542,12 +2544,12 @@ To avoid this extra step in the future, use the Browse page or a direct link to 
     <message>
         <location line="+2"/>
         <source>Rotate the canvas view</source>
-        <translation type="unfinished"></translation>
+        <translation>Ruota la vista della tela</translation>
     </message>
     <message>
         <location line="+46"/>
         <source>Tools</source>
-        <translation type="unfinished">Strumenti</translation>
+        <translation>Strumenti</translation>
     </message>
     <message>
         <location line="+9"/>
@@ -2577,77 +2579,77 @@ To avoid this extra step in the future, use the Browse page or a direct link to 
     <message>
         <location line="-473"/>
         <source>Select</source>
-        <translation type="unfinished"></translation>
+        <translation>Selezione</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Timeline tool: select</source>
-        <translation type="unfinished"></translation>
+        <translation>Strumento linea temporale: selezione</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Exposure</source>
-        <translation type="unfinished"></translation>
+        <translation>Esposizione</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Timeline tool: exposure</source>
-        <translation type="unfinished"></translation>
+        <translation>Strumento linea temporale: esposizione</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Zoom in</source>
-        <translation type="unfinished"></translation>
+        <translation>Ingrandisci</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Timeline: zoom in</source>
-        <translation type="unfinished"></translation>
+        <translation>Linea temporale: ingrandisci</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Zoom out</source>
-        <translation type="unfinished"></translation>
+        <translation>Riduci</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Timeline: zoom out</source>
-        <translation type="unfinished"></translation>
+        <translation>Linea temporale: riduci</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Reset zoom</source>
-        <translation type="unfinished">Reimposta zoom</translation>
+        <translation>Reimposta zoom</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Timeline: reset zoom</source>
-        <translation type="unfinished"></translation>
+        <translation>Linea temporale: reimposta zoom</translation>
     </message>
     <message>
         <location line="+63"/>
         <source>Increase Exposure on All Tracks</source>
-        <translation type="unfinished"></translation>
+        <translation>Aumenta l’esposizione su tutte le tracce</translation>
     </message>
     <message>
         <location line="+11"/>
         <source>Decrease Exposure on All Tracks</source>
-        <translation type="unfinished"></translation>
+        <translation>Diminuisci l’esposizione su tutte le tracce</translation>
     </message>
     <message>
         <location line="+4"/>
         <source>Track Visible for You</source>
-        <translation type="unfinished"></translation>
+        <translation>Traccia visibile per te</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Track Onion Skin for You</source>
-        <translation type="unfinished"></translation>
+        <translation>Onion skin della traccia per te</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Track Frame Move Locked for You</source>
-        <translation type="unfinished"></translation>
+        <translation>Spostamento fotogrammi della traccia bloccato per te</translation>
     </message>
     <message>
         <location line="+391"/>
@@ -2657,7 +2659,7 @@ To avoid this extra step in the future, use the Browse page or a direct link to 
     <message>
         <location line="+85"/>
         <source>Toggle Eraser Mode</source>
-        <translation>Attiva/Disattiva Modalità Gomma</translation>
+        <translation>Attiva/disattiva la modalità gomma</translation>
     </message>
     <message>
         <location line="+6"/>
@@ -2869,12 +2871,12 @@ To avoid this extra step in the future, use the Browse page or a direct link to 
     <message>
         <location line="+149"/>
         <source>Outdated Version</source>
-        <translation type="unfinished"></translation>
+        <translation>Versione obsoleta</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>This session was hosted with a newer version of Drawpile. You will not see an effect when people use newer features that your version doesn&apos;t have yet and you won&apos;t be able to compress or reset the canvas. Check &lt;a href=&quot;%1&quot;&gt;drawpile.net&lt;/a&gt; for updates.</source>
-        <translation type="unfinished"></translation>
+        <translation>Questa sessione è ospitata con una versione più recente di Drawpile. Non vedrai alcun effetto quando altri useranno funzioni nuove che la tua versione non ha ancora, e non potrai comprimere o reimpostare la tela. Controlla gli aggiornamenti su &lt;a href=&quot;%1&quot;&gt;drawpile.net&lt;/a&gt;.</translation>
     </message>
     <message>
         <location line="+231"/>
@@ -2941,112 +2943,113 @@ To avoid this extra step in the future, use the Browse page or a direct link to 
     <message>
         <location line="-11"/>
         <source>You have unsaved changes, do you want to save them before reconnecting?</source>
-        <translation type="unfinished"></translation>
+        <translation>Ci sono modifiche non salvate, vuoi salvarle prima di riconnetterti?</translation>
     </message>
     <message>
         <location line="-3063"/>
         <source>Switched to frame view mode.
 You can exit it via the View menu or the timeline.</source>
-        <translation type="unfinished"></translation>
+        <translation>Passato alla modalità di visualizzazione del fotogramma.
+Puoi uscirne dal menu Visualizza o dalla linea temporale.</translation>
     </message>
     <message>
         <location line="+396"/>
         <source>Disable Autorecovery</source>
-        <translation type="unfinished"></translation>
+        <translation>Disattiva il recupero automatico</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Are you sure you want to disable autorecovery for this session?</source>
-        <translation type="unfinished"></translation>
+        <translation>Vuoi davvero disattivare il recupero automatico per questa sessione?</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Unsaved data will be discarded and can&apos;t be recovered. You will not be able to create a timelapse.</source>
-        <translation type="unfinished"></translation>
+        <translation>I dati non salvati verranno scartati e non potranno essere recuperati. Non potrai creare un timelapse.</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Yes, disable</source>
         <extracomment>&quot;Yes&quot; button in the &quot;do you want to turn off autosaving&quot; dialog.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>Sì, disattiva</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>No, keep enabled</source>
         <extracomment>&quot;No&quot; button in the &quot;do you want to turn off autosaving&quot; dialog.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>No, lascia attivo</translation>
     </message>
     <message>
         <location line="+30"/>
         <source>Autorecovery deactivated</source>
-        <translation type="unfinished"></translation>
+        <translation>Recupero automatico disattivato</translation>
     </message>
     <message>
         <location line="+19"/>
         <source>The autorecovery file has exceeded %1% of the %2 size limit. Autorecovery will be disabled if the limit is reached.</source>
-        <translation type="unfinished"></translation>
+        <translation>Il file di recupero automatico ha superato il %1% del limite di dimensione di %2. Se il limite viene raggiunto, il recupero automatico verrà disattivato.</translation>
     </message>
     <message>
         <location line="+12"/>
         <source>Autorecovery Error</source>
-        <translation type="unfinished"></translation>
+        <translation>Errore del recupero automatico</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Autorecovery error: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Errore del recupero automatico: %1</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Autorecovery will be disabled for the current session. The file will be left available for recovery. If you continue, you will not be able to create a timelapse.</source>
-        <translation type="unfinished"></translation>
+        <translation>Il recupero automatico verrà disattivato per la sessione attuale. Il file resterà disponibile per il recupero. Se continui, non potrai creare un timelapse.</translation>
     </message>
     <message>
         <location line="+1086"/>
         <source>Open Recovered File</source>
-        <translation type="unfinished"></translation>
+        <translation>Apri file recuperato</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>You&apos;re about to open a recovered file and close this window.</source>
-        <translation type="unfinished"></translation>
+        <translation>Stai per aprire un file recuperato e chiudere questa finestra.</translation>
     </message>
     <message>
         <location line="+1501"/>
         <source>Did the download complete successfully?</source>
-        <translation type="unfinished"></translation>
+        <translation>Lo scaricamento è stato completato correttamente?</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>You have unsaved changes, do you want to download them before reconnecting?</source>
-        <translation type="unfinished"></translation>
+        <translation>Ci sono modifiche non salvate, vuoi scaricarle prima di riconnetterti?</translation>
     </message>
     <message>
         <location line="+10"/>
         <source>You have unsaved changes, do you want to save them before reconnecting or reconnect in a new window?</source>
-        <translation type="unfinished"></translation>
+        <translation>Ci sono modifiche non salvate, vuoi salvarle prima di riconnetterti o riconnetterti in una nuova finestra?</translation>
     </message>
     <message>
         <location line="+11"/>
         <source>No, try again</source>
-        <translation type="unfinished"></translation>
+        <translation>No, riprova</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Yes, reconnect</source>
-        <translation type="unfinished"></translation>
+        <translation>Sì, riconnetti</translation>
     </message>
     <message>
         <location line="-1035"/>
         <location line="+1037"/>
         <source>Download</source>
-        <translation type="unfinished"></translation>
+        <translation>Scarica</translation>
     </message>
     <message>
         <location line="+8"/>
         <source>New Window</source>
         <extracomment>Button to reconnect in a new window instead of the current one. Is shown next to Save, Discard and Cancel buttons.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>Nuova finestra</translation>
     </message>
     <message>
         <location line="+51"/>
@@ -3112,27 +3115,27 @@ You can exit it via the View menu or the timeline.</source>
     <message>
         <location line="+37"/>
         <source>Your canvas contains too much data, the server limit is %1 MB. Merge or delete some layers to simplify the canvas.</source>
-        <translation type="unfinished"></translation>
+        <translation>La tela contiene troppi dati, il limite del server è %1 MB. Unisci o elimina alcuni livelli per semplificarla.</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>The canvas you tried to reset to contains too much data, the server limit is %1 MB.</source>
-        <translation type="unfinished"></translation>
+        <translation>La tela che hai cercato di ripristinare contiene troppi dati, il limite del server è %1 MB.</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Reset image too large</source>
-        <translation type="unfinished"></translation>
+        <translation>Immagine di ripristino troppo grande</translation>
     </message>
     <message>
         <location line="+466"/>
         <source>Cr&amp;op canvas to transform…</source>
-        <translation type="unfinished"></translation>
+        <translation>Rita&amp;glia la tela per la trasformazione…</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Cr&amp;op canvas to selection…</source>
-        <translation type="unfinished"></translation>
+        <translation>Rita&amp;glia la tela sulla selezione…</translation>
     </message>
     <message>
         <location line="+109"/>
@@ -3279,12 +3282,12 @@ Sei sicuro di volere iniziare a registrare i dump di debug?</translation>
     <message>
         <location line="+45"/>
         <source>Autorecovery</source>
-        <translation type="unfinished"></translation>
+        <translation>Recupero automatico</translation>
     </message>
     <message>
         <location line="+4"/>
         <source>Manage autorecovery…</source>
-        <translation type="unfinished"></translation>
+        <translation>Gestisci il recupero automatico…</translation>
     </message>
     <message>
         <location line="+3"/>
@@ -3299,12 +3302,12 @@ Sei sicuro di volere iniziare a registrare i dump di debug?</translation>
     <message>
         <location line="+10"/>
         <source>Sa&amp;ve As DPCS…</source>
-        <translation type="unfinished"></translation>
+        <translation>Sal&amp;va come DPCS…</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Sa&amp;ve As ORA…</source>
-        <translation type="unfinished"></translation>
+        <translation>Sal&amp;va come ORA…</translation>
     </message>
     <message>
         <location line="+18"/>
@@ -3324,134 +3327,134 @@ Sei sicuro di volere iniziare a registrare i dump di debug?</translation>
     <message>
         <location line="+25"/>
         <source>Project statistics…</source>
-        <translation type="unfinished"></translation>
+        <translation>Statistiche del progetto…</translation>
     </message>
     <message>
         <location line="-6"/>
         <source>Make timelapse…</source>
-        <translation type="unfinished"></translation>
+        <translation>Crea timelapse…</translation>
     </message>
     <message>
         <location line="-4714"/>
         <location line="+56"/>
         <source>Save Failed</source>
-        <translation type="unfinished"></translation>
+        <translation>Salvataggio non riuscito</translation>
     </message>
     <message>
         <location line="-55"/>
         <source>Error preparing project overview file.</source>
-        <translation type="unfinished"></translation>
+        <translation>Errore nella preparazione del file di panoramica del progetto.</translation>
     </message>
     <message>
         <location line="+56"/>
         <source>Error preparing timelapse file.</source>
-        <translation type="unfinished"></translation>
+        <translation>Errore nella preparazione del file di timelapse.</translation>
     </message>
     <message>
         <location line="+688"/>
         <source>Resuming…</source>
-        <translation type="unfinished"></translation>
+        <translation>Ripresa in corso…</translation>
     </message>
     <message>
         <location line="+32"/>
         <source>It may be possible to repair it.</source>
         <extracomment>&quot;It&quot; refers to a corrupted file.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>Potrebbe essere possibile ripararlo.</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Repair</source>
-        <translation type="unfinished"></translation>
+        <translation>Ripara</translation>
     </message>
     <message>
         <location line="+44"/>
         <source>Incompatible Recording</source>
-        <translation type="unfinished"></translation>
+        <translation>Registrazione incompatibile</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>This recording is incompatible, it cannot be opened with this version of Drawpile.</source>
-        <translation type="unfinished"></translation>
+        <translation>Questa registrazione è incompatibile, non può essere aperta con questa versione di Drawpile.</translation>
     </message>
     <message>
         <location line="+12"/>
         <source>Open Recording</source>
-        <translation type="unfinished"></translation>
+        <translation>Apri registrazione</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>What do you want to do with this recording?</source>
-        <translation type="unfinished"></translation>
+        <translation>Cosa vuoi fare con questa registrazione?</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Convert</source>
-        <translation type="unfinished"></translation>
+        <translation>Converti</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Turn this recording into a project (dppr) file. Lets you make a timelapse of it afterwards.</source>
-        <translation type="unfinished"></translation>
+        <translation>Trasforma questa registrazione in un file di progetto (dppr). In seguito potrai crearne un timelapse.</translation>
     </message>
     <message>
         <location line="+4"/>
         <source>Directly opens this recording to let you play it back.</source>
-        <translation type="unfinished"></translation>
+        <translation>Apre direttamente la registrazione per poterla riprodurre.</translation>
     </message>
     <message>
         <location line="+308"/>
         <source>Open Project</source>
-        <translation type="unfinished"></translation>
+        <translation>Apri progetto</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>You&apos;re about to open the project file and close this window.</source>
-        <translation type="unfinished"></translation>
+        <translation>Stai per aprire il file di progetto e chiudere questa finestra.</translation>
     </message>
     <message>
         <location line="+372"/>
         <source>You should have been prompted to save the file. Please wait at least 30 seconds before closing this tab, otherwise some browsers will leave you with an empty file!</source>
-        <translation type="unfinished"></translation>
+        <translation>Dovrebbe esserti stato chiesto di salvare il file. Attendi almeno 30 secondi prima di chiudere questa scheda, altrimenti alcuni browser ti lasceranno con un file vuoto!</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>You can check the file size in your operating system. If it is not zero, it should be done saving.</source>
-        <translation type="unfinished"></translation>
+        <translation>Puoi controllare la dimensione del file nel tuo sistema operativo. Se non è zero, il salvataggio dovrebbe essere terminato.</translation>
     </message>
     <message>
         <location line="+334"/>
         <source>Record</source>
-        <translation type="unfinished">Registra</translation>
+        <translation>Registra</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>You are already recording this session because autorecovery is enabled. If you save to a project file (.dppr), it will save the recording as well.</source>
-        <translation type="unfinished"></translation>
+        <translation>Stai già registrando questa sessione perché il recupero automatico è attivo. Se salvi in un file di progetto (.dppr), verrà salvata anche la registrazione.</translation>
     </message>
     <message>
         <location line="+4"/>
         <source>Do you want to start another recording anyway?</source>
-        <translation type="unfinished"></translation>
+        <translation>Vuoi comunque avviare un’altra registrazione?</translation>
     </message>
     <message>
         <location line="+2766"/>
         <source>Open &amp;Player…</source>
-        <translation type="unfinished"></translation>
+        <translation>Apri &amp;lettore…</translation>
     </message>
     <message>
         <location line="+65"/>
         <source>Convert &amp;Recordings to Project…</source>
-        <translation type="unfinished"></translation>
+        <translation>Converti &amp;registrazioni in progetto…</translation>
     </message>
     <message>
         <location line="+23"/>
         <source>Merge/split projects…</source>
-        <translation type="unfinished"></translation>
+        <translation>Unisci/dividi progetti…</translation>
     </message>
     <message>
         <location line="+5"/>
         <source>Repair file…</source>
-        <translation type="unfinished"></translation>
+        <translation>Ripara file…</translation>
     </message>
     <message>
         <location line="+2"/>
@@ -3461,12 +3464,12 @@ Sei sicuro di volere iniziare a registrare i dump di debug?</translation>
     <message>
         <location line="+1"/>
         <source>Recover…</source>
-        <translation type="unfinished"></translation>
+        <translation>Recupera…</translation>
     </message>
     <message>
         <location line="+129"/>
         <source>File</source>
-        <translation type="unfinished"></translation>
+        <translation>File</translation>
     </message>
     <message>
         <location line="+33"/>
@@ -3476,7 +3479,7 @@ Sei sicuro di volere iniziare a registrare i dump di debug?</translation>
     <message>
         <location line="+59"/>
         <source>Menu</source>
-        <translation type="unfinished"></translation>
+        <translation>Menu</translation>
     </message>
     <message>
         <location line="+59"/>
@@ -3531,7 +3534,7 @@ Sei sicuro di volere iniziare a registrare i dump di debug?</translation>
     <message>
         <location line="+3"/>
         <source>Input Settings</source>
-        <translation type="unfinished"></translation>
+        <translation>Impostazioni di input</translation>
     </message>
     <message>
         <location line="+78"/>
@@ -3557,7 +3560,7 @@ Sei sicuro di volere iniziare a registrare i dump di debug?</translation>
         <location line="+92"/>
         <location line="+887"/>
         <source>Edit</source>
-        <translation type="unfinished">Modifica</translation>
+        <translation>Modifica</translation>
     </message>
     <message>
         <location line="-865"/>
@@ -3572,7 +3575,7 @@ Sei sicuro di volere iniziare a registrare i dump di debug?</translation>
     <message>
         <location line="+33"/>
         <source>Interface scale…</source>
-        <translation type="unfinished"></translation>
+        <translation>Scala dell’interfaccia…</translation>
     </message>
     <message>
         <location line="+5"/>
@@ -3582,22 +3585,22 @@ Sei sicuro di volere iniziare a registrare i dump di debug?</translation>
     <message>
         <location line="+6"/>
         <source>Configure drawing toolbar…</source>
-        <translation type="unfinished"></translation>
+        <translation>Configura la barra degli strumenti di disegno…</translation>
     </message>
     <message>
         <location line="+7"/>
         <source>Always show side toolbar</source>
-        <translation type="unfinished"></translation>
+        <translation>Mostra sempre la barra laterale</translation>
     </message>
     <message>
         <location line="+6"/>
         <source>Always show bottom toolbar</source>
-        <translation type="unfinished"></translation>
+        <translation>Mostra sempre la barra inferiore</translation>
     </message>
     <message>
         <location line="+6"/>
         <source>Left-handed mode</source>
-        <translation type="unfinished"></translation>
+        <translation>Modalità per mancini</translation>
     </message>
     <message>
         <location line="+7"/>
@@ -3622,87 +3625,87 @@ Sei sicuro di volere iniziare a registrare i dump di debug?</translation>
     <message>
         <location line="+70"/>
         <source>Set Selection Mask &amp;Color…</source>
-        <translation type="unfinished"></translation>
+        <translation>Imposta il &amp;colore della maschera di selezione…</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Change the color tint of the selection mask</source>
-        <translation type="unfinished"></translation>
+        <translation>Cambia la tinta della maschera di selezione</translation>
     </message>
     <message>
         <location line="+4"/>
         <source>Show Selection Action Bar</source>
-        <translation type="unfinished"></translation>
+        <translation>Mostra la barra azioni della selezione</translation>
     </message>
     <message>
         <location line="+5"/>
         <source>Top-left</source>
-        <translation type="unfinished"></translation>
+        <translation>In alto a sinistra</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Selection action bar top-left</source>
-        <translation type="unfinished"></translation>
+        <translation>Barra azioni della selezione in alto a sinistra</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Top</source>
-        <translation type="unfinished">Sopra</translation>
+        <translation>Sopra</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Selection action bar top</source>
-        <translation type="unfinished"></translation>
+        <translation>Barra azioni della selezione in alto</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Top-right</source>
-        <translation type="unfinished"></translation>
+        <translation>In alto a destra</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Selection action bar top-right</source>
-        <translation type="unfinished"></translation>
+        <translation>Barra azioni della selezione in alto a destra</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Bottom-left</source>
-        <translation type="unfinished"></translation>
+        <translation>In basso a sinistra</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Selection action bar bottom-left</source>
-        <translation type="unfinished"></translation>
+        <translation>Barra azioni della selezione in basso a sinistra</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Bottom</source>
-        <translation type="unfinished">Sotto</translation>
+        <translation>Sotto</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Selection action bar bottom</source>
-        <translation type="unfinished"></translation>
+        <translation>Barra azioni della selezione in basso</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Bottom-right</source>
-        <translation type="unfinished"></translation>
+        <translation>In basso a destra</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Selection action bar bottom-right</source>
-        <translation type="unfinished"></translation>
+        <translation>Barra azioni della selezione in basso a destra</translation>
     </message>
     <message>
         <location line="+133"/>
         <source>View</source>
-        <translation type="unfinished"></translation>
+        <translation>Visualizza</translation>
     </message>
     <message>
         <location line="+58"/>
         <source>On-canvas view mode notices</source>
-        <translation type="unfinished"></translation>
+        <translation>Avvisi sulla modalità di visualizzazione sulla tela</translation>
     </message>
     <message>
         <location line="+16"/>
@@ -3729,42 +3732,42 @@ Sei sicuro di volere iniziare a registrare i dump di debug?</translation>
     <message>
         <location line="+30"/>
         <source>Automatically inherit alpha</source>
-        <translation type="unfinished"></translation>
+        <translation>Eredita automaticamente l’alfa</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Inherit and preserve alpha based on blend mode</source>
-        <translation type="unfinished"></translation>
+        <translation>Eredita e preserva l’alfa in base alla modalità di fusione</translation>
     </message>
     <message>
         <location line="+5"/>
         <source>Alpha lock layer for you</source>
-        <translation type="unfinished"></translation>
+        <translation>Blocca l’alfa del livello per te</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Censor layer</source>
-        <translation type="unfinished"></translation>
+        <translation>Censura livello</translation>
     </message>
     <message>
         <location line="+8"/>
         <source>Lock layer entirely</source>
-        <translation type="unfinished"></translation>
+        <translation>Blocca completamente il livello</translation>
     </message>
     <message>
         <location line="+4"/>
         <source>Lock layer content</source>
-        <translation type="unfinished"></translation>
+        <translation>Blocca il contenuto del livello</translation>
     </message>
     <message>
         <location line="+4"/>
         <source>Lock layer properties</source>
-        <translation type="unfinished"></translation>
+        <translation>Blocca le proprietà del livello</translation>
     </message>
     <message>
         <location line="+4"/>
         <source>Lock layer position</source>
-        <translation type="unfinished"></translation>
+        <translation>Blocca la posizione del livello</translation>
     </message>
     <message>
         <location line="+4"/>
@@ -3779,12 +3782,12 @@ Sei sicuro di volere iniziare a registrare i dump di debug?</translation>
     <message>
         <location line="+25"/>
         <source>Layer Color Marker</source>
-        <translation type="unfinished"></translation>
+        <translation>Contrassegno colorato del livello</translation>
     </message>
     <message>
         <location line="+18"/>
         <source>&amp;Locks</source>
-        <translation type="unfinished"></translation>
+        <translation>&amp;Blocchi</translation>
     </message>
     <message>
         <location line="+33"/>
@@ -3810,17 +3813,17 @@ Sei sicuro di volere iniziare a registrare i dump di debug?</translation>
     <message>
         <location line="+11"/>
         <source>Selection Lightness to Alpha</source>
-        <translation type="unfinished"></translation>
+        <translation>Da luminosità della selezione ad alfa</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Selection Darkness to Alpha</source>
-        <translation type="unfinished"></translation>
+        <translation>Da oscurità della selezione ad alfa</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Cr&amp;op canvas to selection/transform…</source>
-        <translation type="unfinished"></translation>
+        <translation>Rita&amp;glia la tela sulla selezione/trasformazione…</translation>
     </message>
     <message>
         <location line="+4"/>
@@ -3895,12 +3898,12 @@ Sei sicuro di volere iniziare a registrare i dump di debug?</translation>
     <message>
         <location line="+2"/>
         <source>Dra&amp;w on Selection</source>
-        <translation type="unfinished"></translation>
+        <translation>Di&amp;segna sulla selezione</translation>
     </message>
     <message>
         <location line="+6"/>
         <source>Keep brush strokes inside the selection mask</source>
-        <translation type="unfinished"></translation>
+        <translation>Mantieni le pennellate all’interno della maschera di selezione</translation>
     </message>
     <message>
         <location line="+197"/>
@@ -3970,7 +3973,7 @@ Sei sicuro di volere iniziare a registrare i dump di debug?</translation>
     <message>
         <location line="+29"/>
         <source>Key Frame Color Marker</source>
-        <translation type="unfinished"></translation>
+        <translation>Contrassegno colorato del fotogramma chiave</translation>
     </message>
     <message>
         <location line="+20"/>
@@ -4120,22 +4123,22 @@ Sei sicuro di volere iniziare a registrare i dump di debug?</translation>
     <message>
         <location line="+1"/>
         <source>Fill enclosed areas</source>
-        <translation type="unfinished"></translation>
+        <translation>Riempi le aree chiuse</translation>
     </message>
     <message>
         <location line="+0"/>
         <source>S&amp;hape Fill</source>
-        <translation type="unfinished"></translation>
+        <translation>Riempimento &amp;forma</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>&amp;Gradient</source>
-        <translation type="unfinished"></translation>
+        <translation>&amp;Gradiente</translation>
     </message>
     <message>
         <location line="+0"/>
         <source>Create a gradient inside selected areas</source>
-        <translation type="unfinished"></translation>
+        <translation>Crea un gradiente nelle aree selezionate</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -4191,12 +4194,12 @@ Sei sicuro di volere iniziare a registrare i dump di debug?</translation>
         <location line="+31"/>
         <source>%1 and Deselect</source>
         <extracomment>This is the text for keyboard shortcuts that switch tools and remove the selection in a single action. %1 is the name of a tool, like &quot;Freehand&quot;, &quot;Eraser&quot; or &quot;Line&quot;.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>%1 e deseleziona</translation>
     </message>
     <message>
         <location line="+4"/>
         <source>Switch tool to %1 and deselect at once</source>
-        <translation type="unfinished"></translation>
+        <translation>Passa allo strumento %1 e deseleziona in un solo passaggio</translation>
     </message>
     <message>
         <location line="+15"/>
@@ -4206,27 +4209,27 @@ Sei sicuro di volere iniziare a registrare i dump di debug?</translation>
     <message>
         <location line="+1"/>
         <source>Deselect Shortcuts</source>
-        <translation type="unfinished"></translation>
+        <translation>Scorciatoie di deselezione</translation>
     </message>
     <message>
         <location line="+13"/>
         <source>Project Information…</source>
-        <translation type="unfinished"></translation>
+        <translation>Informazioni sul progetto…</translation>
     </message>
     <message>
         <location line="+4"/>
         <source>Debug Input Events…</source>
-        <translation type="unfinished"></translation>
+        <translation>Debug degli eventi di input…</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Text Input Debug Overlay</source>
-        <translation type="unfinished"></translation>
+        <translation>Riquadro di debug dell’inserimento testo</translation>
     </message>
     <message>
         <location line="+7"/>
         <source>UDP Activity Stream…</source>
-        <translation type="unfinished"></translation>
+        <translation>Flusso di attività UDP…</translation>
     </message>
     <message>
         <location line="+67"/>
@@ -4236,32 +4239,32 @@ Sei sicuro di volere iniziare a registrare i dump di debug?</translation>
     <message>
         <location line="+24"/>
         <source>Toggle Alpha Preserve</source>
-        <translation type="unfinished"></translation>
+        <translation>Attiva/disattiva la preservazione dell’alfa</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>toggle recolor mode/alpha preserve</source>
-        <translation type="unfinished"></translation>
+        <translation>attiva/disattiva modalità ricolora/preserva alfa</translation>
     </message>
     <message>
         <location line="+15"/>
         <source>Decrease Brush Opacity</source>
-        <translation type="unfinished"></translation>
+        <translation>Diminuisci l’opacità del pennello</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Increase Brush Opacity</source>
-        <translation type="unfinished"></translation>
+        <translation>Aumenta l’opacità del pennello</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Decrease Brush Hardness</source>
-        <translation type="unfinished"></translation>
+        <translation>Diminuisci la durezza del pennello</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Increase Brush Hardness</source>
-        <translation type="unfinished"></translation>
+        <translation>Aumenta la durezza del pennello</translation>
     </message>
     <message>
         <location line="+3"/>
@@ -4311,37 +4314,37 @@ Sei sicuro di volere iniziare a registrare i dump di debug?</translation>
     <message>
         <location line="+5"/>
         <source>None</source>
-        <translation type="unfinished">Nessuno</translation>
+        <translation>Nessuno</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Right-click drawing: none</source>
-        <translation type="unfinished"></translation>
+        <translation>Disegno con clic destro: nessuno</translation>
     </message>
     <message>
         <location line="+4"/>
         <source>Use background color</source>
-        <translation type="unfinished"></translation>
+        <translation>Usa il colore di sfondo</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Right-click drawing: use background color</source>
-        <translation type="unfinished"></translation>
+        <translation>Disegno con clic destro: usa il colore di sfondo</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Erase</source>
-        <translation type="unfinished"></translation>
+        <translation>Cancella</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Right-click drawing: erase</source>
-        <translation type="unfinished"></translation>
+        <translation>Disegno con clic destro: cancella</translation>
     </message>
     <message>
         <location line="+93"/>
         <source>Tool blend mode: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Modalità di fusione dello strumento: %1</translation>
     </message>
     <message>
         <location line="+53"/>
@@ -4367,52 +4370,52 @@ Sei sicuro di volere iniziare a registrare i dump di debug?</translation>
     <message>
         <location line="+8"/>
         <source>Help</source>
-        <translation type="unfinished">Aiuto</translation>
+        <translation>Aiuto</translation>
     </message>
     <message>
         <location line="+21"/>
         <source>File menu</source>
-        <translation type="unfinished"></translation>
+        <translation>Menu File</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Edit menu</source>
-        <translation type="unfinished"></translation>
+        <translation>Menu Modifica</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>View menu</source>
-        <translation type="unfinished"></translation>
+        <translation>Menu Visualizza</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Layer menu</source>
-        <translation type="unfinished"></translation>
+        <translation>Menu Livello</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Selection menu</source>
-        <translation type="unfinished"></translation>
+        <translation>Menu Selezione</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Animation menu</source>
-        <translation type="unfinished"></translation>
+        <translation>Menu Animazione</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Session menu</source>
-        <translation type="unfinished"></translation>
+        <translation>Menu Sessione</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Tools menu</source>
-        <translation type="unfinished"></translation>
+        <translation>Menu Strumenti</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Help menu</source>
-        <translation type="unfinished"></translation>
+        <translation>Menu Aiuto</translation>
     </message>
     <message>
         <location line="+59"/>
@@ -4432,70 +4435,72 @@ Sei sicuro di volere iniziare a registrare i dump di debug?</translation>
     <message>
         <location line="+38"/>
         <source>Disable view mode notices</source>
-        <translation type="unfinished"></translation>
+        <translation>Disattiva gli avvisi sulla modalità di visualizzazione</translation>
     </message>
     <message>
         <location line="+4"/>
         <source>Layer view mode notices disabled.
 You can re-enable them via the View menu or preferences.</source>
-        <translation type="unfinished"></translation>
+        <translation>Avvisi sulla modalità di visualizzazione dei livelli disattivati.
+Puoi riattivarli dal menu Visualizza o dalle preferenze.</translation>
     </message>
     <message>
         <location line="+112"/>
         <source>Bar Location</source>
-        <translation type="unfinished"></translation>
+        <translation>Posizione della barra</translation>
     </message>
     <message>
         <location line="+5"/>
         <source>Disable This Bar</source>
-        <translation type="unfinished"></translation>
+        <translation>Disattiva questa barra</translation>
     </message>
     <message>
         <location line="+10"/>
         <source>Invert</source>
         <extracomment>Refers to inverting the selection.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>Inverti</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Expand/Shrink</source>
         <extracomment>Refers to expanding or shrinking the selection.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>Espandi/Riduci</translation>
     </message>
     <message>
         <location line="+37"/>
         <source>Apply</source>
-        <translation type="unfinished">Applica</translation>
+        <translation>Applica</translation>
     </message>
     <message>
         <location line="+4"/>
         <source>Mirror</source>
         <extracomment>Refers to mirroring a transform horizontally.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>Specchia</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Flip</source>
         <extracomment>Refers to mirroring a transform vertically (flip upside-down.)</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>Capovolgi</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Rotate -90°</source>
         <extracomment>Refers to rotating a transform 90 degrees counter-clockwise.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>Ruota di -90°</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Rotate +90°</source>
         <extracomment>Refers to rotating a transform 90 degrees clockwise.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>Ruota di +90°</translation>
     </message>
     <message>
         <location line="+28"/>
         <source>Selection action bar disabled.
 You can re-enable it via the View menu.</source>
-        <translation type="unfinished"></translation>
+        <translation>Barra azioni della selezione disattivata.
+Puoi riattivarla dal menu Visualizza.</translation>
     </message>
     <message>
         <location line="+710"/>
@@ -4511,103 +4516,103 @@ You can re-enable it via the View menu.</source>
     <message>
         <location line="-600"/>
         <source>Change Frame Range or FPS...</source>
-        <translation type="unfinished"></translation>
+        <translation>Cambia intervallo di fotogrammi o FPS...</translation>
     </message>
     <message>
         <location line="+6"/>
         <source>Timeline tool: edit</source>
-        <translation type="unfinished"></translation>
+        <translation>Strumento linea temporale: modifica</translation>
     </message>
     <message numerus="yes">
         <location line="+30"/>
         <location filename="../widgets/timelinewidget.cpp" line="-24"/>
         <source>Set Key Frame(s) to Current Layer</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>Imposta il fotogramma chiave sul livello attuale</numerusform>
+            <numerusform>Imposta i fotogrammi chiave sul livello attuale</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <location line="+5"/>
         <location filename="../widgets/timelinewidget.cpp" line="+10"/>
         <source>Set Blank Key Frame(s)</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>Imposta fotogramma chiave vuoto</numerusform>
+            <numerusform>Imposta fotogrammi chiave vuoti</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <location line="+4"/>
         <location filename="../widgets/timelinewidget.cpp" line="+55"/>
         <source>Cut Key Frame(s)</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>Taglia fotogramma chiave</numerusform>
+            <numerusform>Taglia fotogrammi chiave</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <location line="+4"/>
         <location filename="../widgets/timelinewidget.cpp" line="+6"/>
         <source>Copy Key Frame(s)</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>Copia fotogramma chiave</numerusform>
+            <numerusform>Copia fotogrammi chiave</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <location line="+4"/>
         <source>Paste Key Frame(s)</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>Incolla fotogramma chiave</numerusform>
+            <numerusform>Incolla fotogrammi chiave</numerusform>
         </translation>
     </message>
     <message>
         <location line="+5"/>
         <source>Paste Decloned Key Frame Layers</source>
-        <translation type="unfinished"></translation>
+        <translation>Incolla i livelli dei fotogrammi chiave sclonati</translation>
     </message>
     <message numerus="yes">
         <location line="+16"/>
         <location filename="../widgets/timelinewidget.cpp" line="+5"/>
         <source>Delete Key Frame(s)</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>Elimina fotogramma chiave</numerusform>
+            <numerusform>Elimina fotogrammi chiave</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <location line="+5"/>
         <location filename="../widgets/timelinewidget.cpp" line="+6"/>
         <source>Unassign Key Frame(s)</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>Rimuovi assegnazione del fotogramma chiave</numerusform>
+            <numerusform>Rimuovi assegnazione dei fotogrammi chiave</numerusform>
         </translation>
     </message>
     <message>
         <location line="+4"/>
         <source>Declone Key Frame Layers</source>
-        <translation type="unfinished"></translation>
+        <translation>Sclona i livelli del fotogramma chiave</translation>
     </message>
     <message>
         <location line="+6"/>
         <source>Increase Exposure on Current Track</source>
-        <translation type="unfinished"></translation>
+        <translation>Aumenta l’esposizione sulla traccia attuale</translation>
     </message>
     <message>
         <location line="+11"/>
         <source>Decrease Exposure on Current Track</source>
-        <translation type="unfinished"></translation>
+        <translation>Diminuisci l’esposizione sulla traccia attuale</translation>
     </message>
     <message numerus="yes">
         <location line="+31"/>
         <location filename="../widgets/timelinewidget.cpp" line="-63"/>
         <source>Create Layers on Current Key Frame(s)</source>
         <extracomment>Note that &quot;layers&quot; is always supposed to be plural! This may create multiple layers even on a single key frame.</extracomment>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>Crea livelli sul fotogramma chiave attuale</numerusform>
+            <numerusform>Crea livelli sui fotogrammi chiave attuali</numerusform>
         </translation>
     </message>
     <message>
@@ -4671,37 +4676,37 @@ You can re-enable it via the View menu.</source>
     <message>
         <location line="+5"/>
         <source>Cancel action</source>
-        <translation>Сancella azione</translation>
+        <translation>Cancella azione</translation>
     </message>
     <message>
         <location filename="../widgets/macmenu.cpp" line="-68"/>
         <source>&amp;Open…</source>
-        <translation type="unfinished"></translation>
+        <translation>&amp;Apri…</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Open &amp;Playback…</source>
-        <translation type="unfinished"></translation>
+        <translation>Apri ri&amp;produzione…</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>&amp;Start…</source>
-        <translation type="unfinished"></translation>
+        <translation>&amp;Avvia…</translation>
     </message>
     <message>
         <location line="+36"/>
         <source>&amp;Host…</source>
-        <translation type="unfinished"></translation>
+        <translation>&amp;Ospita…</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>&amp;Join…</source>
-        <translation type="unfinished"></translation>
+        <translation>&amp;Partecipa…</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>&amp;Browse…</source>
-        <translation type="unfinished"></translation>
+        <translation>&amp;Sfoglia…</translation>
     </message>
     <message>
         <location line="+9"/>
@@ -4718,9 +4723,9 @@ You can re-enable it via the View menu.</source>
         <location filename="../widgets/timelinewidget.cpp" line="-45"/>
         <source>Set Key Frame(s) to %1</source>
         <extracomment>%1 is the name of a layer.</extracomment>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>Imposta il fotogramma chiave su %1</numerusform>
+            <numerusform>Imposta i fotogrammi chiave su %1</numerusform>
         </translation>
     </message>
 </context>
@@ -4729,177 +4734,177 @@ You can re-enable it via the View menu.</source>
     <message>
         <location filename="../utils/widgetutils.cpp" line="+298"/>
         <source>None</source>
-        <translation type="unfinished">Nessuno</translation>
+        <translation>Nessuno</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Unmark layer</source>
-        <translation type="unfinished"></translation>
+        <translation>Rimuovi contrassegno dal livello</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Unmark key frame</source>
-        <translation type="unfinished"></translation>
+        <translation>Rimuovi contrassegno dal fotogramma chiave</translation>
     </message>
     <message>
         <location line="+8"/>
         <source>Blue</source>
-        <translation type="unfinished">Blu</translation>
+        <translation>Blu</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Mark layer blue</source>
-        <translation type="unfinished"></translation>
+        <translation>Contrassegna il livello in blu</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Mark key frame blue</source>
-        <translation type="unfinished"></translation>
+        <translation>Contrassegna il fotogramma chiave in blu</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Select blue-marked layer</source>
-        <translation type="unfinished"></translation>
+        <translation>Seleziona il livello contrassegnato in blu</translation>
     </message>
     <message>
         <location line="+8"/>
         <source>Green</source>
-        <translation type="unfinished">Verde</translation>
+        <translation>Verde</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Mark layer green</source>
-        <translation type="unfinished"></translation>
+        <translation>Contrassegna il livello in verde</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Mark key frame green</source>
-        <translation type="unfinished"></translation>
+        <translation>Contrassegna il fotogramma chiave in verde</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Select green-marked layer</source>
-        <translation type="unfinished"></translation>
+        <translation>Seleziona il livello contrassegnato in verde</translation>
     </message>
     <message>
         <location line="+8"/>
         <source>Yellow</source>
-        <translation type="unfinished"></translation>
+        <translation>Giallo</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Mark layer yellow</source>
-        <translation type="unfinished"></translation>
+        <translation>Contrassegna il livello in giallo</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Mark key frame yellow</source>
-        <translation type="unfinished"></translation>
+        <translation>Contrassegna il fotogramma chiave in giallo</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Select yellow-marked layer</source>
-        <translation type="unfinished"></translation>
+        <translation>Seleziona il livello contrassegnato in giallo</translation>
     </message>
     <message>
         <location line="+8"/>
         <source>Orange</source>
-        <translation type="unfinished"></translation>
+        <translation>Arancione</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Mark layer orange</source>
-        <translation type="unfinished"></translation>
+        <translation>Contrassegna il livello in arancione</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Mark key frame orange</source>
-        <translation type="unfinished"></translation>
+        <translation>Contrassegna il fotogramma chiave in arancione</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Select orange-marked layer</source>
-        <translation type="unfinished"></translation>
+        <translation>Seleziona il livello contrassegnato in arancione</translation>
     </message>
     <message>
         <location line="+8"/>
         <source>Brown</source>
-        <translation type="unfinished"></translation>
+        <translation>Marrone</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Mark layer brown</source>
-        <translation type="unfinished"></translation>
+        <translation>Contrassegna il livello in marrone</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Mark key frame brown</source>
-        <translation type="unfinished"></translation>
+        <translation>Contrassegna il fotogramma chiave in marrone</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Select brown-marked layer</source>
-        <translation type="unfinished"></translation>
+        <translation>Seleziona il livello contrassegnato in marrone</translation>
     </message>
     <message>
         <location line="+8"/>
         <source>Red</source>
-        <translation type="unfinished">Rosso</translation>
+        <translation>Rosso</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Mark layer red</source>
-        <translation type="unfinished"></translation>
+        <translation>Contrassegna il livello in rosso</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Mark key frame red</source>
-        <translation type="unfinished"></translation>
+        <translation>Contrassegna il fotogramma chiave in rosso</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Select red-marked layer</source>
-        <translation type="unfinished"></translation>
+        <translation>Seleziona il livello contrassegnato in rosso</translation>
     </message>
     <message>
         <location line="+8"/>
         <source>Purple</source>
-        <translation type="unfinished"></translation>
+        <translation>Viola</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Mark layer purple</source>
-        <translation type="unfinished"></translation>
+        <translation>Contrassegna il livello in viola</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Mark key frame purple</source>
-        <translation type="unfinished"></translation>
+        <translation>Contrassegna il fotogramma chiave in viola</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Select purple-marked layer</source>
-        <translation type="unfinished"></translation>
+        <translation>Seleziona il livello contrassegnato in viola</translation>
     </message>
     <message>
         <location line="+8"/>
         <source>Gray</source>
-        <translation type="unfinished"></translation>
+        <translation>Grigio</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Mark layer gray</source>
-        <translation type="unfinished"></translation>
+        <translation>Contrassegna il livello in grigio</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Mark key frame gray</source>
-        <translation type="unfinished"></translation>
+        <translation>Contrassegna il fotogramma chiave in grigio</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Select gray-marked layer</source>
-        <translation type="unfinished"></translation>
+        <translation>Seleziona il livello contrassegnato in grigio</translation>
     </message>
 </context>
 <context>
@@ -4975,7 +4980,7 @@ You can re-enable it via the View menu.</source>
     <message>
         <location line="+3"/>
         <source>Ellipse</source>
-        <translation>Еllisse</translation>
+        <translation>Ellisse</translation>
     </message>
     <message>
         <location line="+3"/>
@@ -4990,12 +4995,12 @@ You can re-enable it via the View menu.</source>
     <message>
         <location line="+5"/>
         <source>Shape Fill</source>
-        <translation type="unfinished"></translation>
+        <translation>Riempimento forma</translation>
     </message>
     <message>
         <location line="+5"/>
         <source>Gradient</source>
-        <translation type="unfinished"></translation>
+        <translation>Gradiente</translation>
     </message>
     <message>
         <location line="+5"/>
@@ -5040,7 +5045,7 @@ You can re-enable it via the View menu.</source>
     <message>
         <location line="+5"/>
         <source>Rotation</source>
-        <translation type="unfinished">Rotazione</translation>
+        <translation>Rotazione</translation>
     </message>
     <message>
         <location line="+3"/>
@@ -5050,7 +5055,7 @@ You can re-enable it via the View menu.</source>
     <message>
         <location line="+5"/>
         <source>Inspector</source>
-        <translation>Іspettore</translation>
+        <translation>Ispettore</translation>
     </message>
 </context>
 <context>
@@ -5059,7 +5064,7 @@ You can re-enable it via the View menu.</source>
         <location filename="../dialogs/projecteditdialog.cpp" line="+314"/>
         <location filename="../dialogs/projectrepairdialog.cpp" line="+200"/>
         <source>Save</source>
-        <translation type="unfinished">Salva</translation>
+        <translation>Salva</translation>
     </message>
     <message>
         <location line="+104"/>
@@ -5067,12 +5072,12 @@ You can re-enable it via the View menu.</source>
         <location filename="../dialogs/projectrepairdialog.cpp" line="-135"/>
         <location line="+137"/>
         <source>Cancel</source>
-        <translation type="unfinished"></translation>
+        <translation>Annulla</translation>
     </message>
     <message>
         <location filename="../dialogs/projectrepairdialog.cpp" line="+9"/>
         <source>Close</source>
-        <translation type="unfinished">Chiudi</translation>
+        <translation>Chiudi</translation>
     </message>
 </context>
 <context>
@@ -5118,7 +5123,7 @@ You can re-enable it via the View menu.</source>
     <message>
         <location line="+32"/>
         <source>Inspect</source>
-        <translation>Іspeziona</translation>
+        <translation>Ispeziona</translation>
     </message>
     <message>
         <location line="+23"/>
@@ -5181,7 +5186,7 @@ You can re-enable it via the View menu.</source>
     <message>
         <location line="+3"/>
         <source> MB</source>
-        <translation> МB</translation>
+        <translation> MB</translation>
     </message>
     <message>
         <location line="+25"/>
@@ -5264,41 +5269,41 @@ You can re-enable it via the View menu.</source>
         <location line="+40"/>
         <location line="+125"/>
         <source>px</source>
-        <translation type="unfinished">px</translation>
+        <translation>px</translation>
     </message>
     <message>
         <location line="-195"/>
         <location line="+247"/>
         <source>Operators: </source>
-        <translation type="unfinished"></translation>
+        <translation>Operatori: </translation>
     </message>
     <message>
         <location line="-214"/>
         <location line="+201"/>
         <source>Trusted: </source>
-        <translation type="unfinished"></translation>
+        <translation>Fidati: </translation>
     </message>
     <message>
         <location line="-178"/>
         <source>Pigment &amp; OKLAB Brushes:</source>
-        <translation type="unfinished"></translation>
+        <translation>Pennelli Pigmento e OKLAB:</translation>
     </message>
     <message>
         <location line="+17"/>
         <location line="+26"/>
         <source>Registered: </source>
-        <translation type="unfinished"></translation>
+        <translation>Registrati: </translation>
     </message>
     <message>
         <location line="-7"/>
         <source>Brush size limit:</source>
-        <translation type="unfinished"></translation>
+        <translation>Limite dimensione pennello:</translation>
     </message>
     <message>
         <location line="+30"/>
         <location line="+76"/>
         <source>Everyone: </source>
-        <translation type="unfinished"></translation>
+        <translation>Tutti: </translation>
     </message>
     <message>
         <location line="-30"/>
@@ -5313,7 +5318,7 @@ You can re-enable it via the View menu.</source>
     <message>
         <location line="+237"/>
         <source>Layer count limit:</source>
-        <translation type="unfinished"></translation>
+        <translation>Limite numero di livelli:</translation>
     </message>
     <message>
         <location line="+7"/>
@@ -5410,7 +5415,7 @@ You can re-enable it via the View menu.</source>
     <message>
         <location line="+67"/>
         <source>Operators</source>
-        <translation>Оperatori</translation>
+        <translation>Operatori</translation>
     </message>
     <message>
         <location line="+5"/>
@@ -5446,7 +5451,7 @@ You can re-enable it via the View menu.</source>
     <message>
         <location line="+50"/>
         <source>Operator</source>
-        <translation>Оperatore</translation>
+        <translation>Operatore</translation>
     </message>
     <message>
         <location line="+53"/>
@@ -5507,7 +5512,7 @@ You can re-enable it via the View menu.</source>
     <message>
         <location line="+24"/>
         <source>Rendering</source>
-        <translation type="unfinished"></translation>
+        <translation>Rendering</translation>
     </message>
     <message>
         <location line="+15"/>
@@ -5520,15 +5525,15 @@ You can re-enable it via the View menu.</source>
     <message numerus="yes">
         <location filename="../utils/widgetutils.cpp" line="+59"/>
         <source>%n days(s)</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>%n giorno</numerusform>
+            <numerusform>%n giorni</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <location line="-5"/>
         <source>%n hour(s)</source>
-        <translation type="unfinished">
+        <translation>
             <numerusform>%n ora</numerusform>
             <numerusform>%n ore</numerusform>
         </translation>
@@ -5536,7 +5541,7 @@ You can re-enable it via the View menu.</source>
     <message numerus="yes">
         <location line="-6"/>
         <source>%n minute(s)</source>
-        <translation type="unfinished">
+        <translation>
             <numerusform>%n minuto</numerusform>
             <numerusform>%n minuti</numerusform>
         </translation>
@@ -5544,7 +5549,7 @@ You can re-enable it via the View menu.</source>
     <message numerus="yes">
         <location line="-6"/>
         <source>%n second(s)</source>
-        <translation type="unfinished">
+        <translation>
             <numerusform>%n secondo</numerusform>
             <numerusform>%n secondi</numerusform>
         </translation>
@@ -5553,7 +5558,7 @@ You can re-enable it via the View menu.</source>
         <location line="-5"/>
         <source>, </source>
         <extracomment>This string joins the hours, minutes and seconds for the idle time.</extracomment>
-        <translation type="unfinished">, </translation>
+        <translation>, </translation>
     </message>
 </context>
 <context>
@@ -5561,7 +5566,7 @@ You can re-enable it via the View menu.</source>
     <message>
         <location filename="../dialogs/inputsettingsdialog.cpp" line="+54"/>
         <source>%</source>
-        <translation type="unfinished">%</translation>
+        <translation>%</translation>
     </message>
 </context>
 <context>
@@ -5637,7 +5642,7 @@ You can re-enable it via the View menu.</source>
     <message numerus="yes">
         <location filename="../utils/widgetutils.cpp" line="+29"/>
         <source>%n minute(s)</source>
-        <translation type="unfinished">
+        <translation>
             <numerusform>%n minuto</numerusform>
             <numerusform>%n minuti</numerusform>
         </translation>
@@ -5645,7 +5650,7 @@ You can re-enable it via the View menu.</source>
     <message numerus="yes">
         <location line="+6"/>
         <source>%n hour(s)</source>
-        <translation type="unfinished">
+        <translation>
             <numerusform>%n ora</numerusform>
             <numerusform>%n ore</numerusform>
         </translation>
@@ -5653,13 +5658,13 @@ You can re-enable it via the View menu.</source>
     <message>
         <location line="+4"/>
         <source>%1 and %2</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 e %2</translation>
     </message>
     <message>
         <location line="+6"/>
         <source>unknown</source>
         <extracomment>An unknown work time. Will be shown to the user like &quot;Your work time: unknown&quot;.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>sconosciuto</translation>
     </message>
 </context>
 <context>
@@ -5826,7 +5831,7 @@ You can re-enable it via the View menu.</source>
     <message>
         <location filename="../dialogs/actionpickerdialog.cpp" line="+21"/>
         <source>Select Action</source>
-        <translation type="unfinished"></translation>
+        <translation>Seleziona azione</translation>
     </message>
 </context>
 <context>
@@ -5887,7 +5892,7 @@ You can re-enable it via the View menu.</source>
     <message>
         <location line="+2"/>
         <source>Smooth</source>
-        <translation>Liscio</translation>
+        <translation>Morbido</translation>
     </message>
     <message>
         <location line="+6"/>
@@ -5897,7 +5902,7 @@ You can re-enable it via the View menu.</source>
     <message>
         <location line="+57"/>
         <source>Encoder:</source>
-        <translation type="unfinished"></translation>
+        <translation>Codificatore:</translation>
     </message>
     <message>
         <location line="+22"/>
@@ -5957,12 +5962,12 @@ You can re-enable it via the View menu.</source>
     <message>
         <location line="+119"/>
         <source>FFmpeg</source>
-        <translation type="unfinished"></translation>
+        <translation>FFmpeg</translation>
     </message>
     <message>
         <location line="+34"/>
         <source>%1x%2 sprites at %3x%4 pixels each, %5x%6 pixels total.</source>
-        <translation type="unfinished"></translation>
+        <translation>%1x%2 sprite di %3x%4 pixel ciascuno, %5x%6 pixel in totale.</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -6092,27 +6097,27 @@ You can re-enable it via the View menu.</source>
     <message>
         <location filename="../dialogs/animationpropertiesdialog.cpp" line="+18"/>
         <source>Animation Properties</source>
-        <translation type="unfinished"></translation>
+        <translation>Proprietà dell’animazione</translation>
     </message>
     <message>
         <location line="+24"/>
         <source>FPS</source>
-        <translation type="unfinished"></translation>
+        <translation>FPS</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Framerate:</source>
-        <translation type="unfinished"></translation>
+        <translation>Frequenza dei fotogrammi:</translation>
     </message>
     <message>
         <location line="+11"/>
         <source>First frame:</source>
-        <translation type="unfinished"></translation>
+        <translation>Primo fotogramma:</translation>
     </message>
     <message>
         <location line="+10"/>
         <source>Last frame:</source>
-        <translation type="unfinished"></translation>
+        <translation>Ultimo fotogramma:</translation>
     </message>
 </context>
 <context>
@@ -6373,12 +6378,12 @@ You can re-enable it via the View menu.</source>
     <message>
         <location line="+9"/>
         <source>Allow others in a session to use this brush</source>
-        <translation type="unfinished"></translation>
+        <translation>Consenti ad altri nella sessione di usare questo pennello</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Sharing:</source>
-        <translation type="unfinished"></translation>
+        <translation>Condivisione:</translation>
     </message>
     <message>
         <location line="+69"/>
@@ -6391,12 +6396,12 @@ You can re-enable it via the View menu.</source>
     <message>
         <location filename="../dialogs/brushsavedialog.cpp" line="+17"/>
         <source>Save Brush</source>
-        <translation type="unfinished"></translation>
+        <translation>Salva pennello</translation>
     </message>
     <message>
         <location line="+16"/>
         <source>Tags:</source>
-        <translation type="unfinished"></translation>
+        <translation>Tag:</translation>
     </message>
 </context>
 <context>
@@ -6469,25 +6474,25 @@ You can re-enable it via the View menu.</source>
         <location line="+30"/>
         <location filename="../toolwidgets/brushsettings.cpp" line="+12"/>
         <source>Direct Build-Up</source>
-        <translation type="unfinished"></translation>
+        <translation>Accumulo diretto</translation>
     </message>
     <message>
         <location line="+5"/>
         <location filename="../toolwidgets/brushsettings.cpp" line="+4"/>
         <source>Indirect Wash</source>
-        <translation type="unfinished"></translation>
+        <translation>Stesura indiretta</translation>
     </message>
     <message>
         <location line="+7"/>
         <location filename="../toolwidgets/brushsettings.cpp" line="+4"/>
         <source>Indirect Soft (Drawpile 2.2)</source>
-        <translation type="unfinished"></translation>
+        <translation>Indiretto morbido (Drawpile 2.2)</translation>
     </message>
     <message>
         <location line="+7"/>
         <location filename="../toolwidgets/brushsettings.cpp" line="+4"/>
         <source>Indirect Build-Up (Drawpile 2.1)</source>
-        <translation type="unfinished"></translation>
+        <translation>Accumulo indiretto (Drawpile 2.1)</translation>
     </message>
     <message>
         <location line="+25"/>
@@ -6513,12 +6518,12 @@ You can re-enable it via the View menu.</source>
         <location line="+19"/>
         <location filename="../toolwidgets/brushsettings.cpp" line="+22"/>
         <source>Pixel art input</source>
-        <translation type="unfinished"></translation>
+        <translation>Input per pixel art</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Disables all smoothing and stabilization for instant pixel drawing.</source>
-        <translation type="unfinished"></translation>
+        <translation>Disattiva ogni levigatura e stabilizzazione per disegnare i pixel all’istante.</translation>
     </message>
     <message>
         <location line="+15"/>
@@ -6561,7 +6566,7 @@ You can re-enable it via the View menu.</source>
     <message>
         <location line="+15"/>
         <source>Smoothing: </source>
-        <translation>Lisciatura: </translation>
+        <translation>Levigatura: </translation>
     </message>
     <message>
         <location line="+113"/>
@@ -6578,42 +6583,42 @@ You can re-enable it via the View menu.</source>
     <message>
         <location line="-520"/>
         <source>Common</source>
-        <translation type="unfinished"></translation>
+        <translation>Comuni</translation>
     </message>
     <message>
         <location line="+8"/>
         <source>Anti-overflow</source>
-        <translation type="unfinished"></translation>
+        <translation>Anti-debordamento</translation>
     </message>
     <message>
         <location line="+0"/>
         <source>Anti-overflow fill settings.</source>
-        <translation type="unfinished"></translation>
+        <translation>Impostazioni di riempimento anti-debordamento.</translation>
     </message>
     <message>
         <location line="+97"/>
         <source>Undelete Brush</source>
-        <translation type="unfinished"></translation>
+        <translation>Ripristina pennello eliminato</translation>
     </message>
     <message>
         <location line="+9"/>
         <source>Save Brush…</source>
-        <translation type="unfinished"></translation>
+        <translation>Salva pennello…</translation>
     </message>
     <message>
         <location line="+320"/>
         <source>Enable anti-overflow</source>
-        <translation type="unfinished"></translation>
+        <translation>Attiva anti-debordamento</translation>
     </message>
     <message>
         <location line="+18"/>
         <source>Tolerance: </source>
-        <translation type="unfinished">Tolleranza: </translation>
+        <translation>Tolleranza: </translation>
     </message>
     <message>
         <location line="+15"/>
         <source>Expand: </source>
-        <translation type="unfinished">Espandere: </translation>
+        <translation>Espansione: </translation>
     </message>
     <message>
         <location line="+52"/>
@@ -6672,176 +6677,178 @@ You can re-enable it via the View menu.</source>
         <location line="-480"/>
         <location filename="../toolwidgets/brushsettings.cpp" line="-13"/>
         <source>Smudge with transparency</source>
-        <translation type="unfinished"></translation>
+        <translation>Sfuma con la trasparenza</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Enabling this will make smudging take the alpha channel into account.
 Disabling it reverts the behavior to how it was before Drawpile 2.3.</source>
-        <translation type="unfinished"></translation>
+        <translation>Attivandolo, la sfumatura terrà conto del canale alfa.
+Disattivandolo, il comportamento torna quello precedente a Drawpile 2.3.</translation>
     </message>
     <message>
         <location line="+101"/>
         <source>Jitter: </source>
-        <translation type="unfinished"></translation>
+        <translation>Variazione casuale: </translation>
     </message>
     <message>
         <location line="+19"/>
         <source>Minimum Jitter: </source>
-        <translation type="unfinished"></translation>
+        <translation>Variazione casuale minima: </translation>
     </message>
     <message>
         <location line="+13"/>
         <location line="+352"/>
         <source>Jitter</source>
-        <translation type="unfinished">Jitter</translation>
+        <translation>Variazione casuale</translation>
     </message>
     <message>
         <location line="-328"/>
         <source>No dynamics</source>
-        <translation type="unfinished">Nessuna dinamica</translation>
+        <translation>Nessuna dinamica</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Pressure dynamics</source>
-        <translation type="unfinished">Dinamiche della pressione</translation>
+        <translation>Dinamiche della pressione</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Velocity dynamics</source>
-        <translation type="unfinished">Dinamiche della velocità</translation>
+        <translation>Dinamiche della velocità</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Distance dynamics</source>
-        <translation type="unfinished">Dinamiche della distanza</translation>
+        <translation>Dinamiche della distanza</translation>
     </message>
     <message>
         <location line="+21"/>
         <source>Maximum Velocity: </source>
-        <translation type="unfinished">Velocità Massima: </translation>
+        <translation>Velocità Massima: </translation>
     </message>
     <message>
         <location line="+11"/>
         <source>Maximum Distance: </source>
-        <translation type="unfinished">Distanza Massima: </translation>
+        <translation>Distanza Massima: </translation>
     </message>
     <message>
         <location line="+11"/>
         <source>Set the maximum velocity for Size, Opacity, Hardness, Smudging and Jitter at once.</source>
-        <translation type="unfinished"></translation>
+        <translation>Imposta in una volta la velocità massima per Dimensione, Opacità, Durezza, Sfumatura e Variazione casuale.</translation>
     </message>
     <message>
         <location line="+14"/>
         <source>Maximum velocity set for all settings in this brush.</source>
-        <translation type="unfinished">Velocità massima impostata per tutte le impostazioni in questo pennello.</translation>
+        <translation>Velocità massima impostata per tutte le impostazioni in questo pennello.</translation>
     </message>
     <message>
         <location line="+6"/>
         <source>Set the maximum distance for Size, Opacity, Hardness, Smudging and Jitter at once.</source>
-        <translation type="unfinished"></translation>
+        <translation>Imposta in una volta la distanza massima per Dimensione, Opacità, Durezza, Sfumatura e Variazione casuale.</translation>
     </message>
     <message>
         <location line="+14"/>
         <source>Maximum distance set for all settings in this brush.</source>
-        <translation type="unfinished">Distanza massima impostata per tutte le impostazioni in questo pennello.</translation>
+        <translation>Distanza massima impostata per tutte le impostazioni in questo pennello.</translation>
     </message>
     <message>
         <location line="+98"/>
         <source>Not available in indirect paint modes.</source>
-        <translation type="unfinished"></translation>
+        <translation>Non disponibile nelle modalità di pittura indirette.</translation>
     </message>
     <message>
         <location line="+4"/>
         <source>Not available in indirect paint modes or when using a blend mode other than Normal.</source>
-        <translation type="unfinished"></translation>
+        <translation>Non disponibile nelle modalità di pittura indirette o con una modalità di fusione diversa da Normale.</translation>
     </message>
     <message>
         <location line="+5"/>
         <source>Not available in indirect paint modes or when using the Marker or Greater Density blend modes.</source>
-        <translation type="unfinished"></translation>
+        <translation>Non disponibile nelle modalità di pittura indirette o con le modalità di fusione Pennarello o Maggiore densità.</translation>
     </message>
     <message>
         <location line="+56"/>
         <source>Synchronize smudging (slower, but more accurate)</source>
-        <translation type="unfinished"></translation>
+        <translation>Sincronizza la sfumatura (più lento, ma più preciso)</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>This will make the brush to wait for its own stroke to finish to allow it to accurately smudge with itself.
 If fast strokes cause artifacts when smudging, enabling this can help.</source>
-        <translation type="unfinished"></translation>
+        <translation>Il pennello aspetterà che il proprio tratto sia terminato, per potersi sfumare accuratamente con sé stesso.
+Se i tratti veloci causano artefatti durante la sfumatura, attivare questa opzione può aiutare.</translation>
     </message>
     <message>
         <location line="+8"/>
         <location filename="../toolwidgets/brushsettings.cpp" line="+9"/>
         <source>Pixel-perfect</source>
-        <translation type="unfinished"></translation>
+        <translation>Pixel perfetto</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Prevents L-shaped curves, mostly useful for small pixel brushes.</source>
-        <translation type="unfinished"></translation>
+        <translation>Evita le curve a L, utile soprattutto con i piccoli pennelli a pixel.</translation>
     </message>
     <message>
         <location line="+52"/>
         <source>Options</source>
-        <translation type="unfinished"></translation>
+        <translation>Opzioni</translation>
     </message>
     <message>
         <location line="+17"/>
         <source>Randomized offsets in the stroke center.</source>
-        <translation type="unfinished"></translation>
+        <translation>Scostamenti casuali al centro del tratto.</translation>
     </message>
     <message>
         <location line="+9"/>
         <source>Basic</source>
-        <translation type="unfinished"></translation>
+        <translation>Base</translation>
     </message>
     <message>
         <location line="+25"/>
         <source>Dabs</source>
-        <translation type="unfinished"></translation>
+        <translation>Impronte</translation>
     </message>
     <message>
         <location line="+8"/>
         <source>Smudge</source>
-        <translation type="unfinished">Sbavatura</translation>
+        <translation>Sbavatura</translation>
     </message>
     <message>
         <location line="+11"/>
         <source>Speed</source>
-        <translation type="unfinished"></translation>
+        <translation>Velocità</translation>
     </message>
     <message>
         <location line="+11"/>
         <source>Directional Offsets</source>
-        <translation type="unfinished"></translation>
+        <translation>Scostamenti direzionali</translation>
     </message>
     <message>
         <location line="+15"/>
         <source>Tracking</source>
-        <translation type="unfinished"></translation>
+        <translation>Tracciamento</translation>
     </message>
     <message>
         <location line="+8"/>
         <source>Stroke</source>
-        <translation type="unfinished">Tratto</translation>
+        <translation>Tratto</translation>
     </message>
     <message>
         <location line="+8"/>
         <source>Color</source>
-        <translation type="unfinished"></translation>
+        <translation>Colore</translation>
     </message>
     <message>
         <location line="+18"/>
         <source>Grid Map</source>
-        <translation type="unfinished"></translation>
+        <translation>Mappa a griglia</translation>
     </message>
     <message>
         <location line="+8"/>
         <source>Custom</source>
-        <translation type="unfinished">Personalizzato</translation>
+        <translation>Personalizzato</translation>
     </message>
     <message>
         <location line="+116"/>
@@ -6851,12 +6858,12 @@ If fast strokes cause artifacts when smudging, enabling this can help.</source>
     <message>
         <location line="+182"/>
         <source>The session you&apos;re in is hosted with an older version of Drawpile, anti-overflow is unavailable.</source>
-        <translation type="unfinished"></translation>
+        <translation>La sessione in cui ti trovi è ospitata con una versione precedente di Drawpile, l’anti-debordamento non è disponibile.</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Anti-overflow makes brush strokes stay inside of lines automatically. Set your lines layer as the fill source and then draw on another layer.</source>
-        <translation type="unfinished"></translation>
+        <translation>L’anti-debordamento fa sì che le pennellate restino automaticamente all’interno delle linee. Imposta il livello delle linee come sorgente di riempimento e poi disegna su un altro livello.</translation>
     </message>
     <message>
         <location line="-870"/>
@@ -6866,7 +6873,7 @@ If fast strokes cause artifacts when smudging, enabling this can help.</source>
     <message>
         <location line="-435"/>
         <source>Preserve alpha</source>
-        <translation type="unfinished"></translation>
+        <translation>Preserva alfa</translation>
     </message>
     <message>
         <location line="+1130"/>
@@ -6929,17 +6936,17 @@ If fast strokes cause artifacts when smudging, enabling this can help.</source>
     <message>
         <location line="+240"/>
         <source>Blending: </source>
-        <translation type="unfinished"></translation>
+        <translation>Fusione: </translation>
     </message>
     <message>
         <location line="+9"/>
         <source>Minimum Blending: </source>
-        <translation type="unfinished"></translation>
+        <translation>Fusione minima: </translation>
     </message>
     <message>
         <location line="+4"/>
         <source>Blending</source>
-        <translation type="unfinished"></translation>
+        <translation>Fusione</translation>
     </message>
     <message>
         <location line="+141"/>
@@ -7348,7 +7355,7 @@ Rendi conto che &quot;Tamponi per raggio di base&quot; e &quot;Tamponi per raggi
         <source>Jitter</source>
         <comment>mypaintsetting</comment>
         <extracomment>This text comes from the MyPaint brush engine. You can skip translating it if it&apos;s too difficult.</extracomment>
-        <translation>Jitter</translation>
+        <translation>Variazione casuale</translation>
     </message>
     <message>
         <location line="+3"/>
@@ -8298,7 +8305,7 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location filename="../toolwidgets/brushsettings.cpp" line="-5"/>
         <source>Synchronize smudging</source>
-        <translation type="unfinished"></translation>
+        <translation>Sincronizza la sfumatura</translation>
     </message>
 </context>
 <context>
@@ -8371,7 +8378,7 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="+2"/>
         <source>Choose an action to proceed.</source>
-        <translation type="unfinished"></translation>
+        <translation>Scegli un’azione per procedere.</translation>
     </message>
 </context>
 <context>
@@ -8425,7 +8432,7 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="+3"/>
         <source>Cancel</source>
-        <translation>Сancella</translation>
+        <translation>Cancella</translation>
     </message>
     <message>
         <location line="+3"/>
@@ -8482,25 +8489,25 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="+1"/>
         <source>Smooth</source>
-        <translation>Liscio</translation>
+        <translation>Morbido</translation>
     </message>
     <message>
         <location line="+6"/>
         <source>Xiaomi Stylus</source>
         <extracomment>Xiaomi is a brand of Android devices.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>Stilo Xiaomi</translation>
     </message>
     <message>
         <location line="+6"/>
         <source>Apple Pencil</source>
         <extracomment>Apple is referring to the brand, not the fruit.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>Apple Pencil</translation>
     </message>
     <message>
         <location line="+7"/>
         <source>Anti-Strain</source>
         <extracomment>This refers to a stylus pressure curve that is steeper than the default so that you don&apos;t have to strain to press the stylus down.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>Anti-affaticamento</translation>
     </message>
     <message>
         <location line="+2"/>
@@ -8518,103 +8525,103 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location filename="../dialogs/ffmpegdialog.cpp" line="+22"/>
         <source>FFmpeg Settings</source>
-        <translation type="unfinished"></translation>
+        <translation>Impostazioni di FFmpeg</translation>
     </message>
     <message>
         <location line="+14"/>
         <source>FFmpeg path or command:</source>
-        <translation type="unfinished"></translation>
+        <translation>Percorso o comando di FFmpeg:</translation>
     </message>
     <message>
         <location line="+10"/>
         <source>Choose</source>
-        <translation type="unfinished">Scegli</translation>
+        <translation>Scegli</translation>
     </message>
     <message>
         <location line="+37"/>
         <source>Checking…</source>
-        <translation type="unfinished">Controllo…</translation>
+        <translation>Controllo…</translation>
     </message>
     <message>
         <location line="+42"/>
         <source>Back</source>
-        <translation type="unfinished">Indietro</translation>
+        <translation>Indietro</translation>
     </message>
     <message>
         <location line="+79"/>
         <source>Executables</source>
         <extracomment>Used for picking a kind of file, used like &quot;Executables (*.exe)&quot;.</extracomment>
-        <translation type="unfinished">Eseguibili</translation>
+        <translation>Eseguibili</translation>
     </message>
     <message>
         <location line="+5"/>
         <source>Choose ffmpeg path</source>
-        <translation type="unfinished">Scegli il percorso ffmpeg</translation>
+        <translation>Scegli il percorso ffmpeg</translation>
     </message>
     <message>
         <location line="+109"/>
         <source>Successfully detected ffmpeg version %1.</source>
-        <translation type="unfinished"></translation>
+        <translation>Rilevata correttamente la versione %1 di ffmpeg.</translation>
     </message>
     <message>
         <location line="+4"/>
         <source>Error: the given program could not be started.</source>
-        <translation type="unfinished"></translation>
+        <translation>Errore: impossibile avviare il programma indicato.</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Error: the given program did not finish.</source>
-        <translation type="unfinished"></translation>
+        <translation>Errore: il programma indicato non ha terminato.</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Error: the given program exited with an error.</source>
-        <translation type="unfinished"></translation>
+        <translation>Errore: il programma indicato è terminato con un errore.</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Error: the given program does not appear to be ffmpeg.</source>
-        <translation type="unfinished"></translation>
+        <translation>Errore: il programma indicato non sembra essere ffmpeg.</translation>
     </message>
     <message>
         <location line="+19"/>
         <source>You can download a Windows version of ffmpeg from %1.</source>
-        <translation type="unfinished"></translation>
+        <translation>Puoi scaricare una versione di ffmpeg per Windows da %1.</translation>
     </message>
     <message>
         <location line="+5"/>
         <source>After downloading and unpacking everything, click on Choose and locate the %1 file.</source>
-        <translation type="unfinished"></translation>
+        <translation>Dopo aver scaricato ed estratto tutto, clicca su Scegli e individua il file %1.</translation>
     </message>
     <message>
         <location line="+8"/>
         <source>You can install ffmpeg through Homebrew.</source>
-        <translation type="unfinished"></translation>
+        <translation>Puoi installare ffmpeg tramite Homebrew.</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>You can probably install ffmpeg through your package manager.</source>
-        <translation type="unfinished"></translation>
+        <translation>Probabilmente puoi installare ffmpeg con il tuo gestore di pacchetti.</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Once it is installed, just using %1 in the field above should work. Otherwise, click on Choose and locate the executable.</source>
-        <translation type="unfinished"></translation>
+        <translation>Una volta installato, dovrebbe bastare scrivere %1 nel campo sopra. Altrimenti, clicca su Scegli e individua l’eseguibile.</translation>
     </message>
     <message>
         <location filename="../utils/widgetutils.cpp" line="-221"/>
         <source>Programming Error</source>
-        <translation type="unfinished"></translation>
+        <translation>Errore di programmazione</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>FFmpeg is not supported on this platform.</source>
-        <translation type="unfinished"></translation>
+        <translation>FFmpeg non è supportato su questa piattaforma.</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>If you see this message, you found a bug in Drawpile.</source>
-        <translation type="unfinished"></translation>
+        <translation>Se vedi questo messaggio, hai trovato un bug in Drawpile.</translation>
     </message>
 </context>
 <context>
@@ -8622,27 +8629,27 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location filename="../dialogs/flipbook.cpp" line="+74"/>
         <source>Set speed from FPS…</source>
-        <translation type="unfinished"></translation>
+        <translation>Imposta la velocità dagli FPS…</translation>
     </message>
     <message>
         <location line="+7"/>
         <source>Reset crop</source>
-        <translation type="unfinished"></translation>
+        <translation>Reimposta ritaglio</translation>
     </message>
     <message>
         <location line="+4"/>
         <source>Reset range</source>
-        <translation type="unfinished"></translation>
+        <translation>Reimposta intervallo</translation>
     </message>
     <message>
         <location line="+4"/>
         <source>Reset speed</source>
-        <translation type="unfinished"></translation>
+        <translation>Reimposta velocità</translation>
     </message>
     <message>
         <location line="+6"/>
         <source>Upscale to fit view</source>
-        <translation type="unfinished"></translation>
+        <translation>Ingrandisci per adattare alla vista</translation>
     </message>
     <message>
         <location line="+114"/>
@@ -8657,7 +8664,7 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="+61"/>
         <source>FPS:</source>
-        <translation type="unfinished"></translation>
+        <translation>FPS:</translation>
     </message>
 </context>
 <context>
@@ -8665,47 +8672,47 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location filename="../dialogs/inputsettingsdialog.cpp" line="-35"/>
         <source>Input Settings</source>
-        <translation type="unfinished"></translation>
+        <translation>Impostazioni di input</translation>
     </message>
     <message>
         <location line="+10"/>
         <source>Stabilization</source>
-        <translation type="unfinished"></translation>
+        <translation>Stabilizzazione</translation>
     </message>
     <message>
         <location line="+5"/>
         <source>Stabilizer: </source>
-        <translation type="unfinished">Stabilizzatore: </translation>
+        <translation>Stabilizzatore: </translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Finish strokes</source>
-        <translation type="unfinished"></translation>
+        <translation>Completa i tratti</translation>
     </message>
     <message>
         <location line="+7"/>
         <source>Adjust with velocity</source>
-        <translation type="unfinished"></translation>
+        <translation>Regola in base alla velocità</translation>
     </message>
     <message>
         <location line="+9"/>
         <source>Maximum adjustment: </source>
-        <translation type="unfinished"></translation>
+        <translation>Regolazione massima: </translation>
     </message>
     <message>
         <location line="+12"/>
         <source>Maximum velocity: </source>
-        <translation type="unfinished"></translation>
+        <translation>Velocità massima: </translation>
     </message>
     <message>
         <location line="+10"/>
         <source>Velocity</source>
-        <translation type="unfinished"></translation>
+        <translation>Velocità</translation>
     </message>
     <message>
         <location line="+0"/>
         <source>Adjustment</source>
-        <translation type="unfinished"></translation>
+        <translation>Regolazione</translation>
     </message>
 </context>
 <context>
@@ -8713,7 +8720,7 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location filename="../dialogs/invitedialog.cpp" line="-559"/>
         <source>Dismiss</source>
-        <translation type="unfinished">Chiudi</translation>
+        <translation>Chiudi</translation>
     </message>
     <message>
         <location line="+84"/>
@@ -8737,43 +8744,43 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="+27"/>
         <source>This session is hosted on a server that &lt;strong&gt;does not support the web browser version of Drawpile&lt;/strong&gt;.</source>
-        <translation type="unfinished"></translation>
+        <translation>Questa sessione è ospitata su un server che &lt;strong&gt;non supporta la versione web di Drawpile&lt;/strong&gt;.</translation>
     </message>
     <message>
         <location line="+3"/>
         <location line="+26"/>
         <source> Only the desktop or mobile application will work.</source>
-        <translation type="unfinished"></translation>
+        <translation> Funzioneranno solo le applicazioni desktop o per dispositivi mobili.</translation>
     </message>
     <message>
         <location line="-22"/>
         <source>This session &lt;strong&gt;restricts joining with the web browser version of Drawpile.&lt;/strong&gt;</source>
-        <translation type="unfinished"></translation>
+        <translation>Questa sessione &lt;strong&gt;limita l’accesso con la versione web di Drawpile.&lt;/strong&gt;</translation>
     </message>
     <message>
         <location line="+4"/>
         <source> Use &lt;a href=&quot;#&quot;&gt;invite codes&lt;/a&gt; to let people join via web browser.</source>
-        <translation type="unfinished"></translation>
+        <translation> Usa i &lt;a href=&quot;#&quot;&gt;codici invito&lt;/a&gt; per consentire l’accesso da browser web.</translation>
     </message>
     <message>
         <location line="+4"/>
         <source> Operators and server administrators can use &lt;a href=&quot;#&quot;&gt;invite codes&lt;/a&gt; to let people join via web browser.</source>
-        <translation type="unfinished"></translation>
+        <translation> Operatori e amministratori del server possono usare i &lt;a href=&quot;#&quot;&gt;codici invito&lt;/a&gt; per consentire l’accesso da browser web.</translation>
     </message>
     <message>
         <location line="+5"/>
         <source> Server administrators can use &lt;a href=&quot;#&quot;&gt;invite codes&lt;/a&gt; to let people join via web browser.</source>
-        <translation type="unfinished"></translation>
+        <translation> Gli amministratori del server possono usare i &lt;a href=&quot;#&quot;&gt;codici invito&lt;/a&gt; per consentire l’accesso da browser web.</translation>
     </message>
     <message>
         <location line="+3"/>
         <source> The desktop or mobile application will work normally.</source>
-        <translation type="unfinished"></translation>
+        <translation> Le applicazioni desktop o per dispositivi mobili funzioneranno normalmente.</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>This session &lt;strong&gt;does not allow joining with the web browser version of Drawpile.&lt;/strong&gt;</source>
-        <translation type="unfinished"></translation>
+        <translation>Questa sessione &lt;strong&gt;non consente l’accesso con la versione web di Drawpile.&lt;/strong&gt;</translation>
     </message>
     <message>
         <location line="+24"/>
@@ -8794,17 +8801,17 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
         <location line="+23"/>
         <source>To make it invite-only, [set a session password].</source>
         <extracomment>The stuff in [] will turn into a link. Don&apos;t remove the [] or replace them with different symbols!</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>Per renderla accessibile solo su invito, [imposta una password di sessione].</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>To make it invite-only, a session operator can set a password.</source>
-        <translation type="unfinished"></translation>
+        <translation>Per renderla accessibile solo su invito, un operatore della sessione può impostare una password.</translation>
     </message>
     <message>
         <location line="+7"/>
         <source>This session is &lt;strong&gt;public&lt;/strong&gt;, strangers can join it!</source>
-        <translation type="unfinished"></translation>
+        <translation>Questa sessione è &lt;strong&gt;pubblica&lt;/strong&gt;, possono parteciparvi anche sconosciuti!</translation>
     </message>
     <message>
         <location line="+29"/>
@@ -8884,17 +8891,17 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location filename="../mainwindow.cpp" line="-1375"/>
         <source>Blend alpha</source>
-        <translation type="unfinished"></translation>
+        <translation>Fondi alfa</translation>
     </message>
     <message>
         <location line="+8"/>
         <source>Inherit alpha</source>
-        <translation type="unfinished"></translation>
+        <translation>Eredita alfa</translation>
     </message>
     <message>
         <location line="+6"/>
         <source>Clip to layer below</source>
-        <translation type="unfinished"></translation>
+        <translation>Ritaglia sul livello sottostante</translation>
     </message>
 </context>
 <context>
@@ -9004,19 +9011,19 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
         <location line="+9"/>
         <source>Floofderg</source>
         <extracomment>The name of a layout, the person who made the layout has a character whose species is a furred dragon.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>Floofderg</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Kerfluff</source>
         <extracomment>The name of a layout, the person who made the layout has a username similar to this.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>Kerfluff</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Lambda</source>
         <extracomment>The name of a layout, the person who made the layout has a username similar to this.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>Lambda</translation>
     </message>
 </context>
 <context>
@@ -9077,7 +9084,7 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="+25"/>
         <source>(redirected from %1)</source>
-        <translation type="unfinished"></translation>
+        <translation>(reindirizzato da %1)</translation>
     </message>
     <message>
         <location line="+146"/>
@@ -9133,7 +9140,7 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="+11"/>
         <source>This username doesn&apos;t belong to an account on %1.</source>
-        <translation type="unfinished"></translation>
+        <translation>Questo nome utente non appartiene ad alcun account su %1.</translation>
     </message>
     <message>
         <location line="+628"/>
@@ -9227,110 +9234,110 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location filename="../dialogs/projectdialog.cpp" line="+32"/>
         <source>Project Statistics</source>
-        <translation type="unfinished"></translation>
+        <translation>Statistiche del progetto</translation>
     </message>
     <message>
         <location line="+8"/>
         <source>These statistics only reflect sessions saved in the project. Sessions where you disabled autorecovery or quit without saving and otherwise unsaved changes will not be present.</source>
-        <translation type="unfinished"></translation>
+        <translation>Queste statistiche riguardano solo le sessioni salvate nel progetto. Non sono incluse le sessioni in cui hai disattivato il recupero automatico o sei uscito senza salvare, né altre modifiche non salvate.</translation>
     </message>
     <message>
         <location filename="../utils/widgetutils.cpp" line="-302"/>
         <source>Unexpected Error</source>
-        <translation type="unfinished"></translation>
+        <translation>Errore imprevisto</translation>
     </message>
     <message>
         <location line="+4"/>
         <source>This is probably a bug in Drawpile.</source>
-        <translation type="unfinished"></translation>
+        <translation>Probabilmente si tratta di un bug in Drawpile.</translation>
     </message>
     <message>
         <location filename="../dialogs/projectdialog.cpp" line="+165"/>
         <source>Total session time:</source>
-        <translation type="unfinished"></translation>
+        <translation>Durata totale della sessione:</translation>
     </message>
     <message>
         <location line="+5"/>
         <source>Your total work time:</source>
-        <translation type="unfinished"></translation>
+        <translation>Il tuo tempo di lavoro totale:</translation>
     </message>
     <message>
         <location line="+35"/>
         <source>Session %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Sessione %1</translation>
     </message>
     <message>
         <location line="+8"/>
         <source>Converted from a recording file, no timing information available.</source>
-        <translation type="unfinished"></translation>
+        <translation>Convertita da un file di registrazione, informazioni sui tempi non disponibili.</translation>
     </message>
     <message>
         <location line="+10"/>
         <source>Opened at:</source>
         <extracomment>Refers to the date and time a session was opened (started.)</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>Aperta il:</translation>
     </message>
     <message>
         <location line="+7"/>
         <source>Closed at:</source>
         <extracomment>Refers to the date and time a session was closed (ended.)</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>Chiusa il:</translation>
     </message>
     <message>
         <location line="+8"/>
         <source>unknown</source>
         <extracomment>Part of &quot;Session time: unknown&quot;.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>sconosciuto</translation>
     </message>
     <message>
         <location line="+4"/>
         <source>Session time:</source>
-        <translation type="unfinished"></translation>
+        <translation>Durata della sessione:</translation>
     </message>
     <message>
         <location line="+6"/>
         <source>Your work time:</source>
-        <translation type="unfinished"></translation>
+        <translation>Il tuo tempo di lavoro:</translation>
     </message>
     <message>
         <location line="+11"/>
         <source>Recorded with an older, but compatible version of Drawpile.</source>
-        <translation type="unfinished"></translation>
+        <translation>Registrata con una versione precedente, ma compatibile, di Drawpile.</translation>
     </message>
     <message>
         <location line="+5"/>
         <source>Recorded with an older, but compatible version (%1) of Drawpile.</source>
-        <translation type="unfinished"></translation>
+        <translation>Registrata con una versione precedente, ma compatibile (%1), di Drawpile.</translation>
     </message>
     <message>
         <location line="+6"/>
         <source>Recorded with a newer version of Drawpile with minor incompatibilities.</source>
-        <translation type="unfinished"></translation>
+        <translation>Registrata con una versione più recente di Drawpile, con lievi incompatibilità.</translation>
     </message>
     <message>
         <location line="+6"/>
         <source>Recorded with an old incompatible version of Drawpile.</source>
-        <translation type="unfinished"></translation>
+        <translation>Registrata con una vecchia versione incompatibile di Drawpile.</translation>
     </message>
     <message>
         <location line="+5"/>
         <source>Recorded with an old, incompatible version (%1) of Drawpile.</source>
-        <translation type="unfinished"></translation>
+        <translation>Registrata con una vecchia versione incompatibile (%1) di Drawpile.</translation>
     </message>
     <message>
         <location line="+6"/>
         <source>Recorded with a new, incompatible version of Drawpile.</source>
-        <translation type="unfinished"></translation>
+        <translation>Registrata con una nuova versione incompatibile di Drawpile.</translation>
     </message>
     <message>
         <location line="+4"/>
         <source>Recorded with an unknown incompatible version of Drawpile.</source>
-        <translation type="unfinished"></translation>
+        <translation>Registrata con una versione incompatibile sconosciuta di Drawpile.</translation>
     </message>
     <message>
         <location line="+50"/>
         <source>Loading…</source>
-        <translation type="unfinished"></translation>
+        <translation>Caricamento…</translation>
     </message>
 </context>
 <context>
@@ -9339,167 +9346,167 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
         <location filename="../dialogs/projecteditdialog.cpp" line="-359"/>
         <location line="+755"/>
         <source>Error %1 opening input file: %2</source>
-        <translation type="unfinished"></translation>
+        <translation>Errore %1 nell’apertura del file di input: %2</translation>
     </message>
     <message>
         <location line="-741"/>
         <source>Error %1 opening temporary file: %2</source>
-        <translation type="unfinished"></translation>
+        <translation>Errore %1 nell’apertura del file temporaneo: %2</translation>
     </message>
     <message>
         <location line="+14"/>
         <source>Error copying to temporary file: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Errore nella copia nel file temporaneo: %1</translation>
     </message>
     <message>
         <location line="+24"/>
         <source>No recording in dpcs file.</source>
-        <translation type="unfinished"></translation>
+        <translation>Nessuna registrazione nel file dpcs.</translation>
     </message>
     <message>
         <location line="+42"/>
         <source>Failed to open project: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Impossibile aprire il progetto: %1</translation>
     </message>
     <message>
         <location line="+17"/>
         <source>Failed to read project: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Impossibile leggere il progetto: %1</translation>
     </message>
     <message>
         <location line="+7"/>
         <source>Project contains no sessions.</source>
-        <translation type="unfinished"></translation>
+        <translation>Il progetto non contiene sessioni.</translation>
     </message>
     <message>
         <location line="+15"/>
         <source>Unknown file format.</source>
-        <translation type="unfinished"></translation>
+        <translation>Formato di file sconosciuto.</translation>
     </message>
     <message>
         <location line="+4"/>
         <source>Failed to open recording: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Impossibile aprire la registrazione: %1</translation>
     </message>
     <message>
         <location line="+9"/>
         <source>Incompatible recording.</source>
-        <translation type="unfinished"></translation>
+        <translation>Registrazione incompatibile.</translation>
     </message>
     <message>
         <location line="+64"/>
         <source>Project session %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Sessione del progetto %1</translation>
     </message>
     <message>
         <location line="+5"/>
         <source>Recording</source>
-        <translation type="unfinished"></translation>
+        <translation>Registrazione</translation>
     </message>
     <message>
         <location line="+18"/>
         <source>Edit Project</source>
-        <translation type="unfinished"></translation>
+        <translation>Modifica progetto</translation>
     </message>
     <message>
         <location line="+19"/>
         <source>Add the dppr, dprec and dptxt files you want to include. You can drag sessions to change their order and remove unwanted ones from the set. Once done, press %1 to create a new dppr file.</source>
         <extracomment>%1 is what the &quot;Save&quot; button says.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>Aggiungi i file dppr, dprec e dptxt da includere. Puoi trascinare le sessioni per cambiarne l’ordine e rimuovere quelle indesiderate. Al termine, premi %1 per creare un nuovo file dppr.</translation>
     </message>
     <message>
         <location line="+35"/>
         <source>Add</source>
-        <translation type="unfinished">Aggiungi</translation>
+        <translation>Aggiungi</translation>
     </message>
     <message>
         <location line="+10"/>
         <source>Remove</source>
-        <translation type="unfinished">Rimuovi</translation>
+        <translation>Rimuovi</translation>
     </message>
     <message>
         <location line="+12"/>
         <source>Move up</source>
-        <translation type="unfinished">Sposta in alto</translation>
+        <translation>Sposta in alto</translation>
     </message>
     <message>
         <location line="+10"/>
         <source>Move down</source>
-        <translation type="unfinished">Sposta in basso</translation>
+        <translation>Sposta giù</translation>
     </message>
     <message>
         <location line="+59"/>
         <source>Project file created successfully.</source>
-        <translation type="unfinished"></translation>
+        <translation>File di progetto creato correttamente.</translation>
     </message>
     <message>
         <location line="+13"/>
         <source>Open project file</source>
-        <translation type="unfinished"></translation>
+        <translation>Apri file di progetto</translation>
     </message>
     <message>
         <location line="+18"/>
         <source>Back</source>
-        <translation type="unfinished">Indietro</translation>
+        <translation>Indietro</translation>
     </message>
     <message>
         <location line="+25"/>
         <source>Loading…</source>
-        <translation type="unfinished"></translation>
+        <translation>Caricamento…</translation>
     </message>
     <message>
         <location line="+56"/>
         <source>Failed to initialize temporary file.</source>
-        <translation type="unfinished"></translation>
+        <translation>Impossibile inizializzare il file temporaneo.</translation>
     </message>
     <message>
         <location line="+6"/>
         <source>Processing…</source>
-        <translation type="unfinished"></translation>
+        <translation>Elaborazione…</translation>
     </message>
     <message>
         <location line="+103"/>
         <location line="+132"/>
         <source>Error</source>
-        <translation type="unfinished">Errore</translation>
+        <translation>Errore</translation>
     </message>
     <message numerus="yes">
         <location line="-131"/>
         <source>Failed to load %n file(s).</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>Impossibile caricare %n file.</numerusform>
+            <numerusform>Impossibile caricare %n file.</numerusform>
         </translation>
     </message>
     <message>
         <location line="+111"/>
         <source>Processing suceeded, but file saving failed.</source>
-        <translation type="unfinished"></translation>
+        <translation>Elaborazione riuscita, ma salvataggio del file non riuscito.</translation>
     </message>
     <message>
         <location line="+20"/>
         <source>An error occured during processing.</source>
-        <translation type="unfinished"></translation>
+        <translation>Si è verificato un errore durante l’elaborazione.</translation>
     </message>
     <message>
         <location line="+13"/>
         <source>No processed file available.</source>
-        <translation type="unfinished"></translation>
+        <translation>Nessun file elaborato disponibile.</translation>
     </message>
     <message>
         <location line="-5"/>
         <source>Saving project…</source>
-        <translation type="unfinished"></translation>
+        <translation>Salvataggio del progetto…</translation>
     </message>
     <message>
         <location line="+10"/>
         <source>No file to save to given.</source>
-        <translation type="unfinished"></translation>
+        <translation>Nessun file di destinazione specificato per il salvataggio.</translation>
     </message>
     <message>
         <location line="+20"/>
         <source>Error %1 opening output file: %2</source>
-        <translation type="unfinished"></translation>
+        <translation>Errore %1 nell’apertura del file di output: %2</translation>
     </message>
 </context>
 <context>
@@ -9507,108 +9514,108 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location filename="../dialogs/projectplaybackdialog.cpp" line="-311"/>
         <source>Play</source>
-        <translation type="unfinished">Avvia</translation>
+        <translation>Riproduci</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Pause</source>
-        <translation type="unfinished">Pausa</translation>
+        <translation>Pausa</translation>
     </message>
     <message>
         <location line="+23"/>
         <source>Loading…</source>
-        <translation type="unfinished"></translation>
+        <translation>Caricamento…</translation>
     </message>
     <message>
         <location line="+26"/>
         <source>Rewind session</source>
-        <translation type="unfinished"></translation>
+        <translation>Riavvolgi sessione</translation>
     </message>
     <message>
         <location line="+15"/>
         <source>Skip stroke</source>
-        <translation type="unfinished"></translation>
+        <translation>Salta tratto</translation>
     </message>
     <message>
         <location line="+8"/>
         <source>Skip session</source>
-        <translation type="unfinished"></translation>
+        <translation>Salta sessione</translation>
     </message>
     <message>
         <location line="+12"/>
         <source>Playback speed: </source>
-        <translation type="unfinished"></translation>
+        <translation>Velocità di riproduzione: </translation>
     </message>
     <message>
         <location line="+36"/>
         <source>Unsaved changes will be lost if you continue!</source>
-        <translation type="unfinished"></translation>
+        <translation>Se continui, le modifiche non salvate andranno perse!</translation>
     </message>
     <message>
         <location line="+33"/>
         <source>Options</source>
-        <translation type="unfinished"></translation>
+        <translation>Opzioni</translation>
     </message>
     <message>
         <location line="+8"/>
         <source>Follow view</source>
-        <translation type="unfinished"></translation>
+        <translation>Segui la vista</translation>
     </message>
     <message>
         <location line="+81"/>
         <source>Converting recording %1…</source>
-        <translation type="unfinished"></translation>
+        <translation>Conversione della registrazione %1…</translation>
     </message>
     <message>
         <location line="+34"/>
         <source>Failed to open temporary file.</source>
-        <translation type="unfinished"></translation>
+        <translation>Impossibile aprire il file temporaneo.</translation>
     </message>
     <message>
         <location line="+72"/>
         <source>Conversion cancelled.</source>
-        <translation type="unfinished"></translation>
+        <translation>Conversione annullata.</translation>
     </message>
     <message>
         <location line="+15"/>
         <source>Opening project…</source>
-        <translation type="unfinished"></translation>
+        <translation>Apertura del progetto…</translation>
     </message>
     <message>
         <location line="+37"/>
         <source>Player Error</source>
-        <translation type="unfinished"></translation>
+        <translation>Errore del lettore</translation>
     </message>
     <message>
         <location line="+16"/>
         <source>Nothing to play back.</source>
-        <translation type="unfinished"></translation>
+        <translation>Niente da riprodurre.</translation>
     </message>
     <message>
         <location line="+127"/>
         <source>uncapped</source>
         <extracomment>This refers to uncapped playback speed. I didn&apos;t want to call this &quot;unlimited&quot; because it&apos;s still limited by how fast the device can actually play a recording, but no artificial limits.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>illimitata</translation>
     </message>
     <message>
         <location line="+113"/>
         <source>Session %1 - End</source>
-        <translation type="unfinished"></translation>
+        <translation>Sessione %1 - Fine</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Session %1 - Error</source>
-        <translation type="unfinished"></translation>
+        <translation>Sessione %1 - Errore</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Session %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Sessione %1</translation>
     </message>
     <message>
         <location line="+10"/>
         <source>Sequence number %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Numero di sequenza %1</translation>
     </message>
 </context>
 <context>
@@ -9616,62 +9623,62 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location filename="../dialogs/projectrecordingsettingsdialog.cpp" line="+26"/>
         <source>Manage Autorecovery</source>
-        <translation type="unfinished"></translation>
+        <translation>Gestisci il recupero automatico</translation>
     </message>
     <message>
         <location line="+12"/>
         <source>These settings affect only the current session. You can change the defaults [in the preferences].</source>
         <extracomment>The stuff in [] will turn into a link. Don&apos;t remove the [] or replace them with different symbols!</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>Queste impostazioni riguardano solo la sessione attuale. Puoi cambiare i valori predefiniti [nelle preferenze].</translation>
     </message>
     <message>
         <location line="+11"/>
         <source>Enable autorecovery for the current session</source>
-        <translation type="unfinished"></translation>
+        <translation>Attiva il recupero automatico per la sessione attuale</translation>
     </message>
     <message>
         <location line="+27"/>
         <source>Size limit</source>
-        <translation type="unfinished"></translation>
+        <translation>Limite di dimensione</translation>
     </message>
     <message>
         <location line="+11"/>
         <location line="+111"/>
         <source>Change Size Limit</source>
-        <translation type="unfinished"></translation>
+        <translation>Cambia limite di dimensione</translation>
     </message>
     <message>
         <location line="-73"/>
         <source>Size limit: %1 GB</source>
-        <translation type="unfinished"></translation>
+        <translation>Limite di dimensione: %1 GB</translation>
     </message>
     <message>
         <location line="+7"/>
         <source>No size limit</source>
-        <translation type="unfinished"></translation>
+        <translation>Nessun limite di dimensione</translation>
     </message>
     <message>
         <location line="+8"/>
         <source>You will receive a warning when the autorecovery file reaches %1% of the size limit. Once it exceeds the limit, autorecovery will terminate.</source>
         <extracomment>The %1% is a percentage, like 75%. Don&apos;t remove the second %!</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>Riceverai un avviso quando il file di recupero automatico raggiunge il %1% del limite di dimensione. Superato il limite, il recupero automatico si interromperà.</translation>
     </message>
     <message>
         <location line="+10"/>
         <source> There is no size limit set.</source>
-        <translation type="unfinished"></translation>
+        <translation> Non è impostato alcun limite di dimensione.</translation>
     </message>
     <message>
         <location line="+6"/>
         <source> This is %1% of the current %2 limit.</source>
         <extracomment>The %1% becomes a percentage, like &quot;50%&quot;. Don&apos;t remove the second %! %2 is a file size, like &quot;5GB&quot;.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation> Corrisponde al %1% del limite attuale di %2.</translation>
     </message>
     <message>
         <location line="+11"/>
         <source>The current autorecovery file size is %1.</source>
         <extracomment>%1 is a file size, like &quot;1 GB&quot;.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>La dimensione attuale del file di recupero automatico è %1.</translation>
     </message>
 </context>
 <context>
@@ -9679,62 +9686,62 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location filename="../dialogs/projectrepairdialog.cpp" line="-182"/>
         <source>Repair Project</source>
-        <translation type="unfinished"></translation>
+        <translation>Ripara progetto</translation>
     </message>
     <message>
         <location line="+18"/>
         <source>Checking…</source>
-        <translation type="unfinished">Controllo…</translation>
+        <translation>Controllo…</translation>
     </message>
     <message>
         <location line="+88"/>
         <source>Repairing…</source>
-        <translation type="unfinished"></translation>
+        <translation>Riparazione…</translation>
     </message>
     <message>
         <location line="+32"/>
         <source>Cancelled.</source>
-        <translation type="unfinished"></translation>
+        <translation>Annullata.</translation>
     </message>
     <message>
         <location line="+6"/>
         <source>Error %1:</source>
-        <translation type="unfinished"></translation>
+        <translation>Errore %1:</translation>
     </message>
     <message>
         <location line="+11"/>
         <source>The project has been repaired, but no corruption was detected. You can choose to save it file anyway, but it may now contain invalid data.</source>
-        <translation type="unfinished"></translation>
+        <translation>Il progetto è stato riparato, ma non è stato rilevato alcun danneggiamento. Puoi scegliere di salvare comunque il file, ma ora potrebbe contenere dati non validi.</translation>
     </message>
     <message>
         <location line="+6"/>
         <source>The project has been repaired, choose a file to save it to.</source>
-        <translation type="unfinished"></translation>
+        <translation>Il progetto è stato riparato, scegli un file in cui salvarlo.</translation>
     </message>
     <message>
         <location line="+4"/>
         <source>It is strongly recommended that you save to a new file. Overwriting an existing file may render it irrecoverable.</source>
-        <translation type="unfinished"></translation>
+        <translation>Si consiglia vivamente di salvare in un nuovo file. Sovrascrivere un file esistente potrebbe renderlo irrecuperabile.</translation>
     </message>
     <message>
         <location line="+36"/>
         <source>Saved</source>
-        <translation type="unfinished"></translation>
+        <translation>Salvato</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>The repaired project has been saved, do you want to open it now?</source>
-        <translation type="unfinished"></translation>
+        <translation>Il progetto riparato è stato salvato, vuoi aprirlo ora?</translation>
     </message>
     <message>
         <location line="+14"/>
         <source>Error</source>
-        <translation type="unfinished">Errore</translation>
+        <translation>Errore</translation>
     </message>
     <message>
         <location line="+0"/>
         <source>Error saving repaired project.</source>
-        <translation type="unfinished"></translation>
+        <translation>Errore nel salvataggio del progetto riparato.</translation>
     </message>
 </context>
 <context>
@@ -9757,12 +9764,12 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="+29"/>
         <source>This session was hosted with a newer version of Drawpile. You are not able to reset it.</source>
-        <translation type="unfinished"></translation>
+        <translation>Questa sessione è ospitata con una versione più recente di Drawpile. Non puoi reimpostarla.</translation>
     </message>
     <message>
         <location line="+6"/>
         <source>You must be an operator to reset the session.</source>
-        <translation type="unfinished">Devi essere un operatore per reimpostare la sessione.</translation>
+        <translation>Devi essere un operatore per reimpostare la sessione.</translation>
     </message>
     <message>
         <location line="+51"/>
@@ -9820,37 +9827,37 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="+113"/>
         <source>Width and height must be between 1 and %1 pixels in sessions hosted with Drawpile 2.2.</source>
-        <translation type="unfinished"></translation>
+        <translation>Nelle sessioni ospitate con Drawpile 2.2, larghezza e altezza devono essere comprese tra 1 e %1 pixel.</translation>
     </message>
     <message>
         <location line="+7"/>
         <source>Width must be between 1 and %1 pixels in sessions hosted with Drawpile 2.2.</source>
-        <translation type="unfinished"></translation>
+        <translation>Nelle sessioni ospitate con Drawpile 2.2, la larghezza deve essere compresa tra 1 e %1 pixel.</translation>
     </message>
     <message>
         <location line="+8"/>
         <source>Height must be between 1 and %1 pixels in sessions hosted with Drawpile 2.2.</source>
-        <translation type="unfinished"></translation>
+        <translation>Nelle sessioni ospitate con Drawpile 2.2, l’altezza deve essere compresa tra 1 e %1 pixel.</translation>
     </message>
     <message>
         <location line="+16"/>
         <source>Width and height must be between 1 and %1 pixels.</source>
-        <translation type="unfinished"></translation>
+        <translation>Larghezza e altezza devono essere comprese tra 1 e %1 pixel.</translation>
     </message>
     <message>
         <location line="+6"/>
         <source>Width must be between 1 and %1 pixels.</source>
-        <translation type="unfinished"></translation>
+        <translation>La larghezza deve essere compresa tra 1 e %1 pixel.</translation>
     </message>
     <message>
         <location line="+7"/>
         <source>Height must be between 1 and %1 pixels.</source>
-        <translation type="unfinished"></translation>
+        <translation>L’altezza deve essere compresa tra 1 e %1 pixel.</translation>
     </message>
     <message>
         <location line="+6"/>
         <source>Total size must be between 1 and %1 pixels (you&apos;re at %2.)</source>
-        <translation type="unfinished"></translation>
+        <translation>La dimensione totale deve essere compresa tra 1 e %1 pixel (ora è %2).</translation>
     </message>
 </context>
 <context>
@@ -9933,7 +9940,7 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="+130"/>
         <source>Operators</source>
-        <translation>Оperatori</translation>
+        <translation>Operatori</translation>
     </message>
     <message>
         <location line="+0"/>
@@ -10005,22 +10012,22 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="+10"/>
         <source>Make Session Public</source>
-        <translation type="unfinished"></translation>
+        <translation>Rendi pubblica la sessione</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Removing the password from the session will make it publicly visible and allow strangers to join! Are you sure?</source>
-        <translation type="unfinished"></translation>
+        <translation>Rimuovendo la password, la sessione sarà visibile pubblicamente e anche gli sconosciuti potranno partecipare! Vuoi continuare?</translation>
     </message>
     <message>
         <location line="+4"/>
         <source>Yes, make public</source>
-        <translation type="unfinished"></translation>
+        <translation>Sì, rendi pubblica</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>No, keep password</source>
-        <translation type="unfinished"></translation>
+        <translation>No, mantieni la password</translation>
     </message>
     <message>
         <location line="+15"/>
@@ -10157,7 +10164,7 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="+2"/>
         <source>Files</source>
-        <translation type="unfinished"></translation>
+        <translation>File</translation>
     </message>
     <message>
         <location line="+2"/>
@@ -10190,179 +10197,179 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location filename="../dialogs/shadeselectordialog.cpp" line="+26"/>
         <source>Color Harmonies</source>
-        <translation type="unfinished"></translation>
+        <translation>Armonie di colori</translation>
     </message>
     <message>
         <location line="+10"/>
         <source>Show harmony swatches under color wheel</source>
-        <translation type="unfinished"></translation>
+        <translation>Mostra i campioni di armonia sotto la ruota dei colori</translation>
     </message>
     <message>
         <location line="+19"/>
         <source>Color harmony swatches are disabled.</source>
-        <translation type="unfinished"></translation>
+        <translation>I campioni di armonia dei colori sono disattivati.</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Click here to enable them.</source>
         <extracomment>&quot;Them&quot; refers to the color harmony swatches.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>Clicca qui per attivarli.</translation>
     </message>
     <message>
         <location line="+24"/>
         <source>Rows: </source>
-        <translation type="unfinished"></translation>
+        <translation>Righe: </translation>
     </message>
     <message>
         <location line="+10"/>
         <source>Row height: </source>
-        <translation type="unfinished"></translation>
+        <translation>Altezza righe: </translation>
     </message>
     <message>
         <location line="+1"/>
         <source>px</source>
-        <translation type="unfinished">px</translation>
+        <translation>px</translation>
     </message>
     <message>
         <location line="+6"/>
         <source>Colors per row: </source>
-        <translation type="unfinished"></translation>
+        <translation>Colori per riga: </translation>
     </message>
     <message>
         <location line="+6"/>
         <source>Border: </source>
-        <translation type="unfinished"></translation>
+        <translation>Bordo: </translation>
     </message>
     <message>
         <location line="+43"/>
         <source>Set Color…</source>
-        <translation type="unfinished"></translation>
+        <translation>Imposta colore…</translation>
     </message>
     <message>
         <location line="+42"/>
         <source>Custom</source>
-        <translation type="unfinished">Personalizzato</translation>
+        <translation>Personalizzato</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Hue</source>
-        <translation type="unfinished">Tonalità</translation>
+        <translation>Tonalità</translation>
     </message>
     <message>
         <location line="+4"/>
         <source>Saturation</source>
-        <translation type="unfinished">Saturazione</translation>
+        <translation>Saturazione</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Chroma</source>
-        <translation type="unfinished"></translation>
+        <translation>Croma</translation>
     </message>
     <message>
         <location line="+5"/>
         <source>Value</source>
-        <translation type="unfinished">Valore</translation>
+        <translation>Valore</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Lightness</source>
-        <translation type="unfinished"></translation>
+        <translation>Chiarezza</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Luminance</source>
-        <translation type="unfinished"></translation>
+        <translation>Luminanza</translation>
     </message>
     <message>
         <location line="+4"/>
         <source>Shades</source>
-        <translation type="unfinished"></translation>
+        <translation>Sfumature</translation>
     </message>
     <message>
         <location line="+15"/>
         <source>Move Up</source>
-        <translation type="unfinished">Sposta su</translation>
+        <translation>Sposta su</translation>
     </message>
     <message>
         <location line="+13"/>
         <source>Move Down</source>
-        <translation type="unfinished">Sposta sotto</translation>
+        <translation>Sposta giù</translation>
     </message>
     <message>
         <location line="+124"/>
         <location line="+7"/>
         <source>Range: </source>
-        <translation type="unfinished"></translation>
+        <translation>Intervallo: </translation>
     </message>
     <message>
         <location line="+7"/>
         <location line="+19"/>
         <source>Saturation range: </source>
-        <translation type="unfinished"></translation>
+        <translation>Intervallo di saturazione: </translation>
     </message>
     <message>
         <location line="-17"/>
         <location line="+19"/>
         <source>Chroma range: </source>
-        <translation type="unfinished"></translation>
+        <translation>Intervallo di croma: </translation>
     </message>
     <message>
         <location line="-14"/>
         <location line="+19"/>
         <source>Value range: </source>
-        <translation type="unfinished"></translation>
+        <translation>Intervallo di valore: </translation>
     </message>
     <message>
         <location line="-17"/>
         <location line="+19"/>
         <source>Lightness range: </source>
-        <translation type="unfinished"></translation>
+        <translation>Intervallo di chiarezza: </translation>
     </message>
     <message>
         <location line="-17"/>
         <location line="+19"/>
         <source>Luminance range: </source>
-        <translation type="unfinished"></translation>
+        <translation>Intervallo di luminanza: </translation>
     </message>
     <message>
         <location line="-14"/>
         <source>Hue range: </source>
-        <translation type="unfinished"></translation>
+        <translation>Intervallo di tonalità: </translation>
     </message>
     <message>
         <location line="+18"/>
         <source>Hue offset: </source>
-        <translation type="unfinished"></translation>
+        <translation>Scostamento tonalità: </translation>
     </message>
     <message>
         <location line="+5"/>
         <source>Saturation offset: </source>
-        <translation type="unfinished"></translation>
+        <translation>Scostamento saturazione: </translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Chroma offset: </source>
-        <translation type="unfinished"></translation>
+        <translation>Scostamento croma: </translation>
     </message>
     <message>
         <location line="+5"/>
         <source>Value offset: </source>
-        <translation type="unfinished"></translation>
+        <translation>Scostamento valore: </translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Lightness offset: </source>
-        <translation type="unfinished"></translation>
+        <translation>Scostamento chiarezza: </translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Luminance offset: </source>
-        <translation type="unfinished"></translation>
+        <translation>Scostamento luminanza: </translation>
     </message>
     <message>
         <location line="+14"/>
         <source>%</source>
-        <translation type="unfinished">%</translation>
+        <translation>%</translation>
     </message>
 </context>
 <context>
@@ -10445,12 +10452,12 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="+3"/>
         <source>Recover</source>
-        <translation type="unfinished"></translation>
+        <translation>Recupera</translation>
     </message>
     <message>
         <location line="+0"/>
         <source>Restore autorecovery files</source>
-        <translation type="unfinished"></translation>
+        <translation>Ripristina i file di recupero automatico</translation>
     </message>
     <message>
         <location line="+2"/>
@@ -10520,12 +10527,12 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="+40"/>
         <source>Show network preferences</source>
-        <translation type="unfinished"></translation>
+        <translation>Mostra le preferenze di rete</translation>
     </message>
     <message>
         <location line="+7"/>
         <source>Manage servers</source>
-        <translation type="unfinished"></translation>
+        <translation>Gestisci server</translation>
     </message>
     <message>
         <location line="+383"/>
@@ -10558,12 +10565,12 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="+5"/>
         <source>Join via WebSocket</source>
-        <translation type="unfinished"></translation>
+        <translation>Partecipa tramite WebSocket</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Join via TCP</source>
-        <translation type="unfinished"></translation>
+        <translation>Partecipa tramite TCP</translation>
     </message>
     <message>
         <location line="+15"/>
@@ -10573,12 +10580,12 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="+8"/>
         <source>Host via WebSocket</source>
-        <translation type="unfinished"></translation>
+        <translation>Ospita tramite WebSocket</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Host via TCP</source>
-        <translation type="unfinished"></translation>
+        <translation>Ospita tramite TCP</translation>
     </message>
     <message>
         <location line="+6"/>
@@ -10605,246 +10612,246 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
         <location filename="../dialogs/animationexportdialog.cpp" line="-335"/>
         <location filename="../dialogs/timelapsedialog.cpp" line="+199"/>
         <source>This format requires FFmpeg, click here to set it up.</source>
-        <translation type="unfinished"></translation>
+        <translation>Questo formato richiede FFmpeg, clicca qui per configurarlo.</translation>
     </message>
     <message>
         <location line="+94"/>
         <location filename="../dialogs/timelapsedialog.cpp" line="+259"/>
         <source>This encoder requires FFmpeg, click here to set it up.</source>
-        <translation type="unfinished"></translation>
+        <translation>Questo codificatore richiede FFmpeg, clicca qui per configurarlo.</translation>
     </message>
     <message>
         <location line="+200"/>
         <location filename="../dialogs/timelapsedialog.cpp" line="+305"/>
         <source>The selected encoder requires FFmpeg. Do you want to set it up now?</source>
-        <translation type="unfinished"></translation>
+        <translation>Il codificatore selezionato richiede FFmpeg. Vuoi configurarlo ora?</translation>
     </message>
     <message>
         <location line="+89"/>
         <location filename="../dialogs/timelapsedialog.cpp" line="+493"/>
         <source>Internal</source>
-        <translation type="unfinished"></translation>
+        <translation>Interno</translation>
     </message>
     <message>
         <location line="+8"/>
         <location filename="../dialogs/timelapsedialog.cpp" line="+7"/>
         <source>Automatic (%1)</source>
-        <translation type="unfinished"></translation>
+        <translation>Automatico (%1)</translation>
     </message>
     <message>
         <location line="+55"/>
         <location filename="../dialogs/timelapsedialog.cpp" line="+51"/>
         <source>Set up FFmpeg</source>
-        <translation type="unfinished"></translation>
+        <translation>Configura FFmpeg</translation>
     </message>
     <message>
         <location line="+4"/>
         <location filename="../dialogs/timelapsedialog.cpp" line="+2"/>
         <source>FFmpeg settings</source>
-        <translation type="unfinished"></translation>
+        <translation>Impostazioni di FFmpeg</translation>
     </message>
     <message>
         <location filename="../dialogs/timelapsedialog.cpp" line="-1256"/>
         <source>Timelapse</source>
-        <translation type="unfinished"></translation>
+        <translation>Timelapse</translation>
     </message>
     <message>
         <location line="+59"/>
         <source>None</source>
-        <translation type="unfinished">Nessuno</translation>
+        <translation>Nessuno</translation>
     </message>
     <message>
         <location line="+6"/>
         <source>Top-left</source>
-        <translation type="unfinished"></translation>
+        <translation>In alto a sinistra</translation>
     </message>
     <message>
         <location line="+6"/>
         <source>Top-right</source>
-        <translation type="unfinished"></translation>
+        <translation>In alto a destra</translation>
     </message>
     <message>
         <location line="+6"/>
         <source>Bottom-left</source>
-        <translation type="unfinished"></translation>
+        <translation>In basso a sinistra</translation>
     </message>
     <message>
         <location line="+6"/>
         <source>Bottom-right</source>
-        <translation type="unfinished"></translation>
+        <translation>In basso a destra</translation>
     </message>
     <message>
         <location line="+7"/>
         <source>Logo:</source>
-        <translation type="unfinished"></translation>
+        <translation>Logo:</translation>
     </message>
     <message>
         <location line="+24"/>
         <source>Format:</source>
-        <translation type="unfinished">Formato:</translation>
+        <translation>Formato:</translation>
     </message>
     <message>
         <location line="+45"/>
         <source>Duration:</source>
-        <translation type="unfinished"></translation>
+        <translation>Durata:</translation>
     </message>
     <message>
         <location line="+37"/>
         <source>Switch to speed</source>
-        <translation type="unfinished"></translation>
+        <translation>Passa alla velocità</translation>
     </message>
     <message>
         <location line="+5"/>
         <source>Duration presets:</source>
-        <translation type="unfinished"></translation>
+        <translation>Durate predefinite:</translation>
     </message>
     <message>
         <location line="+11"/>
         <source>Speed:</source>
-        <translation type="unfinished"></translation>
+        <translation>Velocità:</translation>
     </message>
     <message>
         <location line="+24"/>
         <source>Switch to duration</source>
-        <translation type="unfinished"></translation>
+        <translation>Passa alla durata</translation>
     </message>
     <message>
         <location line="+5"/>
         <source>Speed presets:</source>
-        <translation type="unfinished"></translation>
+        <translation>Velocità predefinite:</translation>
     </message>
     <message>
         <location line="+24"/>
         <source>pixels</source>
-        <translation type="unfinished"></translation>
+        <translation>pixel</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Resolution:</source>
-        <translation type="unfinished"></translation>
+        <translation>Risoluzione:</translation>
     </message>
     <message>
         <location line="+5"/>
         <source>Keep aspect ratio</source>
-        <translation type="unfinished">Mantieni le proporzioni</translation>
+        <translation>Mantieni le proporzioni</translation>
     </message>
     <message>
         <location line="+5"/>
         <source>Crop to selection area</source>
-        <translation type="unfinished"></translation>
+        <translation>Ritaglia sull’area selezionata</translation>
     </message>
     <message>
         <location line="+11"/>
         <source>Video with dimensions larger than 1920 pixels is not widely supported. Many devices and platforms won&apos;t play them properly, degrade their quality or refuse to recognize them altogether.</source>
-        <translation type="unfinished"></translation>
+        <translation>I video con dimensioni superiori a 1920 pixel non sono ampiamente supportati. Molti dispositivi e piattaforme non li riproducono correttamente, ne riducono la qualità o non li riconoscono affatto.</translation>
     </message>
     <message>
         <location line="+25"/>
         <source>Play animation as result</source>
-        <translation type="unfinished"></translation>
+        <translation>Riproduci l’animazione come risultato</translation>
     </message>
     <message>
         <location line="+29"/>
         <source>Use flipbook range and speed</source>
-        <translation type="unfinished"></translation>
+        <translation>Usa l’intervallo e la velocità del flipbook</translation>
     </message>
     <message>
         <location filename="../dialogs/animationexportdialog.cpp" line="-389"/>
         <location filename="../dialogs/timelapsedialog.cpp" line="+31"/>
         <source>Advanced settings</source>
-        <translation type="unfinished"></translation>
+        <translation>Impostazioni avanzate</translation>
     </message>
     <message>
         <location filename="../dialogs/timelapsedialog.cpp" line="+19"/>
         <source>Encoder:</source>
-        <translation type="unfinished"></translation>
+        <translation>Codificatore:</translation>
     </message>
     <message>
         <location line="+18"/>
         <source>Automatic</source>
         <comment>interpolation</comment>
         <extracomment>Image scaling option that picks an algorithm automatically.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>Automatico</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Lanczos</source>
         <comment>interpolation</comment>
         <extracomment>The name of an image scaling algorithm, lanczos scaling.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>Lanczos</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Bicubic</source>
         <comment>interpolation</comment>
         <extracomment>The name of an image scaling algorithm, bicubic scaling.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>Bicubica</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Bilinear</source>
         <comment>interpolation</comment>
         <extracomment>The name of an image scaling algorithm, bilinear scaling.</extracomment>
-        <translation type="unfinished">Bilineare</translation>
+        <translation>Bilineare</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Binary</source>
         <comment>interpolation</comment>
         <extracomment>The name of an image scaling algorithm, for binary artwork.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>Binaria</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Nearest</source>
         <comment>interpolation</comment>
         <extracomment>The name of an image scaling algorithm, nearest-neighbor.</extracomment>
-        <translation type="unfinished">Più Vicino</translation>
+        <translation>Più Vicino</translation>
     </message>
     <message>
         <location line="+11"/>
         <source>Interpolation:</source>
-        <translation type="unfinished"></translation>
+        <translation>Interpolazione:</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Only time own drawing</source>
-        <translation type="unfinished"></translation>
+        <translation>Conta solo il tempo del tuo disegno</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Timing:</source>
-        <translation type="unfinished"></translation>
+        <translation>Temporizzazione:</translation>
     </message>
     <message>
         <location line="+24"/>
         <source>Backdrop:</source>
-        <translation type="unfinished"></translation>
+        <translation>Sfondo esterno:</translation>
     </message>
     <message>
         <location line="+8"/>
         <source>Logo scale:</source>
-        <translation type="unfinished"></translation>
+        <translation>Scala del logo:</translation>
     </message>
     <message>
         <location line="+25"/>
         <source>Logo padding:</source>
-        <translation type="unfinished"></translation>
+        <translation>Margine del logo:</translation>
     </message>
     <message>
         <location line="+12"/>
         <source>%</source>
-        <translation type="unfinished">%</translation>
+        <translation>%</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Logo opacity:</source>
-        <translation type="unfinished"></translation>
+        <translation>Opacità del logo:</translation>
     </message>
     <message>
         <location line="+7"/>
         <source>Preview result:</source>
-        <translation type="unfinished"></translation>
+        <translation>Anteprima del risultato:</translation>
     </message>
     <message>
         <location line="+4"/>
@@ -10852,133 +10859,133 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
         <location line="+8"/>
         <location line="+24"/>
         <source> seconds</source>
-        <translation type="unfinished"></translation>
+        <translation> secondi</translation>
     </message>
     <message>
         <location line="-47"/>
         <source>Flash:</source>
-        <translation type="unfinished"></translation>
+        <translation>Lampo:</translation>
     </message>
     <message>
         <location line="+19"/>
         <source>Linger result:</source>
-        <translation type="unfinished"></translation>
+        <translation>Permanenza del risultato:</translation>
     </message>
     <message>
         <location line="+30"/>
         <source>Interval limit:</source>
-        <translation type="unfinished"></translation>
+        <translation>Limite degli intervalli:</translation>
     </message>
     <message>
         <location line="+5"/>
         <source>Queue size:</source>
-        <translation type="unfinished"></translation>
+        <translation>Dimensione della coda:</translation>
     </message>
     <message>
         <location line="+7"/>
         <source> FPS</source>
         <extracomment>Frames per second.</extracomment>
-        <translation type="unfinished"> FPS</translation>
+        <translation> FPS</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Framerate:</source>
-        <translation type="unfinished"></translation>
+        <translation>Frequenza dei fotogrammi:</translation>
     </message>
     <message>
         <location line="+4"/>
         <source>Video with framerates above 30 FPS is not widely supported. Many devices and platforms won&apos;t play them properly, degrade their quality or refuse to recognize them altogether.</source>
-        <translation type="unfinished"></translation>
+        <translation>I video con una frequenza superiore a 30 FPS non sono ampiamente supportati. Molti dispositivi e piattaforme non li riproducono correttamente, ne riducono la qualità o non li riconoscono affatto.</translation>
     </message>
     <message>
         <location line="+93"/>
         <source>FFmpeg</source>
-        <translation type="unfinished"></translation>
+        <translation>FFmpeg</translation>
     </message>
     <message>
         <location line="+119"/>
         <source>Calculating video duration…</source>
-        <translation type="unfinished"></translation>
+        <translation>Calcolo della durata del video…</translation>
     </message>
     <message>
         <location line="+4"/>
         <source>Starting export…</source>
-        <translation type="unfinished"></translation>
+        <translation>Avvio dell’esportazione…</translation>
     </message>
     <message>
         <location line="+15"/>
         <source>Cancelling…</source>
-        <translation type="unfinished"></translation>
+        <translation>Annullamento…</translation>
     </message>
     <message numerus="yes">
         <location line="+617"/>
         <source>%1 loop(s)</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>%1 ripetizione</numerusform>
+            <numerusform>%1 ripetizioni</numerusform>
         </translation>
     </message>
     <message>
         <location line="+138"/>
         <source>Choose Background Color</source>
-        <translation type="unfinished"></translation>
+        <translation>Scegli il colore di sfondo</translation>
     </message>
     <message>
         <location line="+7"/>
         <source>Choose Backdrop Color</source>
-        <translation type="unfinished"></translation>
+        <translation>Scegli il colore dello sfondo esterno</translation>
     </message>
     <message>
         <location line="+7"/>
         <source>Choose Flash Color</source>
-        <translation type="unfinished"></translation>
+        <translation>Scegli il colore del lampo</translation>
     </message>
     <message>
         <location line="+31"/>
         <source>Reset</source>
-        <translation type="unfinished"></translation>
+        <translation>Reimposta</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Are you sure you want to reset all timelapse settings to their default values?</source>
-        <translation type="unfinished"></translation>
+        <translation>Vuoi davvero reimpostare tutte le impostazioni del timelapse ai valori predefiniti?</translation>
     </message>
     <message>
         <location line="+76"/>
         <source>Back</source>
-        <translation type="unfinished">Indietro</translation>
+        <translation>Indietro</translation>
     </message>
     <message>
         <location line="+11"/>
         <source>Saving…</source>
-        <translation type="unfinished">Salvataggio in corso…</translation>
+        <translation>Salvataggio in corso…</translation>
     </message>
     <message>
         <location line="+0"/>
         <source>Export</source>
-        <translation type="unfinished">Esporta</translation>
+        <translation>Esporta</translation>
     </message>
     <message>
         <location line="+17"/>
         <source>Video duration: %1</source>
         <extracomment>%1 is a time, something like &quot;1 minute, 30 seconds&quot;</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>Durata del video: %1</translation>
     </message>
     <message>
         <location line="+22"/>
         <source>Timelapse exported in %1.</source>
         <extracomment>%1 is a time, like &quot;1 minute, 20 seconds&quot;.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>Timelapse esportato in %1.</translation>
     </message>
     <message>
         <location line="+24"/>
         <source>Export Error</source>
-        <translation type="unfinished">Errore di esportazione</translation>
+        <translation>Errore di esportazione</translation>
     </message>
     <message>
         <location line="+0"/>
         <source>Failed to export timelapse.</source>
-        <translation type="unfinished"></translation>
+        <translation>Impossibile esportare il timelapse.</translation>
     </message>
 </context>
 <context>
@@ -10986,22 +10993,22 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location filename="../dialogs/toolbarconfigdialog.cpp" line="+21"/>
         <source>Configure Toolbar</source>
-        <translation type="unfinished"></translation>
+        <translation>Configura barra degli strumenti</translation>
     </message>
     <message>
         <location line="+7"/>
         <source>Drag to reorder and uncheck to hide tools.</source>
-        <translation type="unfinished"></translation>
+        <translation>Trascina per riordinare e deseleziona per nascondere gli strumenti.</translation>
     </message>
     <message>
         <location line="+88"/>
         <source>Reset</source>
-        <translation type="unfinished"></translation>
+        <translation>Reimposta</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Really revert the toolbar configuration to its default state?</source>
-        <translation type="unfinished"></translation>
+        <translation>Vuoi davvero riportare la barra degli strumenti alla configurazione predefinita?</translation>
     </message>
 </context>
 <context>
@@ -11086,151 +11093,151 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
         <location filename="../dialogs/settingsdialog/files.cpp" line="+52"/>
         <source>Changing autorecovery preferences will not affect the status or limits of any running sessions. [Click here to manage autorecovery on your current session.]</source>
         <extracomment>The stuff in [] will turn into a link. Don&apos;t remove the [] or replace them with different symbols!</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>La modifica delle preferenze di recupero automatico non influisce sullo stato o sui limiti delle sessioni in corso. [Clicca qui per gestire il recupero automatico della sessione attuale.]</translation>
     </message>
     <message>
         <location line="+11"/>
         <source>When offline or hosting sessions</source>
-        <translation type="unfinished"></translation>
+        <translation>Quando sei offline o ospiti sessioni</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Autorecovery:</source>
-        <translation type="unfinished"></translation>
+        <translation>Recupero automatico:</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>When joining sessions</source>
-        <translation type="unfinished"></translation>
+        <translation>Quando partecipi a sessioni</translation>
     </message>
     <message numerus="yes">
         <location line="+13"/>
         <source>Snapshot every %1 minute(s)</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>Istantanea ogni %1 minuto</numerusform>
+            <numerusform>Istantanea ogni %1 minuti</numerusform>
         </translation>
     </message>
     <message>
         <location line="+38"/>
         <source>Use system file picker dialogs</source>
-        <translation type="unfinished"></translation>
+        <translation>Usa le finestre di selezione file di sistema</translation>
     </message>
     <message>
         <location line="+6"/>
         <source>Interface:</source>
-        <translation type="unfinished"></translation>
+        <translation>Interfaccia:</translation>
     </message>
     <message>
         <location line="+6"/>
         <source>Default (%1)</source>
         <extracomment>%1 is a file extension, like &quot;.ora&quot; or &quot;.png&quot;</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>Predefinito (%1)</translation>
     </message>
     <message>
         <location line="+6"/>
         <location line="+17"/>
         <source>OpenRaster (.ora)</source>
-        <translation type="unfinished"></translation>
+        <translation>OpenRaster (.ora)</translation>
     </message>
     <message>
         <location line="-15"/>
         <location line="+17"/>
         <source>Drawpile Canvas (.dpcs)</source>
-        <translation type="unfinished"></translation>
+        <translation>Tela di Drawpile (.dpcs)</translation>
     </message>
     <message>
         <location line="-15"/>
         <location line="+17"/>
         <source>Drawpile Project (.dppr)</source>
-        <translation type="unfinished"></translation>
+        <translation>Progetto Drawpile (.dppr)</translation>
     </message>
     <message>
         <location line="-14"/>
         <source>Preferred save format:</source>
-        <translation type="unfinished"></translation>
+        <translation>Formato di salvataggio preferito:</translation>
     </message>
     <message>
         <location line="+5"/>
         <source>PNG (.png)</source>
-        <translation type="unfinished"></translation>
+        <translation>PNG (.png)</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>JPEG (.jpg)</source>
-        <translation type="unfinished"></translation>
+        <translation>JPEG (.jpg)</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>QOI (.qoi)</source>
-        <translation type="unfinished"></translation>
+        <translation>QOI (.qoi)</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>WEBP (.webp)</source>
-        <translation type="unfinished"></translation>
+        <translation>WEBP (.webp)</translation>
     </message>
     <message>
         <location line="+8"/>
         <source>Photoshop Document (.psd)</source>
-        <translation type="unfinished"></translation>
+        <translation>Documento Photoshop (.psd)</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Preferred export format:</source>
-        <translation type="unfinished"></translation>
+        <translation>Formato di esportazione preferito:</translation>
     </message>
     <message>
         <location line="+7"/>
         <source>Default file name:</source>
-        <translation type="unfinished"></translation>
+        <translation>Nome file predefinito:</translation>
     </message>
     <message>
         <location line="+6"/>
         <source>Placeholders: %Y year, %m month, %d day, %H hours, %M minutes, %S seconds, %T session title.</source>
         <extracomment>These are template placeholders for the default file name. For example, if the user types in %Y, it will be replaced with the current year. Do not change the letters or casing!</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>Segnaposto: %Y anno, %m mese, %d giorno, %H ore, %M minuti, %S secondi, %T titolo della sessione.</translation>
     </message>
     <message>
         <location line="+6"/>
         <source>Write debugging log to file</source>
-        <translation type="unfinished">Scrivi il registro di debug su file</translation>
+        <translation>Scrivi il registro di debug su file</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Logging:</source>
-        <translation type="unfinished">Accesso:</translation>
+        <translation>Registro:</translation>
     </message>
     <message>
         <location line="+4"/>
         <source>Clear log files…</source>
-        <translation type="unfinished"></translation>
+        <translation>Cancella i file di registro…</translation>
     </message>
     <message>
         <location line="+12"/>
         <location line="+7"/>
         <source>Clear Log Files</source>
-        <translation type="unfinished"></translation>
+        <translation>Cancella i file di registro</translation>
     </message>
     <message>
         <location line="-7"/>
         <source>No log files to clear found.</source>
-        <translation type="unfinished"></translation>
+        <translation>Non sono stati trovati file di registro da cancellare.</translation>
     </message>
     <message numerus="yes">
         <location line="+8"/>
         <source>Do you want to delete %n log file(s)?</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>Vuoi eliminare %n file di registro?</numerusform>
+            <numerusform>Vuoi eliminare %n file di registro?</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <location line="+1"/>
         <source>It/They take(s) up %1 of space.</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>Occupa %1 di spazio.</numerusform>
+            <numerusform>Occupano %1 di spazio.</numerusform>
         </translation>
     </message>
 </context>
@@ -11308,7 +11315,7 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="+15"/>
         <source>Improve zoom quality (hardware renderer only)</source>
-        <translation type="unfinished"></translation>
+        <translation>Migliora la qualità dello zoom (solo renderer hardware)</translation>
     </message>
     <message>
         <location line="+21"/>
@@ -11329,7 +11336,7 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
         <location line="+31"/>
         <source>%1 (not found)</source>
         <extracomment>%1 is the name of a theme, whose file was not found.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>%1 (non trovato)</translation>
     </message>
     <message>
         <location line="+3"/>
@@ -11347,7 +11354,7 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
         <location line="+8"/>
         <source>Night Mode</source>
         <extracomment>The name for a color scheme that is dark like the night.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>Modalità notte</translation>
     </message>
     <message>
         <location line="+2"/>
@@ -11678,37 +11685,37 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="+14"/>
         <source>Chat message</source>
-        <translation type="unfinished"></translation>
+        <translation>Messaggio in chat</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Private message</source>
-        <translation type="unfinished"></translation>
+        <translation>Messaggio privato</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>User joined</source>
-        <translation type="unfinished"></translation>
+        <translation>Utente entrato</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>User left</source>
-        <translation type="unfinished"></translation>
+        <translation>Utente uscito</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Canvas locked</source>
-        <translation type="unfinished">Tela bloccata</translation>
+        <translation>Tela bloccata</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Canvas unlocked</source>
-        <translation type="unfinished">Tela sbloccata</translation>
+        <translation>Tela sbloccata</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Disconnected</source>
-        <translation type="unfinished">Disconnesso</translation>
+        <translation>Disconnesso</translation>
     </message>
     <message>
         <location line="+11"/>
@@ -11743,22 +11750,22 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="-151"/>
         <source>Display notification while connected to a session</source>
-        <translation type="unfinished"></translation>
+        <translation>Mostra una notifica mentre sei connesso a una sessione</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Network:</source>
-        <translation type="unfinished"></translation>
+        <translation>Rete:</translation>
     </message>
     <message>
         <location line="+13"/>
         <source>Notification</source>
-        <translation type="unfinished"></translation>
+        <translation>Notifica</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Do you want to grant Drawpile permission to show you a connection notification?</source>
-        <translation type="unfinished"></translation>
+        <translation>Vuoi concedere a Drawpile l’autorizzazione a mostrarti una notifica di connessione?</translation>
     </message>
 </context>
 <context>
@@ -11953,7 +11960,7 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="+4"/>
         <source>Move down</source>
-        <translation>Sposta in basso</translation>
+        <translation>Sposta giù</translation>
     </message>
     <message>
         <location line="+60"/>
@@ -12025,7 +12032,7 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="-291"/>
         <source>Shortcuts</source>
-        <translation type="unfinished">Scorciatoie</translation>
+        <translation>Scorciatoie</translation>
     </message>
     <message>
         <location line="+125"/>
@@ -12099,22 +12106,22 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="+18"/>
         <source>Choose which shortcuts you want to modify:</source>
-        <translation type="unfinished"></translation>
+        <translation>Scegli quali scorciatoie vuoi modificare:</translation>
     </message>
     <message>
         <location line="+8"/>
         <source>Keyboard shortcuts to trigger actions, like switching tools, creating layers or anything else you can pick from the top menu bar.</source>
-        <translation type="unfinished"></translation>
+        <translation>Scorciatoie da tastiera per eseguire azioni, come cambiare strumento, creare livelli o qualsiasi altra voce della barra dei menu in alto.</translation>
     </message>
     <message>
         <location line="+11"/>
         <source>Keyboard shortcuts to switch brushes. Assigning the same shortcut to multiple brushes will toggle through them.</source>
-        <translation type="unfinished"></translation>
+        <translation>Scorciatoie da tastiera per cambiare pennello. Assegnando la stessa scorciatoia a più pennelli, li scorrerai a turno.</translation>
     </message>
     <message>
         <location line="+10"/>
         <source>Shortcuts for mouse or stylus buttons, wheels or keyboard keys that apply only in the canvas view. For example, panning, rotating, zooming, color picking, brush resizing and more.</source>
-        <translation type="unfinished"></translation>
+        <translation>Scorciatoie per pulsanti del mouse o dello stilo, rotelle o tasti che valgono solo nella vista della tela. Per esempio panoramica, rotazione, zoom, selezione del colore, ridimensionamento del pennello e altro.</translation>
     </message>
     <message>
         <location line="+97"/>
@@ -12154,7 +12161,7 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="-15"/>
         <source>Stylus</source>
-        <translation type="unfinished"></translation>
+        <translation>Stilo</translation>
     </message>
     <message>
         <location line="+4"/>
@@ -12164,17 +12171,17 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="+6"/>
         <source>Use separate curve for eraser tip</source>
-        <translation type="unfinished"></translation>
+        <translation>Usa una curva separata per la punta a gomma</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Eraser pressure curve:</source>
-        <translation type="unfinished"></translation>
+        <translation>Curva di pressione della gomma:</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Eraser</source>
-        <translation type="unfinished">Gomma</translation>
+        <translation>Gomma</translation>
     </message>
     <message>
         <location line="+16"/>
@@ -12256,42 +12263,42 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="+2"/>
         <source>Workarounds:</source>
-        <translation type="unfinished"></translation>
+        <translation>Soluzioni alternative:</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Wait for movement before starting strokes</source>
-        <translation type="unfinished"></translation>
+        <translation>Attendi il movimento prima di iniziare i tratti</translation>
     </message>
     <message>
         <location line="+7"/>
         <source>Ignore inputs with no pressure (Gaomon)</source>
         <extracomment>Gaomon is a brand that makes pen tablets. This is a setting for a workaround that ignores zero-pressure movements from those.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>Ignora gli input senza pressione (Gaomon)</translation>
     </message>
     <message>
         <location line="+7"/>
         <source>Ignore full-pressure blotches (Ugee)</source>
         <extracomment>Ugee is a brand that makes pen tablets. This is a setting for a workaround that ignores full-pressure blotches from those.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>Ignora le macchie a pressione massima (Ugee)</translation>
     </message>
     <message>
         <location line="+8"/>
         <source>Translate F21 key to middle click (OnePlus)</source>
         <extracomment>OnePlus is a brand that makes Android tablets. This is a setting for a workaround that matters for those tablets.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>Traduci il tasto F21 in clic centrale (OnePlus)</translation>
     </message>
     <message>
         <location line="+11"/>
         <source>Translate page keys to clicks (Xiaomi)</source>
         <extracomment>Xiaomi is a brand that makes Android tablets. This is a setting for a workaround that matters for those tablets.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>Traduci i tasti pagina in clic (Xiaomi)</translation>
     </message>
     <message>
         <location line="+11"/>
         <source>Disregard position history (Xiaomi)</source>
         <extracomment>Xiaomi is a brand that makes Android tablets. This is a setting for a workaround that matters for those tablets.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>Ignora la cronologia delle posizioni (Xiaomi)</translation>
     </message>
     <message>
         <location line="+9"/>
@@ -12380,12 +12387,12 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="-9"/>
         <source>No outline</source>
-        <translation type="unfinished"></translation>
+        <translation>Nessun contorno</translation>
     </message>
     <message>
         <location line="+8"/>
         <source>Blank</source>
-        <translation type="unfinished"></translation>
+        <translation>Vuoto</translation>
     </message>
     <message>
         <location line="+2"/>
@@ -12421,39 +12428,39 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="+7"/>
         <source>Do nothing</source>
-        <translation type="unfinished"></translation>
+        <translation>Non fare nulla</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Use background color</source>
-        <translation type="unfinished"></translation>
+        <translation>Usa il colore di sfondo</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Erase</source>
-        <translation type="unfinished"></translation>
+        <translation>Cancella</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Right-click drawing:</source>
-        <translation type="unfinished"></translation>
+        <translation>Disegno con clic destro:</translation>
     </message>
     <message>
         <location line="+12"/>
         <source>Option</source>
         <extracomment>The Option key on Mac computer keyboards. On macOS, you have this key on your keyboard instead of the Alt key.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>Option</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Alt</source>
         <extracomment>The Alt key on PC keyboards.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>Alt</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Double-tap %1 key to focus canvas</source>
-        <translation type="unfinished"></translation>
+        <translation>Premi due volte il tasto %1 per mettere a fuoco la tela</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -12464,12 +12471,12 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="+45"/>
         <source>Cancel action to deselect</source>
-        <translation type="unfinished"></translation>
+        <translation>Usa l’azione Annulla per deselezionare</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Press %1 to deselect</source>
-        <translation type="unfinished"></translation>
+        <translation>Premi %1 per deselezionare</translation>
     </message>
     <message numerus="yes">
         <location line="+26"/>
@@ -12530,12 +12537,12 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="+29"/>
         <source>Enable pressure for touch drawing</source>
-        <translation type="unfinished"></translation>
+        <translation>Attiva la pressione per il disegno tattile</translation>
     </message>
     <message>
         <location line="+5"/>
         <source>Required for certain screen tablets, probably doesn&apos;t work for finger drawing!</source>
-        <translation type="unfinished"></translation>
+        <translation>Necessario per alcune tavolette con schermo, probabilmente non funziona disegnando con le dita!</translation>
     </message>
     <message>
         <location line="+86"/>
@@ -12563,12 +12570,12 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="+14"/>
         <source>Smoothing: </source>
-        <translation type="unfinished">Lisciatura: </translation>
+        <translation>Levigatura: </translation>
     </message>
     <message>
         <location line="+11"/>
         <source>Do nothing</source>
-        <translation type="unfinished"></translation>
+        <translation>Non fare nulla</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -12638,7 +12645,7 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="+7"/>
         <source>One-finger double-tap:</source>
-        <translation type="unfinished"></translation>
+        <translation>Doppio tocco con un dito:</translation>
     </message>
     <message>
         <location line="+17"/>
@@ -12653,7 +12660,7 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="+1"/>
         <source>Automatic (%1)</source>
-        <translation type="unfinished"></translation>
+        <translation>Automatico (%1)</translation>
     </message>
     <message>
         <location line="+12"/>
@@ -12693,22 +12700,22 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="+26"/>
         <source>Mirror canvas horizontally</source>
-        <translation type="unfinished"></translation>
+        <translation>Specchia la tela orizzontalmente</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Flip canvas upside-down</source>
-        <translation type="unfinished"></translation>
+        <translation>Capovolgi la tela</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Trigger action</source>
-        <translation type="unfinished"></translation>
+        <translation>Esegui azione</translation>
     </message>
     <message>
         <location line="-26"/>
         <source>%</source>
-        <translation type="unfinished">%</translation>
+        <translation>%</translation>
     </message>
 </context>
 <context>
@@ -12736,7 +12743,7 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="+10"/>
         <source>Change mode and scale…</source>
-        <translation type="unfinished"></translation>
+        <translation>Cambia modalità e scala…</translation>
     </message>
     <message>
         <location line="+13"/>
@@ -12751,7 +12758,7 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="+1"/>
         <source>Mobile</source>
-        <translation type="unfinished"></translation>
+        <translation>Mobile</translation>
     </message>
     <message>
         <location line="+11"/>
@@ -12832,7 +12839,7 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="+2"/>
         <source>View mode notices</source>
-        <translation type="unfinished"></translation>
+        <translation>Avvisi sulla modalità di visualizzazione</translation>
     </message>
     <message>
         <location line="+4"/>
@@ -12857,22 +12864,22 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="+5"/>
         <source>Automatically inherit and preserve alpha based on blend mode</source>
-        <translation type="unfinished"></translation>
+        <translation>Eredita e preserva automaticamente l’alfa in base alla modalità di fusione</translation>
     </message>
     <message>
         <location line="+5"/>
         <source>Long-press to open context menus</source>
-        <translation type="unfinished"></translation>
+        <translation>Pressione prolungata per aprire i menu contestuali</translation>
     </message>
     <message>
         <location line="+6"/>
         <source>Quit when last window is closed</source>
-        <translation type="unfinished"></translation>
+        <translation>Esci alla chiusura dell’ultima finestra</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>macOS:</source>
-        <translation type="unfinished"></translation>
+        <translation>macOS:</translation>
     </message>
     <message>
         <location line="+20"/>
@@ -12897,7 +12904,7 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="+6"/>
         <source>px</source>
-        <translation type="unfinished">px</translation>
+        <translation>px</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -13098,12 +13105,12 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="+51"/>
         <source>HostError</source>
-        <translation type="unfinished"></translation>
+        <translation>HostError</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Public sessions require a title. Do you want to host an invite-only session instead?</source>
-        <translation type="unfinished"></translation>
+        <translation>Le sessioni pubbliche richiedono un titolo. Vuoi invece ospitare una sessione solo su invito?</translation>
     </message>
     <message>
         <location line="+16"/>
@@ -13220,32 +13227,32 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location filename="../dialogs/startdialog/recover.cpp" line="+429"/>
         <source>No files to recover.</source>
-        <translation type="unfinished"></translation>
+        <translation>Nessun file da recuperare.</translation>
     </message>
     <message>
         <location line="+56"/>
         <source>Autorecovery Removal Failed</source>
-        <translation type="unfinished"></translation>
+        <translation>Rimozione del recupero automatico non riuscita</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Could not remove autorecovery file %1.</source>
-        <translation type="unfinished"></translation>
+        <translation>Impossibile rimuovere il file di recupero automatico %1.</translation>
     </message>
     <message>
         <location line="+13"/>
         <source>File not found.</source>
-        <translation type="unfinished"></translation>
+        <translation>File non trovato.</translation>
     </message>
     <message>
         <location line="+7"/>
         <source>File is locked by another process.</source>
-        <translation type="unfinished"></translation>
+        <translation>Il file è bloccato da un altro processo.</translation>
     </message>
     <message>
         <location line="+8"/>
         <source>Error deleting file: %1.</source>
-        <translation type="unfinished"></translation>
+        <translation>Errore nell’eliminazione del file: %1.</translation>
     </message>
 </context>
 <context>
@@ -13253,17 +13260,17 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location filename="../dialogs/startdialog/recovernotice.cpp" line="+45"/>
         <source>You have unsaved files to recover!</source>
-        <translation type="unfinished"></translation>
+        <translation>Hai file non salvati da recuperare!</translation>
     </message>
     <message>
         <location line="+12"/>
         <source>Recover</source>
-        <translation type="unfinished"></translation>
+        <translation>Recupera</translation>
     </message>
     <message>
         <location line="+7"/>
         <source>Dismiss</source>
-        <translation type="unfinished">Chiudi</translation>
+        <translation>Chiudi</translation>
     </message>
 </context>
 <context>
@@ -13271,199 +13278,199 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location filename="../dialogs/startdialog/recover.cpp" line="-441"/>
         <source>Session: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Sessione: %1</translation>
     </message>
     <message>
         <location line="+14"/>
         <source>Modified %1</source>
         <extracomment>%1 is a date and time saying when the file was last modified.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>Modificato il %1</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Unknown modification time</source>
-        <translation type="unfinished"></translation>
+        <translation>Data di modifica sconosciuta</translation>
     </message>
     <message>
         <location line="+10"/>
         <source>Size: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Dimensione: %1</translation>
     </message>
     <message>
         <location line="+14"/>
         <source>Work time: %1</source>
         <extracomment>How long you&apos;ve worked on an autorecovery file. %1 is either a time span like &quot;1 hour and 15 minutes&quot; or &quot;unknown&quot;.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>Tempo di lavoro: %1</translation>
     </message>
     <message>
         <location line="+5"/>
         <source>Locked by another process</source>
-        <translation type="unfinished"></translation>
+        <translation>Bloccato da un altro processo</translation>
     </message>
     <message>
         <location line="+4"/>
         <source>Corrupted, may be possible to repair</source>
-        <translation type="unfinished"></translation>
+        <translation>Danneggiato, forse è possibile ripararlo</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Error: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Errore: %1</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Unknown status</source>
-        <translation type="unfinished"></translation>
+        <translation>Stato sconosciuto</translation>
     </message>
     <message>
         <location line="+7"/>
         <source>Download</source>
-        <translation type="unfinished"></translation>
+        <translation>Scarica</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Recover</source>
-        <translation type="unfinished"></translation>
+        <translation>Recupera</translation>
     </message>
     <message>
         <location line="+10"/>
         <source>Delete</source>
-        <translation type="unfinished"></translation>
+        <translation>Elimina</translation>
     </message>
     <message>
         <location line="+13"/>
         <source>Delete Autorecovery File</source>
-        <translation type="unfinished"></translation>
+        <translation>Elimina file di recupero automatico</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Are you sure you want to permanently delete this autorecovery file?</source>
-        <translation type="unfinished"></translation>
+        <translation>Vuoi davvero eliminare definitivamente questo file di recupero automatico?</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Any unrecovered data will be lost.</source>
-        <translation type="unfinished"></translation>
+        <translation>I dati non recuperati andranno persi.</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Yes, delete</source>
-        <translation type="unfinished">Sì, elimina</translation>
+        <translation>Sì, elimina</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>No, keep</source>
-        <translation type="unfinished">No, tieni</translation>
+        <translation>No, mantieni</translation>
     </message>
     <message>
         <location line="+17"/>
         <source>Corrupted File</source>
-        <translation type="unfinished"></translation>
+        <translation>File danneggiato</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>This file is corrupted. Do you want to attempt to repair it or save it as-is?</source>
-        <translation type="unfinished"></translation>
+        <translation>Questo file è danneggiato. Vuoi provare a ripararlo o salvarlo così com’è?</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>You can also attempt to repair it after saving.</source>
-        <translation type="unfinished"></translation>
+        <translation>Puoi anche provare a ripararlo dopo il salvataggio.</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Repair</source>
-        <translation type="unfinished"></translation>
+        <translation>Ripara</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Save as-is</source>
-        <translation type="unfinished"></translation>
+        <translation>Salva così com’è</translation>
     </message>
     <message>
         <location line="+38"/>
         <source>Download Started</source>
-        <translation type="unfinished"></translation>
+        <translation>Scaricamento avviato</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Your browser should have prompted you to download the file. Make sure to check it for completeness afterwards.</source>
-        <translation type="unfinished"></translation>
+        <translation>Il browser dovrebbe averti chiesto di scaricare il file. Controlla poi che sia completo.</translation>
     </message>
     <message>
         <location line="+4"/>
         <source>Download Error</source>
-        <translation type="unfinished"></translation>
+        <translation>Errore di scaricamento</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Failed to read autorecovery file: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Impossibile leggere il file di recupero automatico: %1</translation>
     </message>
     <message>
         <location line="+14"/>
         <source>Export Error</source>
-        <translation type="unfinished">Errore di esportazione</translation>
+        <translation>Errore di esportazione</translation>
     </message>
     <message>
         <location line="+6"/>
         <source>Verification Error</source>
-        <translation type="unfinished"></translation>
+        <translation>Errore di verifica</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>The file may not have been saved correctly.</source>
-        <translation type="unfinished"></translation>
+        <translation>Il file potrebbe non essere stato salvato correttamente.</translation>
     </message>
     <message>
         <location line="+5"/>
         <source>Exported</source>
-        <translation type="unfinished"></translation>
+        <translation>Esportato</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Export successful. Do you want to open the file now?</source>
-        <translation type="unfinished"></translation>
+        <translation>Esportazione riuscita. Vuoi aprire il file ora?</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Delete original autorecovery file</source>
-        <translation type="unfinished"></translation>
+        <translation>Elimina il file di recupero automatico originale</translation>
     </message>
     <message>
         <location line="+35"/>
         <source>Failed to open autorecovery file for verification: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Impossibile aprire il file di recupero automatico per la verifica: %1</translation>
     </message>
     <message>
         <location line="+7"/>
         <source>Failed to open target file for verification: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Impossibile aprire il file di destinazione per la verifica: %1</translation>
     </message>
     <message>
         <location line="+6"/>
         <source>Verification failed: file sizes do not match</source>
-        <translation type="unfinished"></translation>
+        <translation>Verifica non riuscita: le dimensioni dei file non corrispondono</translation>
     </message>
     <message>
         <location line="+12"/>
         <source>Autorecovery file read error during verification: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Errore di lettura del file di recupero automatico durante la verifica: %1</translation>
     </message>
     <message>
         <location line="+7"/>
         <source>Target file read error during verification: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Errore di lettura del file di destinazione durante la verifica: %1</translation>
     </message>
     <message>
         <location line="+6"/>
         <source>Verification failed: read size mismatch</source>
-        <translation type="unfinished"></translation>
+        <translation>Verifica non riuscita: la quantità di dati letti non corrisponde</translation>
     </message>
     <message>
         <location line="+6"/>
         <source>Verification failed: autorecovery and target file data does not match</source>
-        <translation type="unfinished"></translation>
+        <translation>Verifica non riuscita: i dati del file di recupero automatico e di destinazione non corrispondono</translation>
     </message>
 </context>
 <context>
@@ -13524,7 +13531,7 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="+1"/>
         <source>Take a look over the &lt;a href=&quot;#preferences&quot;&gt;Preferences&lt;/a&gt; to configure things to your liking. You might also want to pick a different &lt;a href=&quot;#layouts&quot;&gt;Layout&lt;/a&gt; for the application.</source>
-        <translation>Dai un&apos;occhiata a &lt;a href=&quot;#preferences&quot;&gt;Preferenze&lt;/a&gt; per configurare le cose a tuo piacimento. È inoltre possibile scegliere un &lt;a href=&quot;#layout&quot;&gt;Layout&lt;/a&gt; diverso per l&apos;applicazione.</translation>
+        <translation>Dai un&apos;occhiata a &lt;a href=&quot;#preferences&quot;&gt;Preferenze&lt;/a&gt; per configurare le cose a tuo piacimento. È inoltre possibile scegliere un &lt;a href=&quot;#layouts&quot;&gt;Layout&lt;/a&gt; diverso per l&apos;applicazione.</translation>
     </message>
     <message>
         <location line="+5"/>
@@ -13740,7 +13747,7 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
         <location line="+1"/>
         <location line="+22"/>
         <source>No, keep</source>
-        <translation>No, tieni</translation>
+        <translation>No, mantieni</translation>
     </message>
     <message>
         <location line="-2"/>
@@ -13803,7 +13810,7 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="+4"/>
         <source>Pigment and OKLAB brushes:</source>
-        <translation type="unfinished"></translation>
+        <translation>Pennelli Pigmento e OKLAB:</translation>
     </message>
     <message>
         <location line="+3"/>
@@ -13828,18 +13835,18 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="+11"/>
         <source>Maximum brush size:</source>
-        <translation type="unfinished"></translation>
+        <translation>Dimensione massima del pennello:</translation>
     </message>
     <message>
         <location line="+4"/>
         <source>Maximum amount of layers:</source>
-        <translation type="unfinished"></translation>
+        <translation>Numero massimo di livelli:</translation>
     </message>
     <message>
         <location line="+172"/>
         <source>%1: </source>
         <extracomment>%1 is an acccess tier, like &quot;Operator&quot; or &quot;Everyone&quot;. Unless your language uses something other than a colon, leave this as it is.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>%1: </translation>
     </message>
     <message>
         <location line="+295"/>
@@ -13849,7 +13856,7 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="+8"/>
         <source>px</source>
-        <translation type="unfinished">px</translation>
+        <translation>px</translation>
     </message>
     <message>
         <location line="-10"/>
@@ -13864,7 +13871,7 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="-2"/>
         <source>Operators</source>
-        <translation>Оperatori</translation>
+        <translation>Operatori</translation>
     </message>
 </context>
 <context>
@@ -13900,7 +13907,7 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="+47"/>
         <source>Operator</source>
-        <translation>Оperatore</translation>
+        <translation>Operatore</translation>
     </message>
     <message>
         <location line="+6"/>
@@ -13943,7 +13950,7 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="+1"/>
         <source>No, keep</source>
-        <translation>No, tieni</translation>
+        <translation>No, mantieni</translation>
     </message>
 </context>
 <context>
@@ -13951,12 +13958,12 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location filename="../dialogs/startdialog/host/session.cpp" line="+44"/>
         <source>Only people you invite can join</source>
-        <translation type="unfinished"></translation>
+        <translation>Possono partecipare solo le persone che inviti</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Public, strangers can join</source>
-        <translation type="unfinished"></translation>
+        <translation>Pubblica, possono partecipare anche sconosciuti</translation>
     </message>
     <message>
         <location line="+9"/>
@@ -14082,17 +14089,17 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="+104"/>
         <source>Size:</source>
-        <translation type="unfinished">Dimensione:</translation>
+        <translation>Dimensione:</translation>
     </message>
     <message>
         <location line="+13"/>
         <source>Automatic</source>
-        <translation type="unfinished"></translation>
+        <translation>Automatico</translation>
     </message>
     <message>
         <location line="+9"/>
         <source>Columns:</source>
-        <translation type="unfinished"></translation>
+        <translation>Colonne:</translation>
     </message>
     <message>
         <location line="+665"/>
@@ -14122,23 +14129,23 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="+3"/>
         <source>Undelete Brush</source>
-        <translation type="unfinished"></translation>
+        <translation>Ripristina pennello eliminato</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Save Brush…</source>
-        <translation type="unfinished"></translation>
+        <translation>Salva pennello…</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Remove Brush from History</source>
-        <translation type="unfinished"></translation>
+        <translation>Rimuovi pennello dalla cronologia</translation>
     </message>
     <message>
         <location line="+3"/>
         <location line="+875"/>
         <source>Clear Brush History</source>
-        <translation type="unfinished"></translation>
+        <translation>Cancella la cronologia dei pennelli</translation>
     </message>
     <message>
         <location line="-872"/>
@@ -14188,22 +14195,22 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="+2"/>
         <source>Display:</source>
-        <translation type="unfinished"></translation>
+        <translation>Visualizzazione:</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Thumbnails</source>
-        <translation type="unfinished"></translation>
+        <translation>Miniature</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Strokes</source>
-        <translation type="unfinished"></translation>
+        <translation>Tratti</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Both</source>
-        <translation type="unfinished"></translation>
+        <translation>Entrambi</translation>
     </message>
     <message>
         <location line="+33"/>
@@ -14315,45 +14322,45 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="+1"/>
         <source>You can still recover it from the brush history.</source>
-        <translation type="unfinished"></translation>
+        <translation>Puoi ancora recuperarlo dalla cronologia dei pennelli.</translation>
     </message>
     <message numerus="yes">
         <location line="+19"/>
         <source>%n deleted brush(es) will be erased irrecoverably.</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>%n pennello eliminato verrà cancellato in modo irrecuperabile.</numerusform>
+            <numerusform>%n pennelli eliminati verranno cancellati in modo irrecuperabile.</numerusform>
         </translation>
     </message>
     <message>
         <location line="+6"/>
         <source>Do you really want to clear the contents of the history tag?</source>
-        <translation type="unfinished"></translation>
+        <translation>Vuoi davvero svuotare il contenuto del tag della cronologia?</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Clear</source>
-        <translation type="unfinished">Pulisci</translation>
+        <translation>Cancella</translation>
     </message>
     <message>
         <location line="+23"/>
         <source>The brush will be deleted permanently and cannot be recovered.</source>
-        <translation type="unfinished"></translation>
+        <translation>Il pennello verrà eliminato definitivamente e non potrà essere recuperato.</translation>
     </message>
     <message>
         <location line="+5"/>
         <source>Remove Brush History</source>
-        <translation type="unfinished"></translation>
+        <translation>Rimuovi cronologia dei pennelli</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Really remove brush &apos;%1&apos; from the history tag?</source>
-        <translation type="unfinished"></translation>
+        <translation>Vuoi davvero rimuovere il pennello “%1” dal tag della cronologia?</translation>
     </message>
     <message>
         <location line="+4"/>
         <source>Remove</source>
-        <translation type="unfinished">Rimuovi</translation>
+        <translation>Rimuovi</translation>
     </message>
 </context>
 <context>
@@ -14747,22 +14754,22 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="+24"/>
         <source>Show color harmonies</source>
-        <translation type="unfinished"></translation>
+        <translation>Mostra armonie di colori</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Toggle the harmony swatches below the color wheel</source>
-        <translation type="unfinished"></translation>
+        <translation>Mostra o nascondi i campioni di armonia sotto la ruota dei colori</translation>
     </message>
     <message>
         <location line="+4"/>
         <source>Configure color harmonies…</source>
-        <translation type="unfinished"></translation>
+        <translation>Configura armonie di colori…</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Change the color harmonies and how they are displayed</source>
-        <translation type="unfinished"></translation>
+        <translation>Cambia le armonie di colori e il modo in cui vengono visualizzate</translation>
     </message>
     <message>
         <location filename="../docks/colorcircle.cpp" line="+14"/>
@@ -14789,7 +14796,7 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location filename="../docks/layeraclmenu.cpp" line="+29"/>
         <source>Locks:</source>
-        <translation type="unfinished"></translation>
+        <translation>Blocchi:</translation>
     </message>
     <message>
         <location line="+26"/>
@@ -14799,7 +14806,7 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="+4"/>
         <source>Operators</source>
-        <translation>Оperatori</translation>
+        <translation>Operatori</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -14832,17 +14839,17 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="+58"/>
         <source>Locks and permissions</source>
-        <translation type="unfinished"></translation>
+        <translation>Blocchi e permessi</translation>
     </message>
     <message>
         <location line="-43"/>
         <source>Clip to layer below</source>
-        <translation type="unfinished"></translation>
+        <translation>Ritaglia sul livello sottostante</translation>
     </message>
     <message>
         <location line="+10"/>
         <source>Inherit alpha</source>
-        <translation type="unfinished"></translation>
+        <translation>Eredita alfa</translation>
     </message>
     <message>
         <location line="+41"/>
@@ -14918,28 +14925,28 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="+1142"/>
         <source>Layer Limit Reached</source>
-        <translation type="unfinished"></translation>
+        <translation>Limite di livelli raggiunto</translation>
     </message>
     <message numerus="yes">
         <location line="+3"/>
         <source>Can&apos;t create another/%n more layer(s).</source>
         <extracomment>Singular should be &quot;can&apos;t create another layer&quot;, plural &quot;can&apos;t create %n more layers&quot;. Change this to make sense in your language.</extracomment>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>Impossibile creare un altro livello.</numerusform>
+            <numerusform>Impossibile creare altri %n livelli.</numerusform>
         </translation>
     </message>
     <message>
         <location line="+2"/>
         <source>The layer limit in sessions hosted with Drawpile 2.2 is 256 per user.</source>
-        <translation type="unfinished"></translation>
+        <translation>Nelle sessioni ospitate con Drawpile 2.2 il limite è di 256 livelli per utente.</translation>
     </message>
     <message numerus="yes">
         <location line="+2"/>
         <source>The layer limit for you is %n layer(s), session operators can change this in the session settings.</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>Il tuo limite è di %n livello, gli operatori della sessione possono cambiarlo nelle impostazioni della sessione.</numerusform>
+            <numerusform>Il tuo limite è di %n livelli, gli operatori della sessione possono cambiarlo nelle impostazioni della sessione.</numerusform>
         </translation>
     </message>
     <message>
@@ -15119,22 +15126,22 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="+112"/>
         <source>Play</source>
-        <translation type="unfinished">Avvia</translation>
+        <translation>Riproduci</translation>
     </message>
     <message>
         <location line="+36"/>
         <source>Zoom</source>
-        <translation type="unfinished">Zoom</translation>
+        <translation>Zoom</translation>
     </message>
     <message>
         <location line="+7"/>
         <source>Column width:</source>
-        <translation type="unfinished"></translation>
+        <translation>Larghezza colonne:</translation>
     </message>
     <message>
         <location line="+61"/>
         <source>%1 FPS</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 FPS</translation>
     </message>
 </context>
 <context>
@@ -15285,17 +15292,17 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="+9"/>
         <source>Vector</source>
-        <translation type="unfinished"></translation>
+        <translation>Vettoriale</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Smooth</source>
-        <translation type="unfinished">Liscio</translation>
+        <translation>Morbido</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Pixel</source>
-        <translation type="unfinished"></translation>
+        <translation>Pixel</translation>
     </message>
     <message>
         <location line="+86"/>
@@ -15320,37 +15327,37 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location filename="../toolwidgets/brushsettings.cpp" line="-293"/>
         <source>Right-click drawing</source>
-        <translation type="unfinished"></translation>
+        <translation>Disegno con clic destro</translation>
     </message>
     <message>
         <location line="+104"/>
         <source>Preview</source>
-        <translation type="unfinished">Anteprima</translation>
+        <translation>Anteprima</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>None</source>
-        <translation type="unfinished">Nessuno</translation>
+        <translation>Nessuno</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Plain</source>
-        <translation type="unfinished">Semplice</translation>
+        <translation>Semplice</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Full</source>
-        <translation type="unfinished"></translation>
+        <translation>Completo</translation>
     </message>
     <message>
         <location line="+14"/>
         <source>Show Title</source>
-        <translation type="unfinished"></translation>
+        <translation>Mostra titolo</translation>
     </message>
     <message>
         <location line="+5"/>
         <source>Show Thumbnail</source>
-        <translation type="unfinished"></translation>
+        <translation>Mostra miniatura</translation>
     </message>
     <message>
         <location line="+7"/>
@@ -15390,17 +15397,17 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="+7"/>
         <source>Undelete Brush</source>
-        <translation type="unfinished"></translation>
+        <translation>Ripristina pennello eliminato</translation>
     </message>
     <message>
         <location line="+7"/>
         <source>Save Brush…</source>
-        <translation type="unfinished"></translation>
+        <translation>Salva pennello…</translation>
     </message>
     <message>
         <location line="+7"/>
         <source>Remove Brush From History</source>
-        <translation type="unfinished"></translation>
+        <translation>Rimuovi pennello dalla cronologia</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -15450,14 +15457,14 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
         <location filename="../toolwidgets/lassofillsettings.cpp" line="+17"/>
         <location filename="../toolwidgets/selectionsettings.cpp" line="+17"/>
         <source>Adjust With Velocity</source>
-        <translation type="unfinished"></translation>
+        <translation>Regola in base alla velocità</translation>
     </message>
     <message>
         <location line="+2"/>
         <location filename="../toolwidgets/lassofillsettings.cpp" line="+3"/>
         <location filename="../toolwidgets/selectionsettings.cpp" line="+3"/>
         <source>Alters stabilization depending on how fast the stroke is.</source>
-        <translation type="unfinished"></translation>
+        <translation>Modifica la stabilizzazione in base alla velocità del tratto.</translation>
     </message>
     <message>
         <location line="+3"/>
@@ -15474,51 +15481,51 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
         <location filename="../toolwidgets/lassofillsettings.cpp" line="+9"/>
         <location filename="../toolwidgets/selectionsettings.cpp" line="+12"/>
         <source>Input Settings…</source>
-        <translation type="unfinished"></translation>
+        <translation>Impostazioni di input…</translation>
     </message>
     <message>
         <location line="+2"/>
         <location filename="../toolwidgets/lassofillsettings.cpp" line="+2"/>
         <location filename="../toolwidgets/selectionsettings.cpp" line="+2"/>
         <source>Show the input settings dialog for more stabilizer settings.</source>
-        <translation type="unfinished"></translation>
+        <translation>Mostra la finestra delle impostazioni di input per altre opzioni dello stabilizzatore.</translation>
     </message>
     <message>
         <location line="+5"/>
         <source>Click to disable pixel art input</source>
-        <translation type="unfinished"></translation>
+        <translation>Clicca per disattivare l’input per pixel art</translation>
     </message>
     <message>
         <location line="+173"/>
         <source>You don&apos;t have permission to use brushes in OKLAB or Pigment mode.</source>
-        <translation type="unfinished"></translation>
+        <translation>Non hai l’autorizzazione per usare pennelli in modalità OKLAB o Pigmento.</translation>
     </message>
     <message>
         <location line="+28"/>
         <source>px</source>
-        <translation type="unfinished">px</translation>
+        <translation>px</translation>
     </message>
     <message>
         <location line="+7"/>
         <source>/%1px</source>
         <extracomment>Limit suffix for the brush size slider, %1 is the size limit. So it will look something like &quot;100/255px&quot;. Unless your language uses a different slash symbol or something, leave this unchanged.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>/%1px</translation>
     </message>
     <message>
         <location line="+718"/>
         <source>Smudging: </source>
-        <translation type="unfinished"></translation>
+        <translation>Sfumatura: </translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Blending: </source>
-        <translation type="unfinished"></translation>
+        <translation>Fusione: </translation>
     </message>
     <message>
         <location line="+879"/>
         <source>/%1</source>
         <extracomment>Limit suffix for the brush radius slider, %1 is the size limit. So it will look something like &quot;200/400&quot;. Unless your language uses a different slash symbol or something, leave this unchanged.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>/%1</translation>
     </message>
     <message>
         <location line="-1635"/>
@@ -15546,19 +15553,19 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location filename="../dialogs/colordialog.cpp" line="+20"/>
         <source>Screen Color Picking Unsupported</source>
-        <translation type="unfinished"></translation>
+        <translation>Selezione del colore dallo schermo non supportata</translation>
     </message>
     <message>
         <location line="+5"/>
         <source>Picking colors from the screen is not supported under Wayland.</source>
         <extracomment>Wayland and Xorg are the names so-called display servers on Linux. You don&apos;t need to worry about what that is, just don&apos;t change the names.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>La selezione dei colori dallo schermo non è supportata con Wayland.</translation>
     </message>
     <message>
         <location line="+7"/>
         <source>You may be able to switch to Xorg instead when logging into your Linux user account.</source>
         <extracomment>Wayland and Xorg are the names so-called display servers on Linux. You don&apos;t need to worry about what that is, just don&apos;t change the names. Note that &quot;Linux user account&quot; is an account on the computer, NOT a Drawpile account.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>Potresti riuscire a passare a Xorg quando accedi al tuo account utente Linux.</translation>
     </message>
 </context>
 <context>
@@ -15609,129 +15616,129 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location filename="../toolwidgets/gradientsettings.cpp" line="-255"/>
         <source>Foreground: </source>
-        <translation type="unfinished"></translation>
+        <translation>Primo piano: </translation>
     </message>
     <message>
         <location line="+0"/>
         <source>Opacity: </source>
-        <translation type="unfinished">Opacità: </translation>
+        <translation>Opacità: </translation>
     </message>
     <message>
         <location line="+97"/>
         <source>Foreground color to transparency</source>
-        <translation type="unfinished"></translation>
+        <translation>Dal colore di primo piano alla trasparenza</translation>
     </message>
     <message>
         <location line="+9"/>
         <source>Transparency to foreground color</source>
-        <translation type="unfinished"></translation>
+        <translation>Dalla trasparenza al colore di primo piano</translation>
     </message>
     <message>
         <location line="+9"/>
         <source>Foreground color to background color</source>
-        <translation type="unfinished"></translation>
+        <translation>Dal colore di primo piano al colore di sfondo</translation>
     </message>
     <message>
         <location line="+8"/>
         <source>Background color to foreground color</source>
-        <translation type="unfinished"></translation>
+        <translation>Dal colore di sfondo al colore di primo piano</translation>
     </message>
     <message>
         <location line="+34"/>
         <location line="+11"/>
         <location line="+44"/>
         <source>%</source>
-        <translation type="unfinished">%</translation>
+        <translation>%</translation>
     </message>
     <message>
         <location line="-45"/>
         <source>Background: </source>
-        <translation type="unfinished"></translation>
+        <translation>Sfondo: </translation>
     </message>
     <message>
         <location line="+10"/>
         <source>Linear</source>
-        <translation type="unfinished">Lineare</translation>
+        <translation>Lineare</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Straight gradient shape</source>
-        <translation type="unfinished"></translation>
+        <translation>Gradiente lineare</translation>
     </message>
     <message>
         <location line="+8"/>
         <source>Radial</source>
-        <translation type="unfinished"></translation>
+        <translation>Radiale</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Circular gradient shape</source>
-        <translation type="unfinished"></translation>
+        <translation>Gradiente circolare</translation>
     </message>
     <message>
         <location line="+17"/>
         <source>Shape:</source>
-        <translation type="unfinished"></translation>
+        <translation>Forma:</translation>
     </message>
     <message>
         <location line="+7"/>
         <source>Focus: </source>
-        <translation type="unfinished"></translation>
+        <translation>Fuoco: </translation>
     </message>
     <message>
         <location line="+11"/>
         <source>Pad</source>
-        <translation type="unfinished"></translation>
+        <translation>Estendi</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Continue gradient by padding it with the nearest color</source>
-        <translation type="unfinished"></translation>
+        <translation>Continua il gradiente estendendolo con il colore più vicino</translation>
     </message>
     <message>
         <location line="+8"/>
         <source>Reflect</source>
-        <translation type="unfinished"></translation>
+        <translation>Rifletti</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Continue gradient by reflecting it</source>
-        <translation type="unfinished"></translation>
+        <translation>Continua il gradiente riflettendolo</translation>
     </message>
     <message>
         <location line="+17"/>
         <source>Spread:</source>
-        <translation type="unfinished"></translation>
+        <translation>Diffusione:</translation>
     </message>
     <message>
         <location line="+23"/>
         <source>Mode:</source>
-        <translation type="unfinished">Modalità:</translation>
+        <translation>Modalità:</translation>
     </message>
     <message>
         <location line="+4"/>
         <source>Apply</source>
-        <translation type="unfinished">Applica</translation>
+        <translation>Applica</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Apply the gradient</source>
-        <translation type="unfinished"></translation>
+        <translation>Applica il gradiente</translation>
     </message>
     <message>
         <location line="+9"/>
         <source>Cancel</source>
-        <translation type="unfinished"></translation>
+        <translation>Annulla</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Discard the gradient</source>
-        <translation type="unfinished"></translation>
+        <translation>Scarta il gradiente</translation>
     </message>
     <message>
         <location line="+38"/>
         <source>The gradient tool requires a selection to operate in.</source>
-        <translation type="unfinished"></translation>
+        <translation>Lo strumento gradiente richiede una selezione in cui operare.</translation>
     </message>
 </context>
 <context>
@@ -15760,67 +15767,67 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
         <location filename="../toolwidgets/lassofillsettings.cpp" line="-52"/>
         <location filename="../toolwidgets/selectionsettings.cpp" line="-57"/>
         <source>Stabilization mode</source>
-        <translation type="unfinished"></translation>
+        <translation>Modalità di stabilizzazione</translation>
     </message>
     <message>
         <location line="+83"/>
         <source>Mode:</source>
-        <translation type="unfinished">Modalità:</translation>
+        <translation>Modalità:</translation>
     </message>
     <message>
         <location line="+5"/>
         <source>Lasso</source>
-        <translation type="unfinished"></translation>
+        <translation>Lazo</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Fills the shape with intersections making holes</source>
-        <translation type="unfinished"></translation>
+        <translation>Riempie la forma, creando buchi nelle intersezioni</translation>
     </message>
     <message>
         <location line="+8"/>
         <source>Fan</source>
-        <translation type="unfinished"></translation>
+        <translation>Ventaglio</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Fills the shape without holes</source>
-        <translation type="unfinished"></translation>
+        <translation>Riempie la forma senza buchi</translation>
     </message>
     <message>
         <location line="+17"/>
         <source>Shape:</source>
-        <translation type="unfinished"></translation>
+        <translation>Forma:</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Anti-aliasing</source>
-        <translation type="unfinished">Anti-aliasing</translation>
+        <translation>Anti-aliasing</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Smoothe out fill edges</source>
-        <translation type="unfinished"></translation>
+        <translation>Leviga i bordi del riempimento</translation>
     </message>
     <message>
         <location line="+9"/>
         <source>Apply</source>
-        <translation type="unfinished">Applica</translation>
+        <translation>Applica</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Apply the current fill</source>
-        <translation type="unfinished"></translation>
+        <translation>Applica il riempimento attuale</translation>
     </message>
     <message>
         <location line="+9"/>
         <source>Cancel</source>
-        <translation type="unfinished"></translation>
+        <translation>Annulla</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Discard the current fill</source>
-        <translation type="unfinished"></translation>
+        <translation>Scarta il riempimento attuale</translation>
     </message>
 </context>
 <context>
@@ -15828,32 +15835,32 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location filename="../toolwidgets/rotationsettings.cpp" line="+79"/>
         <source>Normal rotation</source>
-        <translation type="unfinished"></translation>
+        <translation>Rotazione normale</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Free rotation</source>
-        <translation type="unfinished"></translation>
+        <translation>Rotazione libera</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Ratchet rotation</source>
-        <translation type="unfinished"></translation>
+        <translation>Rotazione a scatti</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Rotates smoothly, snaps to 0°</source>
-        <translation type="unfinished"></translation>
+        <translation>Ruota in modo fluido, si aggancia a 0°</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Rotates smoothly, never snaps</source>
-        <translation type="unfinished"></translation>
+        <translation>Ruota in modo fluido, senza mai agganciarsi</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Rotates in 15° increments</source>
-        <translation type="unfinished"></translation>
+        <translation>Ruota a incrementi di 15°</translation>
     </message>
 </context>
 <context>
@@ -15954,12 +15961,12 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="+7"/>
         <source>Binary</source>
-        <translation type="unfinished"></translation>
+        <translation>Binaria</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Smoothed interpolation while retaining hard edges</source>
-        <translation type="unfinished"></translation>
+        <translation>Interpolazione levigata che mantiene i bordi netti</translation>
     </message>
     <message>
         <location line="+7"/>
@@ -16065,28 +16072,28 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
         <location filename="../toolwidgets/zoomsettings.cpp" line="+99"/>
         <source>Drag</source>
         <extracomment>Zoom tool mode, refers to clicking and dragging to scrub zoom.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>Trascina</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Zoom by clicking and dragging.</source>
-        <translation type="unfinished"></translation>
+        <translation>Ingrandisci cliccando e trascinando.</translation>
     </message>
     <message>
         <location line="+9"/>
         <source>Select</source>
         <extracomment>Zoom tool mode, refers to drawing a rectangle to zoom into.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>Selezione</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Zoom by selecting an area.</source>
-        <translation type="unfinished"></translation>
+        <translation>Ingrandisci selezionando un’area.</translation>
     </message>
     <message>
         <location line="+6"/>
         <source>Mode:</source>
-        <translation type="unfinished">Modalità:</translation>
+        <translation>Modalità:</translation>
     </message>
 </context>
 <context>
@@ -16125,7 +16132,7 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="+21"/>
         <source>Manage…</source>
-        <translation type="unfinished"></translation>
+        <translation>Gestisci…</translation>
     </message>
 </context>
 <context>
@@ -16148,7 +16155,7 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="+9"/>
         <source>You need to set a layer as the fill source</source>
-        <translation type="unfinished"></translation>
+        <translation>Devi impostare un livello come sorgente di riempimento</translation>
     </message>
     <message>
         <location line="+4"/>
@@ -16163,7 +16170,7 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="+3"/>
         <source>Layer is censored and blocked</source>
-        <translation type="unfinished"></translation>
+        <translation>Il livello è censurato e bloccato</translation>
     </message>
     <message>
         <location line="+2"/>
@@ -16173,7 +16180,7 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="+3"/>
         <source>Layer is blocked</source>
-        <translation type="unfinished"></translation>
+        <translation>Il livello è bloccato</translation>
     </message>
     <message>
         <location line="+2"/>
@@ -16193,77 +16200,77 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="-126"/>
         <source>Exit layer view</source>
-        <translation type="unfinished"></translation>
+        <translation>Esci dalla vista livello</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Exit group view</source>
-        <translation type="unfinished"></translation>
+        <translation>Esci dalla vista gruppo</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Exit frame view</source>
-        <translation type="unfinished"></translation>
+        <translation>Esci dalla vista fotogramma</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Unlock canvas</source>
-        <translation type="unfinished"></translation>
+        <translation>Sblocca la tela</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Reset canvas…</source>
-        <translation type="unfinished"></translation>
+        <translation>Reimposta tela…</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Select all</source>
-        <translation type="unfinished"></translation>
+        <translation>Seleziona tutto</translation>
     </message>
     <message>
         <location line="+4"/>
         <source>Select layer bounds</source>
-        <translation type="unfinished"></translation>
+        <translation>Seleziona i limiti del livello</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Disable anti-overflow</source>
-        <translation type="unfinished"></translation>
+        <translation>Disattiva anti-debordamento</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Set current layer as fill source</source>
-        <translation type="unfinished"></translation>
+        <translation>Imposta il livello attuale come sorgente di riempimento</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Clear fill source</source>
-        <translation type="unfinished"></translation>
+        <translation>Rimuovi sorgente di riempimento</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Show censored layers</source>
-        <translation type="unfinished"></translation>
+        <translation>Mostra livelli censurati</translation>
     </message>
     <message>
         <location line="+47"/>
         <source>Playback in progress</source>
-        <translation type="unfinished"></translation>
+        <translation>Riproduzione in corso</translation>
     </message>
     <message>
         <location line="+6"/>
         <source>Out of space, you must reset the canvas</source>
-        <translation type="unfinished"></translation>
+        <translation>Spazio esaurito, devi reimpostare la tela</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Out of space, operator must reset the canvas</source>
-        <translation type="unfinished"></translation>
+        <translation>Spazio esaurito, un operatore deve reimpostare la tela</translation>
     </message>
     <message>
         <location line="+42"/>
         <source>Choose a different layer to fill on</source>
-        <translation type="unfinished"></translation>
+        <translation>Scegli un altro livello su cui riempire</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -16273,7 +16280,7 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="-33"/>
         <source>Tool requires a selection</source>
-        <translation type="unfinished"></translation>
+        <translation>Lo strumento richiede una selezione</translation>
     </message>
 </context>
 <context>
@@ -16281,7 +16288,7 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location filename="../widgets/banner.cpp" line="+45"/>
         <source>Dismiss</source>
-        <translation type="unfinished">Chiudi</translation>
+        <translation>Chiudi</translation>
     </message>
 </context>
 <context>
@@ -16357,7 +16364,7 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="+21"/>
         <source>Manage…</source>
-        <translation type="unfinished"></translation>
+        <translation>Gestisci…</translation>
     </message>
     <message>
         <location line="+446"/>
@@ -16433,25 +16440,25 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="+50"/>
         <source>Send</source>
-        <translation type="unfinished"></translation>
+        <translation>Invia</translation>
     </message>
     <message>
         <location line="+41"/>
         <source>As regular window</source>
         <extracomment>A chat detach option, &quot;detach &gt; as regular window&quot;.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>Come finestra normale</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>On top of Drawpile</source>
         <extracomment>A chat detach option, &quot;detach &gt; on top of Drawpile&quot;.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>Sopra Drawpile</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>On top of everything</source>
         <extracomment>A chat detach option, &quot;detach &gt; on top of everything&quot;.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>Sopra tutto</translation>
     </message>
     <message>
         <location line="+5"/>
@@ -16466,12 +16473,12 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="+45"/>
         <source>Chat (recorded)...</source>
-        <translation>Сhat (registrata)...</translation>
+        <translation>Chat (registrata)...</translation>
     </message>
     <message>
         <location line="+5"/>
         <source>Chat...</source>
-        <translation>Сhat…</translation>
+        <translation>Chat…</translation>
     </message>
     <message>
         <location line="+359"/>
@@ -16482,7 +16489,7 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
         <location line="+4"/>
         <source> (on an older version of Drawpile)</source>
         <extracomment>This is appended to the message &quot;%1 joined the session&quot; if the person joining is using a slightly incompatible version of Drawpile.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation> (con una versione precedente di Drawpile)</translation>
     </message>
     <message>
         <location line="+21"/>
@@ -16493,7 +16500,7 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
         <location line="+56"/>
         <source>%1 rolls %2</source>
         <extracomment>This refers to a dice roll.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>%1 tira %2</translation>
     </message>
     <message>
         <location line="+127"/>
@@ -16585,7 +16592,7 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="-798"/>
         <source>Clear</source>
-        <translation>Pulisci</translation>
+        <translation>Cancella</translation>
     </message>
     <message>
         <location line="+4"/>
@@ -16725,7 +16732,7 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
     <message>
         <location line="+0"/>
         <source>Expand: </source>
-        <translation>Espandere: </translation>
+        <translation>Espansione: </translation>
     </message>
 </context>
 <context>
@@ -16881,9 +16888,9 @@ I valori superiori a 0.5 potrebbero non essere evidenti.</translation>
 Green: %2
 Blue: %3
 Hex: %4</source>
-        <translation>Rosso: %2
-Verde: %3
-Blu: %4
+        <translation>Rosso: %1
+Verde: %2
+Blu: %3
 Esadecimale: %4</translation>
     </message>
 </context>
@@ -16915,17 +16922,17 @@ Esadecimale: %4</translation>
     <message>
         <location filename="../widgets/projectrecordingstatusbutton.cpp" line="+45"/>
         <source>Autorecovery is enabled, file size is %1.</source>
-        <translation type="unfinished"></translation>
+        <translation>Il recupero automatico è attivo, la dimensione del file è %1.</translation>
     </message>
     <message>
         <location line="+9"/>
         <source>Autorecovery is disabled.</source>
-        <translation type="unfinished"></translation>
+        <translation>Il recupero automatico è disattivato.</translation>
     </message>
     <message>
         <location line="+2"/>
         <source> Click to manage.</source>
-        <translation type="unfinished"></translation>
+        <translation> Clicca per gestirlo.</translation>
     </message>
 </context>
 <context>
@@ -16991,17 +16998,17 @@ Esadecimale: %4</translation>
     <message>
         <location line="+6"/>
         <source>Toggle visibility for you</source>
-        <translation type="unfinished"></translation>
+        <translation>Attiva/disattiva la visibilità per te</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Toggle onion skin for you</source>
-        <translation type="unfinished"></translation>
+        <translation>Attiva/disattiva l’onion skin per te</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Toggle frame move lock for you</source>
-        <translation type="unfinished"></translation>
+        <translation>Attiva/disattiva il blocco dello spostamento fotogrammi per te</translation>
     </message>
     <message>
         <location line="+433"/>
@@ -17034,7 +17041,7 @@ o via Animazione ▸ Nuova Traccia</translation>
     <message>
         <location filename="../chat/useritemdelegate.cpp" line="+162"/>
         <source>Operator</source>
-        <translation>Оperatore</translation>
+        <translation>Operatore</translation>
     </message>
     <message>
         <location line="+2"/>
@@ -17094,7 +17101,7 @@ o via Animazione ▸ Nuova Traccia</translation>
     <message>
         <location line="+2"/>
         <source>Request Current &amp;Brush</source>
-        <translation type="unfinished"></translation>
+        <translation>Richiedi il &amp;pennello attuale</translation>
     </message>
     <message>
         <location line="+102"/>
@@ -17109,13 +17116,13 @@ o via Animazione ▸ Nuova Traccia</translation>
     <message>
         <location line="+4"/>
         <source>Outdated</source>
-        <translation type="unfinished"></translation>
+        <translation>Obsoleto</translation>
     </message>
     <message>
         <location line="+10"/>
         <source> | </source>
         <extracomment>Separator for user state, shows up like &quot;Operator | Registered&quot;. Only change this if the vertical line is troublesome in your language, otherwise just leave it the same.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation> | </translation>
     </message>
     <message>
         <location line="-19"/>
