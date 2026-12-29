@@ -22,13 +22,15 @@ extern "C" {
 CanvasSaverRunnable::CanvasSaverRunnable(
 	const drawdance::CanvasState &canvasState, DP_SaveImageType type,
 	const QString &path, QRect crop, int selectionId,
-	const canvas::PaintEngine *paintEngine, QObject *parent)
+	const canvas::PaintEngine *paintEngine, bool bakeAnnotations,
+	QObject *parent)
 	: QObject(parent)
 	, m_canvasState(canvasState)
 	, m_type(type)
 	, m_path(path)
 	, m_crop(crop)
 	, m_selectionId(selectionId)
+	, m_bakeAnnotations(bakeAnnotations)
 {
 	if(paintEngine && DP_save_image_type_is_flat_image(type)) {
 		m_vmb = new drawdance::ViewModeBuffer;
@@ -64,7 +66,10 @@ void CanvasSaverRunnable::run()
 	DP_SaveContext sc =
 		DP_save_context_make(m_canvasState.get(), dc.get(), m_type, path);
 	sc.in.mask_selection_id = m_selectionId;
-	sc.in.bake_annotation = bakeAnnotation;
+
+	if(m_bakeAnnotations) {
+		sc.in.bake_annotation = bakeAnnotation;
+	}
 
 	DP_Rect r;
 	if(!m_crop.isEmpty() && drawdance::rectQtToDp(m_crop, r)) {
@@ -106,13 +111,17 @@ void CanvasSaverRunnable::run()
 
 QImage CanvasSaverRunnable::flattenCanvas(
 	const drawdance::CanvasState &canvasState, QRect crop, int selectionId,
-	const canvas::PaintEngine *paintEngine, bool includeBackground)
+	const canvas::PaintEngine *paintEngine, bool bakeAnnotations,
+	bool includeBackground)
 {
 	drawdance::DrawContext dc = drawdance::DrawContextPool::acquire();
 	DP_SaveContext sc =
 		DP_save_flatten_context_make(canvasState.get(), dc.get());
 	sc.in.mask_selection_id = selectionId;
-	sc.in.bake_annotation = bakeAnnotation;
+
+	if(bakeAnnotations) {
+		sc.in.bake_annotation = bakeAnnotation;
+	}
 
 	DP_Rect r;
 	if(!crop.isEmpty() && drawdance::rectQtToDp(crop, r)) {

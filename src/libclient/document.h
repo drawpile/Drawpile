@@ -157,6 +157,11 @@ public:
 	bool isDirty() const;
 	bool isProjectDirty() const { return m_projectDirty; }
 
+	void setAnnotationsShown(bool annotationsShown)
+	{
+		m_annotationsShown = annotationsShown;
+	}
+
 	bool isSessionPersistent() const { return m_sessionPersistent; }
 	bool isSessionClosed() const { return m_sessionClosed; }
 	bool isSessionCloseAvailable() const { return m_sessionCloseAvailable; }
@@ -527,6 +532,7 @@ private:
 	bool m_sessionOutOfSpace = false;
 	bool m_preparingReset = false;
 	bool m_projectDirty = false;
+	bool m_annotationsShown = true;
 };
 
 #endif // DOCUMENT_H

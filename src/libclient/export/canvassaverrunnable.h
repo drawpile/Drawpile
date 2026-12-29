@@ -28,7 +28,7 @@ public:
 		const drawdance::CanvasState &canvasState, DP_SaveImageType type,
 		const QString &path, QRect crop = QRect(), int selectionId = 0,
 		const canvas::PaintEngine *paintEngine = nullptr,
-		QObject *parent = nullptr);
+		bool bakeAnnotations = true, QObject *parent = nullptr);
 
 	~CanvasSaverRunnable() override;
 
@@ -36,7 +36,8 @@ public:
 
 	static QImage flattenCanvas(
 		const drawdance::CanvasState &canvasState, QRect crop, int selectionId,
-		const canvas::PaintEngine *paintEngine, bool includeBackground);
+		const canvas::PaintEngine *paintEngine, bool bakeAnnotations,
+		bool includeBackground);
 
 	static QString saveResultToErrorString(
 		DP_SaveResult result, DP_SaveImageType type = DP_SAVE_IMAGE_UNKNOWN);
@@ -67,6 +68,7 @@ private:
 	DP_ViewModeFilter m_vmf;
 	QRect m_crop;
 	int m_selectionId;
+	bool m_bakeAnnotations;
 };
 
 #endif

@@ -1262,7 +1262,7 @@ void Document::saveCanvasState(
 	} else {
 		CanvasSaverRunnable *canvasSaver = new CanvasSaverRunnable(
 			canvasState, type, path, QRect(), 0,
-			m_canvas ? m_canvas->paintEngine() : nullptr);
+			m_canvas ? m_canvas->paintEngine() : nullptr, m_annotationsShown);
 		connect(
 			canvasSaver, &CanvasSaverRunnable::saveSucceeded, this,
 			&Document::onSaveSucceeded);
@@ -2010,7 +2010,8 @@ bool Document::saveSelection(const QString &path, DP_SaveImageType type)
 	drawdance::CanvasState canvasState =
 		m_canvas->paintEngine()->viewCanvasState();
 	CanvasSaverRunnable *canvasSaver = new CanvasSaverRunnable(
-		canvasState, type, path, crop, selectionId, m_canvas->paintEngine());
+		canvasState, type, path, crop, selectionId, m_canvas->paintEngine(),
+		m_annotationsShown);
 	connect(
 		canvasSaver, &CanvasSaverRunnable::saveSucceeded, this,
 		&Document::onSaveSucceeded);
@@ -2094,7 +2095,7 @@ void Document::downloadCanvasState(
 	} else {
 		CanvasSaverRunnable *saver = new CanvasSaverRunnable(
 			canvasState, type, path, QRect(), 0,
-			m_canvas ? m_canvas->paintEngine() : nullptr);
+			m_canvas ? m_canvas->paintEngine() : nullptr, m_annotationsShown);
 		saver->setAutoDelete(false);
 		connect(
 			saver, &CanvasSaverRunnable::saveSucceeded, this,
@@ -2135,7 +2136,8 @@ void Document::downloadSelection(
 	QString path = tempDir->filePath(fileName);
 
 	CanvasSaverRunnable *saver = new CanvasSaverRunnable(
-		canvasState, type, path, crop, selectionId, m_canvas->paintEngine());
+		canvasState, type, path, crop, selectionId, m_canvas->paintEngine(),
+		m_annotationsShown);
 
 	saver->setAutoDelete(false);
 	connect(
@@ -2243,7 +2245,8 @@ void Document::copyMerged(bool includeBackground)
 	canvas::PaintEngine *paintEngine = m_canvas->paintEngine();
 	drawdance::CanvasState canvasState = paintEngine->viewCanvasState();
 	QImage img = CanvasSaverRunnable::flattenCanvas(
-		canvasState, crop, selectionId, paintEngine, includeBackground);
+		canvasState, crop, selectionId, paintEngine, m_annotationsShown,
+		includeBackground);
 	putImageOnClipboard(img, crop.topLeft());
 }
 

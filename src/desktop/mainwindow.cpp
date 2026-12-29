@@ -5261,6 +5261,7 @@ void MainWindow::setShowAnnotations(bool show)
 {
 	m_canvasView->setShowAnnotations(show);
 	m_dockToolSettings->annotationSettings()->setAnnotationsShown(show);
+	m_doc->setAnnotationsShown(show);
 	triggerUpdateLockState();
 }
 
