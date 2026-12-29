@@ -474,7 +474,7 @@
     <message>
         <location line="+2"/>
         <source>Change Brush Opacity</source>
-        <translation>Cambia l’opacità del pennello</translation>
+        <translation>Cambia l&apos;opacità del pennello</translation>
     </message>
     <message>
         <location line="+2"/>
