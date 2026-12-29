@@ -8935,11 +8935,13 @@ void MainWindow::setupActions()
 			.noDefaultShortcutWithTitleAndSearchText(
 				tr("Crop: play animation", "crop"),
 				tr("Play animation in flipbook", "crop"));
+#ifdef DRAWPILE_TIMELAPSE_DIALOG
 	QAction *cropTimelapse =
 		makeAction("croptimelapse", tr("Make &timelapse…", "crop"))
 			.icon(QStringLiteral("kdenlive-show-video"))
 			.statusTip(tr("Make timelapse of the cropped area", "crop"))
 			.noDefaultShortcutWithTitle(tr("Crop: make timelapse", "crop"));
+#endif
 
 	QAction *cropDefaultAsk =
 		makeAction("cropdefaultask", tr("Show menu", "crop"))
@@ -8983,6 +8985,7 @@ void MainWindow::setupActions()
 			.noDefaultShortcutWithTitle(
 				tr("Crop default action: play animation", "crop"))
 			.property("drawpile_cropdefault", cropFlipbook->objectName());
+#ifdef DRAWPILE_TIMELAPSE_DIALOG
 	QAction *cropDefaultTimelapse =
 		makeAction(
 			"cropdefaulttimelapse",
@@ -8991,6 +8994,7 @@ void MainWindow::setupActions()
 			.noDefaultShortcutWithTitle(
 				tr("Crop default action: make timelapse", "crop"))
 			.property("drawpile_cropdefault", cropTimelapse->objectName());
+#endif
 
 	QActionGroup *cropDefaultsGroup = new QActionGroup(this);
 	cropDefaultsGroup->addAction(cropDefaultAsk);
@@ -8999,7 +9003,9 @@ void MainWindow::setupActions()
 	cropDefaultsGroup->addAction(cropDefaultLayers);
 	cropDefaultsGroup->addAction(cropDefaultExport);
 	cropDefaultsGroup->addAction(cropDefaultFlipbook);
+#ifdef DRAWPILE_TIMELAPSE_DIALOG
 	cropDefaultsGroup->addAction(cropDefaultTimelapse);
+#endif
 
 	QAction *cropColor =
 		makeAction("cropcolor", tr("Set s&hade color…", "crop"))
@@ -9275,9 +9281,11 @@ void MainWindow::setupActions()
 	connect(cropExport, &QAction::triggered, this, &MainWindow::saveSelection);
 #endif
 	connect(cropFlipbook, &QAction::triggered, this, &MainWindow::showFlipbook);
+#ifdef DRAWPILE_TIMELAPSE_DIALOG
 	connect(
 		cropTimelapse, &QAction::triggered, this,
 		&MainWindow::requestTimelapseDialog);
+#endif
 	connect(
 		cropUseSelection, &QAction::triggered, this,
 		&MainWindow::selectionToCrop);
@@ -9371,9 +9379,12 @@ void MainWindow::setupActions()
 		starttransform, startliquify, cropUseSelection);
 	m_dockToolSettings->cropSettings()->setActions(
 		{cancelAction, cropSelect, cropCanvas, cropLayers, cropExport,
-		 cropFlipbook, cropTimelapse, cropColor, cropUseSelection,
-		 cropUseLayerBounds, cropUsePrevious, cropCopy, cropPaste,
-		 cropDefaultsGroup, cropGuidesGroup});
+		 cropFlipbook,
+#ifdef DRAWPILE_TIMELAPSE_DIALOG
+		 cropTimelapse,
+#endif
+		 cropColor, cropUseSelection, cropUseLayerBounds, cropUsePrevious,
+		 cropCopy, cropPaste, cropDefaultsGroup, cropGuidesGroup});
 	m_dockToolSettings->lassoFillSettings()->setActions(
 		layerAutomaticAlphaPreserve, maskselection);
 	m_dockToolSettings->gradientSettings()->setActions(

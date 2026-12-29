@@ -100,7 +100,9 @@ void CropSettings::setActions(const CropActions &actions)
 	m_cropMenu->addAction(m_actions.cropLayers);
 	m_cropMenu->addAction(m_actions.cropExport);
 	m_cropMenu->addAction(m_actions.cropFlipbook);
+#ifdef DRAWPILE_TIMELAPSE_DIALOG
 	m_cropMenu->addAction(m_actions.cropTimelapse);
+#endif
 	m_cropMenu->addSeparator();
 	m_cropMenu->addAction(m_actions.cropColor);
 	m_cropMenu->addMenu(m_defaultsMenu);
@@ -131,7 +133,9 @@ void CropSettings::setActions(const CropActions &actions)
 	m_applyMenu->addAction(m_actions.cropLayers);
 	m_applyMenu->addAction(m_actions.cropExport);
 	m_applyMenu->addAction(m_actions.cropFlipbook);
+#ifdef DRAWPILE_TIMELAPSE_DIALOG
 	m_applyMenu->addAction(m_actions.cropTimelapse);
+#endif
 	m_applyButton->setMenu(m_applyMenu);
 	connect(
 		m_applyMenu, &QMenu::aboutToShow, this,

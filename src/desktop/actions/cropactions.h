@@ -15,7 +15,9 @@ struct CropActions {
 	QAction *cropLayers = nullptr;
 	QAction *cropExport = nullptr;
 	QAction *cropFlipbook = nullptr;
+#ifdef DRAWPILE_TIMELAPSE_DIALOG
 	QAction *cropTimelapse = nullptr;
+#endif
 	QAction *cropColor = nullptr;
 	QAction *cropUseSelection = nullptr;
 	QAction *cropUseLayerBounds = nullptr;
